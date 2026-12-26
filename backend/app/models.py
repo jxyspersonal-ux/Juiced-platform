@@ -54,3 +54,17 @@ class Machine(Base):
     status: Mapped[str] = mapped_column(String(40), default="unconfigured")
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_dispense_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+class DeviceCommand(Base):
+    __tablename__ = "device_commands"
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    rental_id: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    machine_id: Mapped[str] = mapped_column(String(80), index=True)
+    station_did: Mapped[str] = mapped_column(String(120), index=True)
+    operation: Mapped[str] = mapped_column(String(80))
+    params: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(40), default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    result_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
