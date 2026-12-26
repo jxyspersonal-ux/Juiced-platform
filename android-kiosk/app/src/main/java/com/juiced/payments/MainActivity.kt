@@ -94,6 +94,13 @@ class MainActivity : Activity() {
             }
         })
         content.addView(Button(this).apply {
+            text = "CHECK EXISTING RENTAL STATUS"
+            setOnClickListener {
+                val id = rentalId.text.toString().trim()
+                if (id.isBlank()) show("Enter the existing rental ID first.") else controller?.refreshRentalStatus(id) ?: show("Initialize Stripe Terminal first.")
+            }
+        })
+        content.addView(Button(this).apply {
             text = "DISCONNECT READER"
             setOnClickListener { controller?.disconnect() ?: show("No Terminal session initialized.") }
         })
