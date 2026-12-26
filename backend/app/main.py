@@ -367,6 +367,12 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
         machine.last_heartbeat_at=utcnow()
         machine.status="online"
     if rental and act in {"rent_confirm","popup_confirm_with_cable"} and status==1 and rental.station_did==did:
+        # A vendor callback is only valid after JUICED has durably recorded a
+        # dispense request for this rental. Never accept unsolicited/stale
+        # success callbacks as proof of a physical release.
+        command=db.scalar(select(DeviceCommand).where(DeviceCommand.rental_id==rental.id))
+        if not rental.dispense_requested_at or not command or command.status not in {"dispatching","accepted","awaiting_station","completed"}:
+            raise HTTPException(409,"No matching JUICED dispense request is awaiting station confirmation")
         rental.dispense_confirmed=True
         rental.battery_id=battery_id or rental.battery_id
         try: rental.slot_number=int(payload.get("SLOT")) if payload.get("SLOT") is not None else rental.slot_number
