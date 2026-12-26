@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, func
 import stripe
 from .database import Base, engine, get_db
-from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, utcnow
+from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, utcnow
 from .security import require_admin, require_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
@@ -98,6 +98,15 @@ def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
 def list_rentals(limit: int=100, db: Session=Depends(get_db)):
     rows=db.scalars(select(Rental).order_by(Rental.created_at.desc()).limit(min(max(limit,1),500))).all()
     return [serialize_rental(r) for r in rows]
+
+@app.get("/api/v1/admin/batteries", dependencies=[Depends(require_admin)])
+def list_batteries(db: Session=Depends(get_db)):
+    rows=db.scalars(select(Battery).order_by(Battery.last_seen_at.desc()).limit(500)).all()
+    return [{"id":b.id,"station_did":b.station_did,"machine_id":b.machine_id,
+             "slot_number":b.slot_number,"status":b.status,"last_rental_id":b.last_rental_id,
+             "last_seen_at":b.last_seen_at.isoformat() if b.last_seen_at else None}
+            for b in rows]
+
 
 @app.get("/api/v1/admin/machines", dependencies=[Depends(require_admin)])
 def list_machines(db: Session=Depends(get_db)):
@@ -206,6 +215,17 @@ def ingest_local_hardware_event(body: HardwareEventCreate, db: Session=Depends(g
             rental.dispense_confirmed=True
             rental.slot_number=body.slot_number
             rental.battery_id=body.battery_id or rental.battery_id
+            if rental.battery_id:
+                battery=db.get(Battery,rental.battery_id)
+                if not battery:
+                    battery=Battery(id=rental.battery_id,station_did=body.station_did,machine_id=machine.id)
+                    db.add(battery)
+                battery.station_did=body.station_did
+                battery.machine_id=machine.id
+                battery.slot_number=body.slot_number
+                battery.status="rented"
+                battery.last_rental_id=rental.id
+                battery.last_seen_at=utcnow()
             command.status="completed"
             command.result_message="Local station reported physical dispense confirmation."
             reconcile_rental(rental)
@@ -216,6 +236,11 @@ def ingest_local_hardware_event(body: HardwareEventCreate, db: Session=Depends(g
                 raise HTTPException(409, "Returned battery ID does not match the rental")
             rental.status="returned"
             rental.returned_at=utcnow()
+            battery=db.get(Battery,body.battery_id)
+            if battery:
+                battery.status="available"
+                battery.slot_number=body.slot_number or battery.slot_number
+                battery.last_seen_at=utcnow()
         elif body.event_type == "dispense_failed":
             if rental.payment_status != "succeeded":
                 raise HTTPException(409, "No successful payment exists for this rental")
