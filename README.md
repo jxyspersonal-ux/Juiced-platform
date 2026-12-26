@@ -5,7 +5,7 @@ JUICED is a power-bank rental platform for smart charging kiosks. It combines an
 ## Current development scope
 
 - Android kiosk app for TS58 / Android 10 / 32-bit ARM, with simulated-reader and physical Reader M2 Bluetooth discovery.
-- FastAPI backend with SQLite local mode and PostgreSQL deployment.
+- FastAPI backend with SQLite local mode, PostgreSQL deployment and a separate durable station-command worker.
 - Stripe Terminal connection tokens, server-created card-present PaymentIntents and signed webhook reconciliation.
 - Vendor TERMS integration with guarded dispense, callback correlation and return handling.
 - Owner dashboard for machines, rentals, payment states, revenue and station operations.
@@ -18,7 +18,7 @@ Copy `.env.example` to `.env`, replace all placeholder values, then run:
 docker compose up --build
 ```
 
-The API is available on port 8000. Health: `/health`. Owner dashboard: `/admin/dashboard`.
+The API and background command worker run as separate services. The API is available on port 8000. Health: `/health`. Owner dashboard: `/admin/dashboard`.
 
 For local Python development see [backend README](backend/README.md). Engineering status and external release gates are in [PROJECT_STATUS](docs/PROJECT_STATUS.md). Vendor request and callback details are in [DEVICE_API_INTEGRATION](docs/DEVICE_API_INTEGRATION.md).
 
