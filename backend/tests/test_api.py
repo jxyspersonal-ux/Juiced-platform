@@ -60,7 +60,7 @@ def test_rental_activates_only_after_payment_and_matching_dispense(client, monke
     db.close()
 
     callback=c.post("/api/v1/vendor/callback",headers={"Authorization":"Bearer test-vendor-callback"},
-        json={"event_id":"device-event-1","ACT":"rent_confirm","DIDINFO":"DID-1","ORDERID":order_id,"STATUS":1})
+        json={"event_id":"device-event-1","ACT":"rent_confirm","DIDINFO":"DID-1","ORDERID":order_id,"STATUS":1,"ID":"BATTERY-001","SLOT":2})
     assert callback.status_code == 200
     assert callback.text == "success"
     admin_state=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
@@ -76,6 +76,12 @@ def test_rental_activates_only_after_payment_and_matching_dispense(client, monke
     assert final["status"] == "active"
     assert final["payment_status"] == "succeeded"
     assert final["activated_at"] is not None
+    returned=c.post("/api/v1/vendor/callback",headers={"Authorization":"Bearer test-vendor-callback","Content-Type":"text/plain"},
+        content=b"ACT:return_back;DIDINFO:DID-1;ID:BATTERY-001;SLOT:2;USABLE_BATTERY:1;")
+    assert returned.status_code == 200
+    assert returned.text == "success"
+    after_return=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert after_return["status"] == "returned"
 
 def test_vendor_callback_requires_authentication(client):
     c, _ = client
