@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, func
 import stripe
 from .database import Base, engine, get_db
-from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, utcnow
+from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, DeviceCredential, utcnow
 from .security import require_admin, require_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
@@ -93,7 +93,47 @@ def create_machine(body: MachineCreate, db: Session=Depends(get_db)):
     row=Machine(**body.model_dump()); db.add(row); db.commit()
     return {"id":row.id,"name":row.name,"location_name":row.location_name,"station_did":row.station_did,"status":row.status}
 
-@app.post("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
+
+@app.post("/api/v1/admin/machines/{machine_id}/device-credentials", dependencies=[Depends(require_admin)])
+def provision_device_credential(machine_id: str, body: DeviceCredentialCreate, db: Session=Depends(get_db)):
+    machine = db.get(Machine, machine_id)
+    if not machine or not machine.station_did:
+        raise HTTPException(404, "Registered machine with a station DID not found")
+    # Rotation is atomic: all prior credentials for this machine are revoked
+    # before the replacement token is committed and returned once.
+    now = utcnow()
+    active = db.scalars(select(DeviceCredential).where(
+        DeviceCredential.machine_id == machine_id,
+        DeviceCredential.revoked_at.is_(None)
+    )).all()
+    for old in active:
+        old.revoked_at = now
+    raw_token = secrets.token_urlsafe(48)
+    credential = DeviceCredential(
+        id=secrets.token_hex(16),
+        machine_id=machine_id,
+        token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+        label=body.label,
+        created_by="admin",
+        created_at=now,
+    )
+    db.add(credential)
+    db.commit()
+    return {"credential_id": credential.id, "machine_id": machine.id,
+            "station_did": machine.station_did, "token": raw_token,
+            "created_at": now.isoformat(), "warning": "Store this token securely; it will not be shown again."}
+
+@app.post("/api/v1/admin/device-credentials/{credential_id}/revoke", dependencies=[Depends(require_admin)])
+def revoke_device_credential(credential_id: str, db: Session=Depends(get_db)):
+    credential = db.get(DeviceCredential, credential_id)
+    if not credential:
+        raise HTTPException(404, "Device credential not found")
+    if credential.revoked_at is None:
+        credential.revoked_at = utcnow()
+        db.commit()
+    return {"credential_id": credential.id, "revoked": True,
+            "revoked_at": credential.revoked_at.isoformat()}
+\n@app.post("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
 def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
     if db.get(Rental,body.id): raise HTTPException(409,"Rental already exists")
     machine=db.get(Machine,body.machine_id)
