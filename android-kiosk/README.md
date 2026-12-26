@@ -19,6 +19,8 @@ Android payment companion for the TS58 kiosk and Stripe Terminal Reader M2.
 - No battery-release actuator or machine-controller commands are exposed.
 
 ## Build and verification
+
+The CI build uses Gradle 8.13, Java 17, and the preinstalled Android SDK 35 on GitHub's hosted runner. It does not automatically accept additional Android SDK license agreements.
 The `Android kiosk build` GitHub Actions workflow runs:
 ```bash
 gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon
