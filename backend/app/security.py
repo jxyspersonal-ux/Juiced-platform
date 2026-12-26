@@ -2,8 +2,8 @@ import hmac, os
 from fastapi import Header, HTTPException
 
 def _check(provided: str | None, expected: str | None, label: str):
-    if not expected:
-        raise HTTPException(status_code=503, detail=f"{label} authentication is not configured")
+    if not expected or len(expected) < 32:
+        raise HTTPException(status_code=503, detail=f"{label} authentication is not securely configured; use a random token of at least 32 characters")
     if not provided or not hmac.compare_digest(provided, expected):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
