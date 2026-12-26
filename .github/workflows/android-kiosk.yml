@@ -19,7 +19,7 @@ jobs:
   build:
     # Pin the runner image rather than inheriting a newly released ubuntu-latest image.
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     # Android Emulator 37+ requires explicit opt-in when hosted runners lack KVM.
     # Job-level env ensures the variable is inherited by the emulator process spawned by the action.
     env:
@@ -68,7 +68,7 @@ jobs:
           retention-days: 30
 
       - name: Run Android emulator smoke test
-        timeout-minutes: 20
+        timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -77,6 +77,20 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save
           disable-animations: true
-          disable-linux-hw-accel: true
+          # Let the hosted runner use KVM when available; forcing software emulation
+          # made startup extremely slow and left almost no time for instrumentation.
+          disable-linux-hw-accel: false
           emulator-boot-timeout: 900
-          script: gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon
+          script: |
+            set -euxo pipefail
+            adb wait-for-device
+            for attempt in $(seq 1 120); do
+              booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')"
+              if [ "$booted" = "1" ]; then break; fi
+              sleep 5
+            done
+            test "$(adb shell getprop sys.boot_completed | tr -d '\\r')" = "1"
+            adb devices -l
+            adb shell getprop ro.product.cpu.abi
+            adb shell pm path android
+            gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info
