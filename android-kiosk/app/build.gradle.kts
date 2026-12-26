@@ -13,11 +13,22 @@ android {
     defaultConfig {
         applicationId = "com.juiced.payments"
         minSdk = 26
-        ndk { abiFilters += setOf("armeabi-v7a") }
         targetSdk = 29
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
         versionName = "0.1.0-dev"
+    }
+
+    flavorDimensions += "target"
+    productFlavors {
+        create("emulator") {
+            dimension = "target"
+            ndk { abiFilters += setOf("x86_64") }
+        }
+        create("ts58") {
+            dimension = "target"
+            ndk { abiFilters += setOf("armeabi-v7a") }
+        }
     }
 
     compileOptions {
@@ -43,7 +54,7 @@ tasks.register("verifyTs58Abi") {
     group = "verification"
     description = "Verify all resolved Android native libraries support TS58 32-bit ARM"
     doLast {
-        val artifacts = configurations.getByName("debugRuntimeClasspath").resolvedConfiguration.resolvedArtifacts
+        val artifacts = configurations.getByName("ts58DebugRuntimeClasspath").resolvedConfiguration.resolvedArtifacts
         val missing = mutableListOf<String>()
         val nativeReports = mutableListOf<String>()
         artifacts.forEach { artifact ->
@@ -61,7 +72,7 @@ tasks.register("verifyTs58Abi") {
                 }
             }
         }
-        println("Native-library inventory:")
+        println("TS58 native-library inventory:")
         nativeReports.forEach { println("  $it") }
         if (nativeReports.isEmpty()) println("  No native .so files found in resolved AAR/JAR artifacts.")
         if (missing.isNotEmpty()) throw GradleException("TS58 ABI check FAILED:\n" + missing.joinToString("\n"))
