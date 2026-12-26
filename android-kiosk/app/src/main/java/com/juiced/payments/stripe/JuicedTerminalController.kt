@@ -145,16 +145,26 @@ class JuicedTerminalController(
                             listener("PaymentIntent is not in a retryable card-collection state (${paymentIntent.status}). Payment stopped.")
                             return
                         }
-                        listener("Starting card collection for ${currency.uppercase()} ${(expectedAmount / 100.0)}…")
-                        Terminal.getInstance().processPaymentIntent(paymentIntent, callback = object : PaymentIntentCallback {
-                            override fun onSuccess(completed: PaymentIntent) {
-                                // Reader completion is not rental activation. Wait for verified webhook and station callback.
-                                listener("Reader completed payment processing (${completed.status}). Waiting for JUICED payment and station verification. Do not retry.")
-                                pollRentalStatus(rentalId, 0)
+                        listener("Collecting card payment for ${currency.uppercase()} ${(expectedAmount / 100.0)}…")
+                        Terminal.getInstance().collectPaymentMethod(paymentIntent, object : PaymentIntentCallback {
+                            override fun onSuccess(collected: PaymentIntent) {
+                                // Card collection is a separate Terminal step. Only its returned intent
+                                // may be passed to processPaymentIntent.
+                                Terminal.getInstance().processPaymentIntent(collected, callback = object : PaymentIntentCallback {
+                                    override fun onSuccess(completed: PaymentIntent) {
+                                        // Reader completion is not rental activation. Wait for verified webhook and station callback.
+                                        listener("Reader completed payment processing (${completed.status}). Waiting for JUICED payment and station verification. Do not retry.")
+                                        pollRentalStatus(rentalId, 0)
+                                    }
+                                    override fun onFailure(e: TerminalException) {
+                                        paymentInProgress = false
+                                        listener("Payment processing failed: ${e.errorMessage}. No battery release is authorized.")
+                                    }
+                                })
                             }
                             override fun onFailure(e: TerminalException) {
                                 paymentInProgress = false
-                                listener("Payment processing failed: ${e.errorMessage}. No battery release is authorized.")
+                                listener("Card collection failed: ${e.errorMessage}. No battery release is authorized.")
                             }
                         })
                     }
