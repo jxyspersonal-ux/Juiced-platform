@@ -12,6 +12,8 @@ class Rental(Base):
     machine_id: Mapped[str] = mapped_column(String(80), index=True)
     station_did: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     slot_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    battery_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    cable_type: Mapped[int] = mapped_column(Integer, default=3)
     amount_minor: Mapped[int] = mapped_column(Integer)
     currency: Mapped[str] = mapped_column(String(3), default="usd")
     duration_minutes: Mapped[int] = mapped_column(Integer)
@@ -50,3 +52,4 @@ class Machine(Base):
     location_name: Mapped[str] = mapped_column(String(160), default="Unassigned")
     status: Mapped[str] = mapped_column(String(40), default="unconfigured")
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_dispense_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
