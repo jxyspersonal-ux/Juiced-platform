@@ -1,17 +1,19 @@
-# JUICED Backend
+# JUICED Backend Core
 
-Python 3.10+ reference backend for rental policy, device inventory, machine operations, operator workflows, and API integration.
+Python 3.10+ reference modules for rental policy, rental lifecycle evidence,
+smart-bank authorization, and the disabled-by-default hardware boundary.
 
-## Source layout
+## Current source layout
 
-- `app.py` — API application and operator endpoints.
 - `rental_lifecycle.py` — evidence-based rental state transitions.
-- `rental_policy.py` — extension and overdue fee calculations.
-- `smart_bank.py` — signed authorization reference model for smart-bank firmware.
-- `hardware_adapter.py` — fail-closed hardware abstraction boundary.
-- `openapi.yaml` — API contract.
-- `tests/` — automated backend tests.
-- `dashboard.html` and `kiosk.html` — browser interfaces.
+- `rental_policy.py` — extension and overdue-fee quote calculations.
+- `smart_bank.py` — signed authorization reference model for future smart-bank firmware.
+- `hardware_adapter.py` — fail-closed hardware abstraction; no cabinet protocol is implemented.
+- `tests/test_core.py` — automated regression tests for the modules above.
+
+This repository does not yet contain a deployed API application, database,
+OpenAPI contract, owner dashboard, or kiosk web page. Those are future
+implementation milestones, not completed components.
 
 ## Run locally
 
@@ -22,7 +24,8 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-The backend currently uses the Python standard library for its core runtime. The test suite requires pytest.
+The runtime modules use the Python standard library. Pytest is the test
+dependency. CI runs the same test suite on pushes and pull requests.
 
 ## Critical safety boundaries
 
