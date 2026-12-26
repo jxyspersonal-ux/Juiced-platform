@@ -54,6 +54,40 @@ def test_machine_and_rental_are_persisted(client):
     device={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
     assert c.get("/api/v1/rentals/rental-0001",headers=device).json()["status"] == "awaiting_payment"
 
+def test_retry_reuses_existing_payment_method_intent(client, monkeypatch):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    device={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-payment-reuse","name":"Payment Reuse Test"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-payment-reuse","machine_id":"machine-payment-reuse",
+        "amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-payment-reuse")
+    rental.payment_intent_id="pi_retryable"
+    db.commit()
+    db.close()
+
+    monkeypatch.setattr(main_module.stripe,"api_key","sk_test_juiced")
+    existing=SimpleNamespace(id="pi_retryable",status="requires_payment_method",
+        client_secret="pi_retryable_secret")
+    monkeypatch.setattr(main_module.stripe.PaymentIntent,"retrieve",lambda payment_intent_id: existing)
+    create_calls=[]
+    monkeypatch.setattr(main_module.stripe.PaymentIntent,"create",
+        lambda **kwargs: create_calls.append(kwargs))
+
+    response=c.post("/api/v1/rentals/rental-payment-reuse/payment-intent",headers=device)
+    assert response.status_code == 200
+    assert response.json() == {
+        "client_secret":"pi_retryable_secret","amount_minor":600,
+        "currency":"usd","payment_intent_id":"pi_retryable"
+    }
+    assert create_calls == []
+
+
 @pytest.mark.parametrize("intent_status", ["canceled", "requires_capture"])
 def test_terminal_or_unexpected_payment_intent_cannot_be_recreated(client, monkeypatch, intent_status):
     c, sessions = client
