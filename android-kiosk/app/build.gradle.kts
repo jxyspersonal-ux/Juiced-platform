@@ -1,0 +1,59 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.juiced.payments"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.juiced.payments"
+        minSdk = 26
+        ndk { abiFilters += setOf("armeabi-v7a") }
+        targetSdk = 29
+        versionCode = 1
+        versionName = "0.1.0-dev"
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    implementation("com.stripe:stripeterminal:6.2.0")
+    implementation("androidx.core:core-ktx:1.15.0")
+}
+
+tasks.register("verifyTs58Abi") {
+    group = "verification"
+    description = "Verify all resolved Android native libraries support TS58 32-bit ARM"
+    doLast {
+        val artifacts = configurations.getByName("debugRuntimeClasspath").resolvedConfiguration.resolvedArtifacts
+        val missing = mutableListOf<String>()
+        val nativeReports = mutableListOf<String>()
+        artifacts.forEach { artifact ->
+            val file = artifact.file
+            if (file.extension.equals("aar", true) || file.extension.equals("jar", true)) {
+                java.util.zip.ZipFile(file).use { zip ->
+                    val nativeEntries = zip.entries().asSequence()
+                        .filter { !it.isDirectory && it.name.startsWith("jni/") && it.name.endsWith(".so") }
+                        .toList()
+                    if (nativeEntries.isNotEmpty()) {
+                        val supportedEntries = nativeEntries.filter { it.name.startsWith("jni/armeabi-v7a/") }
+                        nativeReports += "${artifact.moduleVersion.id}: ${nativeEntries.map { it.name }.sorted().joinToString()}"
+                        if (supportedEntries.isEmpty()) missing += "${artifact.moduleVersion.id}: native code present, but no jni/armeabi-v7a/*.so"
+                    }
+                }
+            }
+        }
+        println("Native-library inventory:")
+        nativeReports.forEach { println("  $it") }
+        if (nativeReports.isEmpty()) println("  No native .so files found in resolved AAR/JAR artifacts.")
+        if (missing.isNotEmpty()) throw GradleException("TS58 ABI check FAILED:\n" + missing.joinToString("\n"))
+        println("TS58 ABI dependency check passed. Physical-device validation is still required.")
+    }
+}
