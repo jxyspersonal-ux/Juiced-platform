@@ -116,3 +116,8 @@ Additional method-level DEX tracing identifies the vendor's BW serial workflow:
 ## Protocol credential note
 
 The vendor PublicStatic.getSecret method derives its value from a static SECRET_ENC byte array embedded in the APK. The JUICED implementation does not copy or print that value. The actual controller authentication requirement must be verified for this station; production should use an authorized per-station credential and must not rely on a shared embedded vendor key.
+
+
+### BW order-token extraction
+
+SocketService.handleReciveData splits the incoming message on commas and passes element index 2 (the third comma-separated field) to PublicStatic.offerBWOrder when processing a BW message. That queued token is later inserted unchanged into the serial payload BW,<epoch-seconds>,<queued-order>,. The token is treated as opaque by the recovered queue code; its internal format and how the controller maps it to a battery slot remain unknown.
