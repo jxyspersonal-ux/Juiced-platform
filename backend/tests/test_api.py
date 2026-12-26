@@ -143,3 +143,41 @@ def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatc
     duplicate=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
     assert duplicate.json()["duplicate"] is True
     assert len(calls) == 1
+
+def test_serial_diagnostics_are_authenticated_read_only_and_idempotent(client):
+    c, sessions = client
+    payload={
+        "station_did":"TS58-TEST-01",
+        "diagnostic":{
+            "diagnosticVersion":1,
+            "deviceModel":"TS58",
+            "androidRelease":"10",
+            "sdkInt":29,
+            "devDirectoryExists":True,
+            "devDirectoryReadable":False,
+            "serialNativeLibraryBundled":False,
+            "candidates":[{"path":"/dev/ttyS1","exists":True,"isFile":True,"canRead":False,"canWrite":False}],
+            "probeMode":"metadata_only_no_open_no_write"
+        }
+    }
+    assert c.post("/api/v1/device/hardware/serial-diagnostics",json=payload).status_code == 401
+    headers={"Authorization":"Bearer test-device-token"}
+    first=c.post("/api/v1/device/hardware/serial-diagnostics",headers=headers,json=payload)
+    assert first.status_code == 200
+    assert first.json()["hardware_commands_sent"] is False
+    second=c.post("/api/v1/device/hardware/serial-diagnostics",headers=headers,json=payload)
+    assert second.status_code == 200
+    assert second.json()["duplicate"] is True
+    from app.models import DeviceEvent
+    db=sessions()
+    rows=db.query(DeviceEvent).filter_by(event_type="serial_path_diagnostic").all()
+    assert len(rows) == 1
+    assert rows[0].station_did == "TS58-TEST-01"
+    db.close()
+
+
+def test_serial_diagnostics_reject_any_active_probe_mode(client):
+    c, _ = client
+    payload={"station_did":"TS58-TEST-01","diagnostic":{"probeMode":"serial_write_enabled"}}
+    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token"},json=payload)
+    assert response.status_code == 400
