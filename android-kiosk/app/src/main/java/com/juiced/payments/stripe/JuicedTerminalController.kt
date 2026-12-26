@@ -9,8 +9,8 @@ import com.stripe.stripeterminal.external.callable.MobileReaderListener
 import com.stripe.stripeterminal.external.callable.PaymentIntentCallback
 import com.stripe.stripeterminal.external.callable.ReaderCallback
 import com.stripe.stripeterminal.external.callable.TerminalListener
-import com.stripe.stripeterminal.external.models.BluetoothConnectionConfiguration
-import com.stripe.stripeterminal.external.models.BluetoothDiscoveryConfiguration
+import com.stripe.stripeterminal.external.models.ConnectionConfiguration
+import com.stripe.stripeterminal.external.models.DiscoveryConfiguration
 import com.stripe.stripeterminal.external.models.PaymentIntent
 import com.stripe.stripeterminal.external.models.PaymentIntentStatus
 import com.stripe.stripeterminal.external.models.Reader
@@ -49,7 +49,7 @@ class JuicedTerminalController(
         }
         listener("Searching for Stripe's simulated reader…")
         discoveryCancelable = Terminal.getInstance().discoverReaders(
-            BluetoothDiscoveryConfiguration(timeout = 20, isSimulated = true),
+            DiscoveryConfiguration.BluetoothDiscoveryConfiguration(timeout = 20, isSimulated = true),
             object : DiscoveryListener {
                 override fun onUpdateDiscoveredReaders(readers: List<Reader>) {
                     val simulated = readers.firstOrNull { it.isSimulated }
@@ -82,7 +82,7 @@ class JuicedTerminalController(
                 listener("Reader software update available. Complete the update before production use.")
             }
         }
-        val config = BluetoothConnectionConfiguration(
+        val config = ConnectionConfiguration.BluetoothConnectionConfiguration(
             locationId = effectiveLocationId,
             autoReconnectOnUnexpectedDisconnect = false,
             bluetoothReaderListener = readerListener
