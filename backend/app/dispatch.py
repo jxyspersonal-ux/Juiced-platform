@@ -39,7 +39,7 @@ def process_device_command(command_id: str):
     """Claim and send once. Ambiguous network outcomes are never auto-retried."""
     db = SessionLocal()
     try:
-        command = db.get(DeviceCommand, command_id)
+        command = db.scalar(select(DeviceCommand).where(DeviceCommand.id == command_id).with_for_update())
         if not command or command.status != "pending":
             return
         rental = db.get(Rental, command.rental_id)
