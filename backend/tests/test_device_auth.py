@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -6,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import app
-from app.models import DeviceCredential
+from app.models import DeviceCredential, Machine, utcnow
 
 ADMIN = "test-admin-token-0123456789-abcdefghijklmnop"
 
@@ -104,3 +105,58 @@ def test_credentials_are_hashed_and_admin_can_revoke_them(isolated_client):
     assert revoked.json()["revoked"] is True
     device = {"Authorization": "Bearer " + issued["token"]}
     assert c.get("/api/v1/device/identity", headers=device).status_code == 401
+
+
+def test_station_heartbeat_offline_timeout_and_reconnection(isolated_client, monkeypatch):
+    c, sessions = isolated_client
+    issued = create_station(c, "machine-heartbeat", "DID-HEARTBEAT")
+    device = {"Authorization": "Bearer " + issued["token"]}
+    admin = {"Authorization": f"Bearer {ADMIN}"}
+    monkeypatch.setenv("JUICED_HEARTBEAT_TIMEOUT_SECONDS", "90")
+
+    # A registered station with no heartbeat is not considered online.
+    initial = c.get("/api/v1/admin/machines", headers=admin).json()[0]
+    assert initial["status"] == "offline"
+    assert initial["last_heartbeat_at"] is None
+
+    heartbeat = {
+        "station_did": "DID-HEARTBEAT",
+        "event_id": "heartbeat-first-0001",
+        "event_type": "heartbeat",
+    }
+    connected = c.post("/api/v1/device/hardware/events", headers=device, json=heartbeat)
+    assert connected.status_code == 200
+    assert connected.json()["duplicate"] is False
+    online = c.get("/api/v1/admin/machines", headers=admin).json()[0]
+    assert online["status"] == "online"
+    assert online["last_heartbeat_at"] is not None
+
+    # Simulate a station losing network for longer than the configured timeout.
+    db = sessions()
+    machine = db.get(Machine, "machine-heartbeat")
+    machine.last_heartbeat_at = utcnow() - timedelta(seconds=120)
+    db.commit()
+    db.close()
+    offline = c.get("/api/v1/admin/machines", headers=admin).json()[0]
+    assert offline["status"] == "offline"
+
+    # A fresh heartbeat after the interruption restores online status.
+    reconnected = c.post("/api/v1/device/hardware/events", headers=device, json={
+        "station_did": "DID-HEARTBEAT",
+        "event_id": "heartbeat-reconnect-0002",
+        "event_type": "heartbeat",
+    })
+    assert reconnected.status_code == 200
+    assert reconnected.json()["duplicate"] is False
+    recovered = c.get("/api/v1/admin/machines", headers=admin).json()[0]
+    assert recovered["status"] == "online"
+    assert recovered["heartbeat_age_seconds"] <= 90
+
+    # Replayed heartbeat IDs are idempotent.
+    duplicate = c.post("/api/v1/device/hardware/events", headers=device, json={
+        "station_did": "DID-HEARTBEAT",
+        "event_id": "heartbeat-reconnect-0002",
+        "event_type": "heartbeat",
+    })
+    assert duplicate.status_code == 200
+    assert duplicate.json()["duplicate"] is True
