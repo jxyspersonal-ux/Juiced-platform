@@ -106,15 +106,24 @@ def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatc
     order_id=rental.device_order_id
     db.close()
 
+    calls=[]
+    class FakeVendor:
+        def readiness(self): return {"live_commands_allowed":True,"blocked_reason":None}
+        def dispatch(self,operation,did,params):
+            calls.append((operation,did,params))
+            return SimpleNamespace(accepted=True,message="Instruction forwarded; awaiting callback.")
+    monkeypatch.setattr(main_module,"vendor",FakeVendor())
     event=SimpleNamespace(id="evt_test_2",type="payment_intent.succeeded",
         data=SimpleNamespace(object=SimpleNamespace(id="pi_test_456",metadata={"rental_id":"rental-0002"})))
     monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
     response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
     assert response.status_code == 200
-    assert response.json()["device_dispatch"]["accepted"] is False
+    assert response.json()["device_dispatch"]["accepted"] is True
+    assert len(calls) == 1
     waiting=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
     assert waiting["status"] == "paid_waiting_for_dispense"
+    assert waiting["dispense_requested_at"] is not None
     assert waiting["activated_at"] is None
 
     callback=c.post("/api/v1/vendor/callback",headers={"Authorization":"Bearer test-vendor-callback"},
@@ -123,3 +132,6 @@ def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatc
     active=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
     assert active["status"] == "active"
     assert active["activated_at"] is not None
+    duplicate=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
+    assert duplicate.json()["duplicate"] is True
+    assert len(calls) == 1
