@@ -66,8 +66,13 @@ def create_machine(body: MachineCreate, db: Session=Depends(get_db)):
 @app.post("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
 def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
     if db.get(Rental,body.id): raise HTTPException(409,"Rental already exists")
-    if not db.get(Machine,body.machine_id): raise HTTPException(404,"Machine not found")
-    row=Rental(**body.model_dump(),device_order_id=str(int(secrets.token_hex(5),16)))
+    machine=db.get(Machine,body.machine_id)
+    if not machine: raise HTTPException(404,"Machine not found")
+    data=body.model_dump()
+    if data.get("station_did") and machine.station_did and data["station_did"] != machine.station_did:
+        raise HTTPException(409,"Rental station DID does not match machine mapping")
+    data["station_did"]=data.get("station_did") or machine.station_did
+    row=Rental(**data,device_order_id=str(int(secrets.token_hex(5),16)))
     db.add(row); db.commit(); db.refresh(row)
     return serialize_rental(row)
 
@@ -83,7 +88,7 @@ def list_machines(db: Session=Depends(get_db)):
 
 @app.post("/api/v1/terminal/connection-token", dependencies=[Depends(require_device)])
 def terminal_connection_token():
-    if not stripe.api_key: raise HTTPException(503,"Stripe server credentials are not configured")
+    if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
     location=os.getenv("STRIPE_TERMINAL_LOCATION_ID")
     if not location: raise HTTPException(503,"Stripe Terminal Location is not configured")
     try:
@@ -120,14 +125,12 @@ def create_payment_intent(rental_id: str, db: Session=Depends(get_db)):
     return {"client_secret":pi.client_secret,"amount_minor":rental.amount_minor,"currency":rental.currency,"payment_intent_id":pi.id}
 
 @app.post("/api/v1/stripe/webhook")
-async def stripe_webhook(request: Request, stripe_signature: str | None=Header(default=None)):
+async def stripe_webhook(request: Request, db: Session=Depends(get_db), stripe_signature: str | None=Header(default=None)):
     secret=os.getenv("STRIPE_WEBHOOK_SECRET")
     if not secret: raise HTTPException(503,"Stripe webhook signing secret is not configured")
     try: event=stripe.Webhook.construct_event(await request.body(),stripe_signature,secret)
     except Exception: raise HTTPException(400,"Invalid Stripe webhook signature")
-    db=next(get_db())
-    try:
-        if db.get(StripeEvent,event.id): return {"received":True,"duplicate":True}
+    if db.get(StripeEvent,event.id): return {"received":True,"duplicate":True}
         db.add(StripeEvent(id=event.id,event_type=event.type))
         if event.type in {"payment_intent.succeeded","payment_intent.payment_failed","payment_intent.canceled"}:
             obj=event.data.object; rental_id=(obj.metadata or {}).get("rental_id")
@@ -135,9 +138,8 @@ async def stripe_webhook(request: Request, stripe_signature: str | None=Header(d
             if rental and rental.payment_intent_id==obj.id:
                 rental.payment_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
                 reconcile_rental(rental)
-        db.commit()
-        return {"received":True}
-    finally: db.close()
+    db.commit()
+    return {"received":True}
 
 @app.post("/api/v1/vendor/callback")
 async def vendor_callback(request: Request, db: Session=Depends(get_db), authorization: str | None=Header(default=None)):
