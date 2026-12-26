@@ -250,6 +250,42 @@ def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatc
     assert duplicate.json()["duplicate"] is True
     assert len(calls) == 1
 
+def test_late_payment_failure_webhook_cannot_downgrade_success(client, monkeypatch):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-webhook-order","name":"Webhook Order Test"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-webhook-order","machine_id":"machine-webhook-order",
+        "amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-webhook-order")
+    rental.payment_intent_id="pi_webhook_order"
+    db.commit()
+    db.close()
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
+
+    event=SimpleNamespace(id="evt_payment_succeeded",type="payment_intent.succeeded",
+        data=SimpleNamespace(object=SimpleNamespace(id="pi_webhook_order",
+            metadata={"rental_id":"rental-webhook-order"})))
+    monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",
+        lambda payload,signature,secret:event)
+    succeeded=c.post("/api/v1/stripe/webhook",content=b"{}",
+        headers={"Stripe-Signature":"test-signature"})
+    assert succeeded.status_code == 200
+
+    event.id="evt_late_payment_failed"
+    event.type="payment_intent.payment_failed"
+    failed=c.post("/api/v1/stripe/webhook",content=b"{}",
+        headers={"Stripe-Signature":"test-signature"})
+    assert failed.status_code == 200
+    state=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert state["payment_status"] == "succeeded"
+    assert state["status"] == "paid_waiting_for_dispense"
+
+
 def test_serial_diagnostics_are_authenticated_read_only_and_idempotent(client):
     c, sessions = client
     payload={
