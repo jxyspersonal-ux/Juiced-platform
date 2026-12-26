@@ -1,32 +1,51 @@
 # JUICED Backend
 
-Python 3.10+ reference backend for rental policy, device inventory, machine operations, operator workflows, and API integration.
+## Components
 
-## Source layout
-
-- `app.py` — API application and operator endpoints.
-- `rental_lifecycle.py` — evidence-based rental state transitions.
-- `rental_policy.py` — extension and overdue fee calculations.
-- `smart_bank.py` — signed authorization reference model for smart-bank firmware.
-- `hardware_adapter.py` — fail-closed hardware abstraction boundary.
-- `openapi.yaml` — API contract.
-- `tests/` — automated backend tests.
-- `dashboard.html` and `kiosk.html` — browser interfaces.
+- FastAPI API service with separate admin and kiosk device authentication.
+- SQLAlchemy persistence for machines, rentals, device callbacks and Stripe webhook event IDs.
+- Stripe Terminal connection-token endpoint, server-created card-present PaymentIntents and signature-verified webhooks.
+- TERMS HTTPS POST client and parser for JSON, form and raw device key:value callbacks.
+- Owner dashboard MVP for machine/rental registration, revenue/activity, station query and guarded dispense actions.
+- PostgreSQL Docker Compose deployment with separate durable command worker; SQLite for local tests.
 
 ## Run locally
 
 ```bash
+cd backend
 python -m venv .venv
 . .venv/bin/activate
-python -m pip install -r requirements.txt
+pip install -r requirements.txt
+export JUICED_ADMIN_TOKEN='long-random-admin-token'
+export JUICED_DEVICE_TOKEN='different-long-random-device-token'
+export STRIPE_SECRET_KEY='sk_test_...'
+export STRIPE_WEBHOOK_SECRET='whsec_...'
+export STRIPE_TERMINAL_LOCATION_ID='tml_...'
+uvicorn app.main:app --reload
+```
+
+Open `/admin/dashboard` for the owner console. Copy `.env.example` to `.env` and use Docker Compose for PostgreSQL. Never commit `.env`.
+
+## Payment and rental lifecycle
+
+1. Admin creates a machine and rental. Each rental receives a unique numeric vendor ORDERID.
+2. Kiosk obtains a Stripe Terminal connection token and a server-created card-present PaymentIntent.
+3. Stripe webhook signature is verified and event ID persisted for duplicate protection.
+4. On verified payment success, JUICED writes a durable station-command outbox record and returns from the Stripe webhook quickly. A separate worker sends the vendor cable-rental operation only if all vendor live-dispatch gates are enabled and verified.
+5. The vendor API's code=0 means forwarded/accepted, not dispensed. JUICED waits for correlated `rent_confirm STATUS=1` using DIDINFO + ORDERID.
+6. Rental clock starts only after both payment success and physical dispense confirmation.
+7. `return_back` is correlated by DIDINFO and battery ID to close the rental. `return_key` is recorded as a failed return event.
+
+The outbox worker locks each command, persists its one-shot attempt before network I/O and never automatically retries an ambiguous response. Docker Compose runs the API and worker as separate processes. The vendor requires more than 11 seconds between cable rental calls; JUICED enforces a 12-second station interval.
+
+## Vendor live-dispatch gates
+
+The TERMS adapter uses the documented POST URL pattern `/index.php?mod=controllers&act=mini_api_v2&opt=...` and fields AppID, SecretKey, did, cable and numeric orderid. Live dispatch remains blocked unless HTTPS endpoint, account credentials, POST form encoding and callback authentication have all been verified. Set `JUICED_VENDOR_ENABLED=true`, `JUICED_VENDOR_REQUEST_FORMAT_VERIFIED=true` and `JUICED_VENDOR_CALLBACK_AUTH_VERIFIED=true` only after supplier confirmation. The callback token must be agreed with the supplier.
+
+## Tests and deployment
+
+```bash
 python -m pytest -q
 ```
 
-The backend currently uses the Python standard library for its core runtime. The test suite requires pytest.
-
-## Critical safety boundaries
-
-- A successful payment must be confirmed by trusted backend/provider state; a client callback is not sufficient.
-- Physical battery release is disabled by default. Do not enable it until the TS58 cabinet-controller protocol and acknowledgements are verified on the actual hardware.
-- The smart-bank module is a policy reference, not a USB power-switch driver.
-- Do not commit Stripe keys, webhook secrets, signing keys, customer records, or production credentials.
+Docker Compose starts PostgreSQL and the API. For existing databases, apply migrations `0002_vendor_dispense_fields.sql`, `0003_dispense_request_state.sql` and `0004_device_command_outbox.sql` once. Production still requires TLS termination, managed secrets, proper admin identity/MFA/roles, monitoring, backup and restore drills, and physical station verification.

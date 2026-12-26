@@ -1,0 +1,145 @@
+import os
+from types import SimpleNamespace
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.database import Base, get_db
+from app.main import app
+from app.models import Rental
+import app.main as main_module
+import app.dispatch as dispatch_module
+from app.models import DeviceCommand
+
+@pytest.fixture()
+def client(monkeypatch):
+    monkeypatch.setenv("JUICED_ADMIN_TOKEN", "test-admin-token")
+    monkeypatch.setenv("JUICED_DEVICE_TOKEN", "test-device-token")
+    monkeypatch.setenv("JUICED_VENDOR_CALLBACK_TOKEN", "test-vendor-callback")
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    Base.metadata.create_all(bind=engine)
+    def override_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+    app.dependency_overrides[get_db] = override_db
+    with TestClient(app) as test_client:
+        yield test_client, TestingSession
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+def test_admin_routes_require_admin_token(client):
+    c, _ = client
+    assert c.get("/api/v1/admin/summary").status_code == 401
+    assert c.get("/api/v1/admin/summary", headers={"Authorization":"Bearer test-admin-token"}).status_code == 200
+
+def test_machine_and_rental_are_persisted(client):
+    c, _ = client
+    headers={"Authorization":"Bearer test-admin-token"}
+    m=c.post("/api/v1/admin/machines",headers=headers,json={"id":"machine-1","name":"Break Room 1","location_name":"Break Room","station_did":"DID-1"})
+    assert m.status_code == 200
+    r=c.post("/api/v1/admin/rentals",headers=headers,json={"id":"rental-0001","machine_id":"machine-1","amount_minor":600,"duration_minutes":30})
+    assert r.status_code == 200
+    assert r.json()["device_order_id"]
+    assert c.get("/api/v1/admin/rentals",headers=headers).json()[0]["id"] == "rental-0001"
+    assert c.get("/api/v1/rentals/rental-0001").status_code == 401
+    device={"Authorization":"Bearer test-device-token"}
+    assert c.get("/api/v1/rentals/rental-0001",headers=device).json()["status"] == "awaiting_payment"
+
+def test_rental_activates_only_after_payment_and_matching_dispense(client, monkeypatch):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token"}
+    c.post("/api/v1/admin/machines",headers=admin,json={"id":"machine-1","name":"Break Room 1","station_did":"DID-1"})
+    created=c.post("/api/v1/admin/rentals",headers=admin,json={"id":"rental-0001","machine_id":"machine-1","station_did":"DID-1","amount_minor":600,"duration_minutes":30}).json()
+    db=sessions()
+    rental=db.get(Rental,"rental-0001")
+    rental.payment_intent_id="pi_test_123"
+    db.commit()
+    order_id=rental.device_order_id
+    db.close()
+
+    callback=c.post("/api/v1/vendor/callback",headers={"Authorization":"Bearer test-vendor-callback"},
+        json={"event_id":"device-event-1","ACT":"rent_confirm","DIDINFO":"DID-1","ORDERID":order_id,"STATUS":1,"ID":"BATTERY-001","SLOT":2})
+    assert callback.status_code == 200
+    assert callback.text == "success"
+    admin_state=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert admin_state["status"] == "dispensed_waiting_for_payment"
+
+    event=SimpleNamespace(id="evt_test_1",type="payment_intent.succeeded",
+        data=SimpleNamespace(object=SimpleNamespace(id="pi_test_123",metadata={"rental_id":"rental-0001"})))
+    monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
+    response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
+    assert response.status_code == 200
+    final=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert final["status"] == "active"
+    assert final["payment_status"] == "succeeded"
+    assert final["activated_at"] is not None
+    returned=c.post("/api/v1/vendor/callback",headers={"Authorization":"Bearer test-vendor-callback","Content-Type":"text/plain"},
+        content=b"ACT:return_back;DIDINFO:DID-1;ID:BATTERY-001;SLOT:2;USABLE_BATTERY:1;")
+    assert returned.status_code == 200
+    assert returned.text == "success"
+    after_return=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert after_return["status"] == "returned"
+
+def test_vendor_callback_requires_authentication(client):
+    c, _ = client
+    response=c.post("/api/v1/vendor/callback",json={"DIDINFO":"DID-1","STATUS":1})
+    assert response.status_code == 401
+
+def test_dashboard_is_served(client):
+    c, _ = client
+    response=c.get("/admin/dashboard")
+    assert response.status_code == 200
+    assert "JUICED" in response.text
+
+def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatch):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token"}
+    c.post("/api/v1/admin/machines",headers=admin,json={"id":"machine-2","name":"Break Room 2","station_did":"DID-2"})
+    created=c.post("/api/v1/admin/rentals",headers=admin,json={"id":"rental-0002","machine_id":"machine-2","amount_minor":900,"duration_minutes":60}).json()
+    db=sessions()
+    rental=db.get(Rental,"rental-0002")
+    rental.payment_intent_id="pi_test_456"
+    db.commit()
+    order_id=rental.device_order_id
+    db.close()
+
+    calls=[]
+    class FakeVendor:
+        def readiness(self): return {"live_commands_allowed":True,"blocked_reason":None}
+        def dispatch(self,operation,did,params):
+            calls.append((operation,did,params))
+            return SimpleNamespace(accepted=True,message="Instruction forwarded; awaiting callback.")
+    monkeypatch.setattr(dispatch_module,"vendor",FakeVendor())
+    monkeypatch.setattr(dispatch_module,"SessionLocal",sessions)
+    event=SimpleNamespace(id="evt_test_2",type="payment_intent.succeeded",
+        data=SimpleNamespace(object=SimpleNamespace(id="pi_test_456",metadata={"rental_id":"rental-0002"})))
+    monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
+    response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
+    assert response.status_code == 200
+    assert response.json()["device_dispatch_queued"] is True
+    assert len(calls) == 1
+    waiting=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert waiting["status"] == "paid_waiting_for_dispense"
+    assert waiting["dispense_requested_at"] is not None
+    command=sessions().query(DeviceCommand).filter_by(rental_id="rental-0002").one()
+    assert command.status == "accepted"
+    assert waiting["activated_at"] is None
+
+    callback=c.post("/api/v1/vendor/callback",headers={"Authorization":"Bearer test-vendor-callback"},
+        json={"ACT":"rent_confirm","DIDINFO":"DID-2","ORDERID":order_id,"STATUS":1,"ID":"BATTERY-002"})
+    assert callback.status_code == 200
+    active=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert active["status"] == "active"
+    assert active["activated_at"] is not None
+    duplicate=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
+    assert duplicate.json()["duplicate"] is True
+    assert len(calls) == 1

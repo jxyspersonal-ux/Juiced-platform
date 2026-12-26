@@ -1,0 +1,239 @@
+import os, json, hmac, hashlib, secrets
+from datetime import timedelta, timezone
+from pathlib import Path
+from fastapi import FastAPI, Depends, Header, HTTPException, Request, BackgroundTasks
+from fastapi.responses import HTMLResponse, PlainTextResponse
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+from sqlalchemy import select, func
+import stripe
+from .database import Base, engine, get_db
+from .models import Rental, DeviceEvent, StripeEvent, Machine, utcnow
+from .security import require_admin, require_device
+from .vendor_terms import VendorTermsClient
+from .vendor_callbacks import parse_vendor_message
+from .dispatch import queue_dispense_command, process_device_command
+
+app = FastAPI(title="JUICED API", version="0.2.0")
+Base.metadata.create_all(bind=engine)
+stripe.api_key = os.getenv("STRIPE_SECRET_KEY", "")
+vendor = VendorTermsClient()
+
+class RentalCreate(BaseModel):
+    id: str = Field(min_length=8, max_length=80)
+    machine_id: str = Field(min_length=2, max_length=80)
+    amount_minor: int = Field(gt=0, le=100000)
+    duration_minutes: int = Field(gt=0, le=1440)
+    station_did: str | None = None
+    slot_number: int | None = Field(default=None, ge=1, le=1000)
+    cable_type: int = Field(default=3, ge=1, le=3)
+
+class MachineCreate(BaseModel):
+    id: str = Field(min_length=2, max_length=80)
+    name: str = Field(min_length=1, max_length=120)
+    location_name: str = Field(default="Unassigned", max_length=160)
+    station_did: str | None = None
+
+def serialize_rental(r):
+    return {"id":r.id,"machine_id":r.machine_id,"station_did":r.station_did,"slot_number":r.slot_number,"battery_id":r.battery_id,"cable_type":r.cable_type,
+            "amount_minor":r.amount_minor,"currency":r.currency,"duration_minutes":r.duration_minutes,
+            "status":r.status,"payment_status":r.payment_status,"payment_intent_id":r.payment_intent_id,
+            "device_order_id":r.device_order_id,"dispense_confirmed":r.dispense_confirmed,"dispense_requested_at":r.dispense_requested_at.isoformat() if r.dispense_requested_at else None,
+            "activated_at":r.activated_at.isoformat() if r.activated_at else None,
+            "expires_at":r.expires_at.isoformat() if r.expires_at else None,
+            "returned_at":r.returned_at.isoformat() if r.returned_at else None,
+            "created_at":r.created_at.isoformat() if r.created_at else None}
+
+def reconcile_rental(r):
+    # Payment provider confirmation and correlated physical dispense are both required.
+    if r.payment_status == "succeeded" and r.dispense_confirmed and r.status not in {"active","returned","expired"}:
+        now=utcnow()
+        r.status="active"; r.activated_at=now
+        r.expires_at=now+timedelta(minutes=r.duration_minutes)
+    elif r.payment_status == "succeeded" and not r.dispense_confirmed:
+        r.status="paid_waiting_for_dispense"
+    elif r.dispense_confirmed and r.payment_status != "succeeded":
+        r.status="dispensed_waiting_for_payment"
+    return r
+
+
+@app.get("/health")
+def health():
+    return {"ok":True,"service":"juiced-api","version":"0.2.0","vendor":vendor.readiness()}
+
+@app.post("/api/v1/admin/machines", dependencies=[Depends(require_admin)])
+def create_machine(body: MachineCreate, db: Session=Depends(get_db)):
+    if db.get(Machine,body.id): raise HTTPException(409,"Machine already exists")
+    row=Machine(**body.model_dump()); db.add(row); db.commit()
+    return {"id":row.id,"name":row.name,"location_name":row.location_name,"station_did":row.station_did,"status":row.status}
+
+@app.post("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
+def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
+    if db.get(Rental,body.id): raise HTTPException(409,"Rental already exists")
+    machine=db.get(Machine,body.machine_id)
+    if not machine: raise HTTPException(404,"Machine not found")
+    data=body.model_dump()
+    if data.get("station_did") and machine.station_did and data["station_did"] != machine.station_did:
+        raise HTTPException(409,"Rental station DID does not match machine mapping")
+    data["station_did"]=data.get("station_did") or machine.station_did
+    row=Rental(**data,device_order_id=str(int(secrets.token_hex(5),16)))
+    db.add(row); db.commit(); db.refresh(row)
+    return serialize_rental(row)
+
+@app.get("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
+def list_rentals(limit: int=100, db: Session=Depends(get_db)):
+    rows=db.scalars(select(Rental).order_by(Rental.created_at.desc()).limit(min(max(limit,1),500))).all()
+    return [serialize_rental(r) for r in rows]
+
+@app.get("/api/v1/admin/machines", dependencies=[Depends(require_admin)])
+def list_machines(db: Session=Depends(get_db)):
+    rows=db.scalars(select(Machine).order_by(Machine.name)).all()
+    return [{"id":m.id,"name":m.name,"location_name":m.location_name,"station_did":m.station_did,"status":m.status,"last_heartbeat_at":m.last_heartbeat_at.isoformat() if m.last_heartbeat_at else None} for m in rows]
+
+@app.get("/api/v1/rentals/{rental_id}", dependencies=[Depends(require_device)])
+def get_rental_status(rental_id: str, db: Session=Depends(get_db)):
+    rental=db.get(Rental,rental_id)
+    if not rental: raise HTTPException(404,"Rental not found")
+    return serialize_rental(rental)
+
+@app.post("/api/v1/terminal/connection-token", dependencies=[Depends(require_device)])
+def terminal_connection_token():
+    if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
+    location=os.getenv("STRIPE_TERMINAL_LOCATION_ID")
+    if not location: raise HTTPException(503,"Stripe Terminal Location is not configured")
+    try:
+        token=stripe.terminal.ConnectionToken.create(location=location)
+        return {"secret":token.secret}
+    except Exception as exc:
+        raise HTTPException(502,"Stripe Terminal connection token could not be created") from exc
+
+@app.post("/api/v1/rentals/{rental_id}/payment-intent", dependencies=[Depends(require_device)])
+def create_payment_intent(rental_id: str, db: Session=Depends(get_db)):
+    if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
+    rental=db.get(Rental,rental_id)
+    if not rental: raise HTTPException(404,"Rental not found")
+    if rental.payment_intent_id:
+        try:
+            pi=stripe.PaymentIntent.retrieve(rental.payment_intent_id)
+            if pi.status in {"requires_payment_method","requires_confirmation","requires_action","processing"}:
+                return {"client_secret":pi.client_secret,"amount_minor":rental.amount_minor,"currency":rental.currency,"payment_intent_id":pi.id}
+            if pi.status=="succeeded":
+                rental.payment_status="succeeded"; reconcile_rental(rental); db.commit()
+                raise HTTPException(409,"Payment already succeeded; reconcile the existing rental")
+        except stripe.error.StripeError as exc:
+            raise HTTPException(502,"Could not retrieve existing payment") from exc
+    if rental.status not in {"awaiting_payment","paid_waiting_for_dispense"}:
+        raise HTTPException(409,"Rental is not eligible for a new payment")
+    try:
+        pi=stripe.PaymentIntent.create(amount=rental.amount_minor,currency=rental.currency,
+            payment_method_types=["card_present"],capture_method="automatic",
+            metadata={"rental_id":rental.id,"machine_id":rental.machine_id},
+            idempotency_key="juiced-rental-"+rental.id)
+    except Exception as exc:
+        raise HTTPException(502,"Stripe PaymentIntent creation failed") from exc
+    rental.payment_intent_id=pi.id; db.commit()
+    return {"client_secret":pi.client_secret,"amount_minor":rental.amount_minor,"currency":rental.currency,"payment_intent_id":pi.id}
+
+@app.post("/api/v1/stripe/webhook")
+async def stripe_webhook(request: Request, background_tasks: BackgroundTasks, db: Session=Depends(get_db), stripe_signature: str | None=Header(default=None)):
+    secret=os.getenv("STRIPE_WEBHOOK_SECRET")
+    if not secret: raise HTTPException(503,"Stripe webhook signing secret is not configured")
+    try: event=stripe.Webhook.construct_event(await request.body(),stripe_signature,secret)
+    except Exception: raise HTTPException(400,"Invalid Stripe webhook signature")
+    if db.get(StripeEvent,event.id): return {"received":True,"duplicate":True}
+    db.add(StripeEvent(id=event.id,event_type=event.type))
+    command=None
+    dispatch_message=None
+    if event.type in {"payment_intent.succeeded","payment_intent.payment_failed","payment_intent.canceled"}:
+        obj=event.data.object; rental_id=(obj.metadata or {}).get("rental_id")
+        rental=db.get(Rental,rental_id) if rental_id else None
+        if rental and rental.payment_intent_id==obj.id:
+            rental.payment_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
+            reconcile_rental(rental)
+            if event.type=="payment_intent.succeeded":
+                command,dispatch_message=queue_dispense_command(rental,db)
+    db.commit()
+    if command:
+        background_tasks.add_task(process_device_command,command.id)
+    return {"received":True,"device_dispatch_queued":bool(command),"message":dispatch_message}
+
+@app.post("/api/v1/vendor/callback")
+async def vendor_callback(request: Request, db: Session=Depends(get_db), authorization: str | None=Header(default=None)):
+    expected=os.getenv("JUICED_VENDOR_CALLBACK_TOKEN")
+    provided=authorization.removeprefix("Bearer ").strip() if authorization else ""
+    if not expected or not hmac.compare_digest(provided,expected):
+        raise HTTPException(401,"Vendor callback authentication failed")
+    raw=await request.body()
+    try: payload=parse_vendor_message(raw,request.headers.get("content-type",""))
+    except (ValueError,UnicodeDecodeError): raise HTTPException(400,"Invalid TERMS callback payload")
+    did=str(payload.get("DIDINFO") or payload.get("DID") or "")
+    if not did: raise HTTPException(400,"Missing stable station DIDINFO")
+    act=str(payload.get("ACT") or "unknown").lower()
+    order=str(payload.get("ORDERID") or payload.get("ORDERID".lower()) or "")
+    raw_status=payload.get("STATUS")
+    try: status=int(raw_status) if raw_status is not None else None
+    except (ValueError,TypeError): status=None
+    event_key=hashlib.sha256(raw).hexdigest()
+    if db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key)):
+        return PlainTextResponse("success")
+    machine=db.scalar(select(Machine).where(Machine.station_did==did))
+    rental=None
+    battery_id=str(payload.get("ID") or "")
+    if act in {"rent_confirm","popup_confirm_with_cable"} and order:
+        rental=db.scalar(select(Rental).where(Rental.device_order_id==order))
+    elif act=="return_back" and battery_id:
+        rental=db.scalar(select(Rental).where(Rental.station_did==did,Rental.battery_id==battery_id,Rental.status.in_(["active","expired","expired_pending_cutoff"])))
+    db.add(DeviceEvent(event_key=event_key,station_did=did,rental_id=rental.id if rental else None,
+        event_type=act,status_code=status,payload=payload))
+    if machine and act in {"heartbeat","login","return_back","return_key"}:
+        machine.last_heartbeat_at=utcnow()
+        machine.status="online"
+    if rental and act in {"rent_confirm","popup_confirm_with_cable"} and status==1 and rental.station_did==did:
+        rental.dispense_confirmed=True
+        rental.battery_id=battery_id or rental.battery_id
+        try: rental.slot_number=int(payload.get("SLOT")) if payload.get("SLOT") is not None else rental.slot_number
+        except (ValueError,TypeError): pass
+        reconcile_rental(rental)
+    elif rental and act=="return_back" and rental.station_did==did:
+        rental.status="returned"
+        rental.returned_at=utcnow()
+    elif rental and status in {3,7,8,30,31,32}:
+        rental.status="dispense_exception"
+    db.commit()
+    # TERMS requires this exact plain-text acknowledgement to complete the callback.
+    return PlainTextResponse("success")
+
+@app.get("/api/v1/admin/summary", dependencies=[Depends(require_admin)])
+def admin_summary(db: Session=Depends(get_db)):
+    counts=dict(db.query(Rental.status,func.count(Rental.id)).group_by(Rental.status).all())
+    machines=db.scalar(select(func.count(Machine.id))) or 0
+    revenue=db.scalar(select(func.coalesce(func.sum(Rental.amount_minor),0)).where(Rental.payment_status=="succeeded")) or 0
+    return {"machines":machines,"rentals_total":sum(counts.values()),"rentals_by_status":counts,"revenue_minor":revenue,"currency":"usd","vendor":vendor.readiness()}
+
+@app.get("/api/v1/admin/vendor-status", dependencies=[Depends(require_admin)])
+def vendor_status(): return vendor.readiness()
+
+@app.post("/api/v1/admin/rentals/{rental_id}/dispense", dependencies=[Depends(require_admin)])
+def dispense_rental(rental_id: str, background_tasks: BackgroundTasks, db: Session=Depends(get_db)):
+    rental=db.get(Rental,rental_id)
+    if not rental: raise HTTPException(404,"Rental not found")
+    if rental.payment_status!="succeeded": raise HTTPException(409,"Payment must be confirmed by Stripe webhook before requesting dispense")
+    command,message=queue_dispense_command(rental,db)
+    db.commit()
+    if command:
+        background_tasks.add_task(process_device_command,command.id)
+    return {"queued":bool(command),"rental_id":rental.id,"device_order_id":rental.device_order_id,
+            "message":message,"physical_dispense_confirmed":False}
+
+@app.post("/api/v1/admin/vendor/query/{machine_id}", dependencies=[Depends(require_admin)])
+def vendor_query(machine_id: str, db: Session=Depends(get_db)):
+    machine=db.get(Machine,machine_id)
+    if not machine or not machine.station_did: raise HTTPException(404,"Machine has no mapped station DID")
+    result=vendor.dispatch("query_confirm",machine.station_did,{"slot":1})
+    return {"accepted":result.accepted,"operation":result.operation,"message":result.message}
+
+@app.get("/admin/dashboard", response_class=HTMLResponse)
+def dashboard():
+    path=Path(__file__).resolve().parent.parent/"dashboard"/"index.html"
+    if not path.exists(): raise HTTPException(404,"Dashboard asset missing")
+    return path.read_text()

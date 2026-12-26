@@ -1,6 +1,8 @@
 package com.juiced.payments.stripe
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import com.juiced.payments.net.JuicedApi
 import com.stripe.stripeterminal.Terminal
 import com.stripe.stripeterminal.external.callable.Callback
@@ -26,6 +28,8 @@ class JuicedTerminalController(
 ) {
     private var discoveryCancelable: com.stripe.stripeterminal.external.callable.Cancelable? = null
     private var paymentInProgress = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var statusPoll: Runnable? = null
 
     private val terminalListener = object : TerminalListener {
         override fun onConnectionStatusChange(status: com.stripe.stripeterminal.external.models.ConnectionStatus) {
@@ -41,24 +45,30 @@ class JuicedTerminalController(
         listener("Stripe Terminal initialized in the configured JUICED environment.")
     }
 
-    /** Discover only Stripe's simulated Bluetooth reader; this never scans for live hardware. */
-    fun discoverSimulatedReader() {
+    /** Sandbox reader discovery for CI and development. */
+    fun discoverSimulatedReader() = discoverReader(simulated = true)
+
+    /** Physical Bluetooth discovery for the Stripe Reader M2. */
+    fun discoverBluetoothReader() = discoverReader(simulated = false)
+
+    private fun discoverReader(simulated: Boolean) {
         if (Terminal.getInstance().connectionStatus != com.stripe.stripeterminal.external.models.ConnectionStatus.NOT_CONNECTED) {
             listener("Disconnect the current reader before starting discovery.")
             return
         }
-        listener("Searching for Stripe's simulated reader…")
+        val readerKind = if (simulated) "simulated" else "physical Bluetooth"
+        listener("Searching for Stripe's $readerKind reader…")
         discoveryCancelable = Terminal.getInstance().discoverReaders(
-            DiscoveryConfiguration.BluetoothDiscoveryConfiguration(timeout = 20, isSimulated = true),
+            DiscoveryConfiguration.BluetoothDiscoveryConfiguration(timeout = 20, isSimulated = simulated),
             object : DiscoveryListener {
                 override fun onUpdateDiscoveredReaders(readers: List<Reader>) {
-                    val simulated = readers.firstOrNull { it.isSimulated }
-                    if (simulated == null) {
-                        listener("No simulated reader found yet.")
+                    val candidate = readers.firstOrNull { it.isSimulated == simulated }
+                    if (candidate == null) {
+                        listener("No $readerKind reader found yet.")
                         return
                     }
-                    listener("Simulated reader found: ${simulated.label ?: simulated.deviceType.name}. Connecting…")
-                    connect(simulated)
+                    listener("Reader found: ${candidate.label ?: candidate.deviceType.name}. Connecting…")
+                    connect(candidate)
                 }
             },
             object : Callback {
@@ -138,8 +148,9 @@ class JuicedTerminalController(
                         listener("Starting card collection for ${currency.uppercase()} ${(expectedAmount / 100.0)}…")
                         Terminal.getInstance().processPaymentIntent(paymentIntent, callback = object : PaymentIntentCallback {
                             override fun onSuccess(completed: PaymentIntent) {
-                                // Keep the local guard closed until webhook-backed rental verification is available.
-                                listener("Reader completed payment processing (${completed.status}). Waiting for JUICED server verification. Do not retry this rental.")
+                                // Reader completion is not rental activation. Wait for verified webhook and station callback.
+                                listener("Reader completed payment processing (${completed.status}). Waiting for JUICED payment and station verification. Do not retry.")
+                                pollRentalStatus(rentalId, 0)
                             }
                             override fun onFailure(e: TerminalException) {
                                 paymentInProgress = false
@@ -156,6 +167,46 @@ class JuicedTerminalController(
         }
     }
 
+    /** Recover the server-side state after app restart or an interrupted reader session. */
+    fun refreshRentalStatus(rentalId: String) {
+        paymentInProgress = true
+        pollRentalStatus(rentalId, 0)
+    }
+
+    private fun pollRentalStatus(rentalId: String, attempt: Int) {
+        if (attempt >= 45) {
+            listener("Payment was processed, but JUICED has not confirmed the rental yet. Do not retry payment; check the owner dashboard.")
+            return
+        }
+        api.getRentalStatus(rentalId) { result ->
+            result.onSuccess { rental ->
+                when (rental.optString("status")) {
+                    "active" -> {
+                        paymentInProgress = false
+                        val expiry = rental.optString("expires_at")
+                        listener("JUICED verified payment and battery dispense. Rental is ACTIVE. Expires: $expiry")
+                    }
+                    "dispense_exception", "dispense_request_uncertain" -> {
+                        listener("Payment is recorded, but the station dispense needs operator reconciliation. Do not retry payment.")
+                    }
+                    "returned" -> {
+                        paymentInProgress = false
+                        listener("JUICED confirmed the battery return.")
+                    }
+                    else -> scheduleStatusPoll(rentalId, attempt + 1)
+                }
+            }.onFailure {
+                scheduleStatusPoll(rentalId, attempt + 1)
+            }
+        }
+    }
+
+    private fun scheduleStatusPoll(rentalId: String, attempt: Int) {
+        val task = Runnable { pollRentalStatus(rentalId, attempt) }
+        statusPoll = task
+        mainHandler.postDelayed(task, 2_000)
+    }
+
     fun disconnect() {
         Terminal.getInstance().disconnectReader(object : Callback {
             override fun onSuccess() { listener("Reader disconnected.") }
@@ -165,6 +216,8 @@ class JuicedTerminalController(
 
     /** Cancel in-flight discovery without shutting down Terminal's process-scoped token provider. */
     fun close() {
+        statusPoll?.let(mainHandler::removeCallbacks)
+        statusPoll = null
         discoveryCancelable?.cancel(object : Callback {
             override fun onSuccess() { listener("Reader discovery canceled.") }
             override fun onFailure(e: TerminalException) { listener("Discovery cancellation: ${e.errorMessage}") }

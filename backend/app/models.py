@@ -1,0 +1,70 @@
+from datetime import datetime, timezone
+from sqlalchemy import String, Integer, DateTime, Boolean, JSON, func
+from sqlalchemy.orm import Mapped, mapped_column
+from .database import Base
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+class Rental(Base):
+    __tablename__ = "rentals"
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    machine_id: Mapped[str] = mapped_column(String(80), index=True)
+    station_did: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    slot_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    battery_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    cable_type: Mapped[int] = mapped_column(Integer, default=3)
+    amount_minor: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="usd")
+    duration_minutes: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(40), default="awaiting_payment", index=True)
+    payment_intent_id: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+    payment_status: Mapped[str] = mapped_column(String(40), default="unpaid")
+    device_order_id: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)
+    dispense_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    dispense_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class DeviceEvent(Base):
+    __tablename__ = "device_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_key: Mapped[str] = mapped_column(String(180), unique=True, index=True)
+    station_did: Mapped[str] = mapped_column(String(120), index=True)
+    rental_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    event_type: Mapped[str] = mapped_column(String(60))
+    status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class StripeEvent(Base):
+    __tablename__ = "stripe_events"
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(120))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class Machine(Base):
+    __tablename__ = "machines"
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    station_did: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+    location_name: Mapped[str] = mapped_column(String(160), default="Unassigned")
+    status: Mapped[str] = mapped_column(String(40), default="unconfigured")
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_dispense_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+class DeviceCommand(Base):
+    __tablename__ = "device_commands"
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    rental_id: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    machine_id: Mapped[str] = mapped_column(String(80), index=True)
+    station_did: Mapped[str] = mapped_column(String(120), index=True)
+    operation: Mapped[str] = mapped_column(String(80))
+    params: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(40), default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    result_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

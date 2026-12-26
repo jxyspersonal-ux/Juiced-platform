@@ -83,10 +83,21 @@ class MainActivity : Activity() {
             setOnClickListener { controller?.discoverSimulatedReader() ?: show("Initialize Stripe Terminal first.") }
         })
         content.addView(Button(this).apply {
+            text = "FIND PHYSICAL READER M2"
+            setOnClickListener { controller?.discoverBluetoothReader() ?: show("Initialize Stripe Terminal first.") }
+        })
+        content.addView(Button(this).apply {
             text = "RUN SANDBOX RENTAL PAYMENT"
             setOnClickListener {
                 val id = rentalId.text.toString().trim()
                 if (id.isBlank()) show("Enter an existing rental ID first.") else controller?.payRental(id) ?: show("Initialize Stripe Terminal first.")
+            }
+        })
+        content.addView(Button(this).apply {
+            text = "CHECK EXISTING RENTAL STATUS"
+            setOnClickListener {
+                val id = rentalId.text.toString().trim()
+                if (id.isBlank()) show("Enter the existing rental ID first.") else controller?.refreshRentalStatus(id) ?: show("Initialize Stripe Terminal first.")
             }
         })
         content.addView(Button(this).apply {
