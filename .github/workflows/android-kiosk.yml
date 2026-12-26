@@ -52,6 +52,23 @@ jobs:
             exit 1
           }
 
+      - name: Diagnose hosted-runner emulator acceleration
+        shell: bash
+        run: |
+          echo "Runner: $(uname -a)"
+          echo "User: $(id)"
+          if [ -e /dev/kvm ]; then
+            ls -l /dev/kvm
+            if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+              echo "KVM device is accessible."
+            else
+              echo "::notice::KVM exists but is not accessible; emulator will use software acceleration."
+            fi
+          else
+            echo "::notice::No /dev/kvm device; emulator will use software acceleration."
+          fi
+          df -h "$RUNNER_TEMP" "$ANDROID_HOME" || true
+
       - name: Verify TS58 native ABI and build debug APK
         run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon
 
@@ -77,9 +94,10 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save
           disable-animations: true
-          # Let the hosted runner use KVM when available; forcing software emulation
-          # made startup extremely slow and left almost no time for instrumentation.
-          disable-linux-hw-accel: false
+          # GitHub-hosted Ubuntu runners do not expose /dev/kvm to the runner user.
+          # Force QEMU software acceleration; ANDROID_I_WANT_MY_TCG above opts the
+          # Android Emulator into its supported TCG path instead of exiting on KVM.
+          disable-linux-hw-accel: true
           emulator-boot-timeout: 900
           script: |
             set -euxo pipefail
