@@ -66,3 +66,9 @@ This is enough to document a probable frame envelope, but not enough to transmit
 - Backend tests cover authentication, idempotency, persistence, owner retrieval, and rejection of active probe modes.
 
 The Android UI includes a button to collect and upload the read-only report. A TS58 run is still required; CI compilation alone does not prove access to the device node on the physical Android board.
+
+## Diagnostic endpoint hardening and identity limitation
+
+The ingestion endpoint caps diagnostic JSON at 16 KB and accepts only the currently investigated `/dev/ttyS1` candidate path. Backend tests verify that oversized payloads and unexpected paths are rejected.
+
+Current device authentication uses the configured shared `JUICED_DEVICE_TOKEN`. Therefore, the submitted station DID is an asserted identifier, not cryptographic proof of a particular physical station. Before production rollout, provision per-station credentials or signed device identities and bind each credential to its registered station record.
