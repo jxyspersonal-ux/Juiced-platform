@@ -15,6 +15,7 @@ android {
         minSdk = 26
         ndk { abiFilters += setOf("armeabi-v7a") }
         targetSdk = 29
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
         versionName = "0.1.0-dev"
     }
@@ -34,6 +35,8 @@ kotlin {
 dependencies {
     implementation("com.stripe:stripeterminal:6.2.0")
     implementation("androidx.core:core-ktx:1.15.0")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }
 
 tasks.register("verifyTs58Abi") {
