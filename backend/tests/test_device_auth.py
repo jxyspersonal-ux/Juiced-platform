@@ -6,6 +6,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import app
+from app.models import DeviceCredential
 
 ADMIN = "test-admin-token-0123456789-abcdefghijklmnop"
 
@@ -42,6 +43,9 @@ def test_station_credentials_are_isolated_and_reject_spoofing(isolated_client, m
     a = create_station(c, "machine-a", "DID-A")
     b = create_station(c, "machine-b", "DID-B")
     auth_a = {"Authorization": "Bearer " + a["token"]}
+    identity = c.get("/api/v1/device/identity", headers=auth_a)
+    assert identity.status_code == 200
+    assert identity.json() == {"machine_id":"machine-a","station_did":"DID-A"}
     admin = {"Authorization": f"Bearer {ADMIN}"}
     rental_a = c.post("/api/v1/admin/rentals", headers=admin, json={
         "id":"rental-station-a","machine_id":"machine-a","amount_minor":500,"duration_minutes":30})
@@ -83,3 +87,20 @@ def test_unknown_and_legacy_shared_tokens_fail_closed_by_default(isolated_client
     c, _ = isolated_client
     assert c.get("/api/v1/rentals/anything",
         headers={"Authorization":"Bearer "+"x"*48}).status_code == 401
+
+def test_credentials_are_hashed_and_admin_can_revoke_them(isolated_client):
+    c, sessions = isolated_client
+    issued = create_station(c, "machine-revoke", "DID-REVOKE")
+    db = sessions()
+    stored = db.query(DeviceCredential).filter_by(machine_id="machine-revoke").one()
+    assert stored.token_hash != issued["token"]
+    assert len(stored.token_hash) == 64
+    credential_id = stored.id
+    db.close()
+
+    admin = {"Authorization": f"Bearer {ADMIN}"}
+    revoked = c.post(f"/api/v1/admin/device-credentials/{credential_id}/revoke", headers=admin)
+    assert revoked.status_code == 200
+    assert revoked.json()["revoked"] is True
+    device = {"Authorization": "Bearer " + issued["token"]}
+    assert c.get("/api/v1/device/identity", headers=device).status_code == 401
