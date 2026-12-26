@@ -25,7 +25,7 @@ The `Android kiosk build` GitHub Actions workflow runs:
 ```bash
 gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon
 ```
-It uploads the debug APK as a short-lived workflow artifact. The ABI task inspects resolved runtime AAR/JAR native libraries for `armeabi-v7a`.
+It uploads the debug APK before emulator smoke testing as a 30-day workflow artifact. The ABI task inspects resolved runtime AAR/JAR native libraries for `armeabi-v7a`.
 
 ## Device configuration
 At runtime, provide:
