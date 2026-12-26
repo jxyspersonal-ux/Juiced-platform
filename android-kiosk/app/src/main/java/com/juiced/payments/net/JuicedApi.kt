@@ -7,6 +7,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.Executors
 
 /** Minimal HTTPS-only JUICED API client. Secrets are supplied at runtime, never embedded. */
@@ -46,6 +47,20 @@ class JuicedApi(
         require(stationDid.length in 2..120) { "Invalid station DID" }
         val payload = JSONObject().put("station_did", stationDid).put("diagnostic", diagnostic)
         request("/api/v1/device/hardware/serial-diagnostics", "POST", payload) { result ->
+            callback(result.map { it.body })
+        }
+    }
+
+    fun pollLocalHardwareCommands(stationDid: String, callback: (Result<JSONObject>) -> Unit) {
+        require(stationDid.length in 2..120) { "Invalid station DID" }
+        val encodedDid = URLEncoder.encode(stationDid, "UTF-8")
+        request("/api/v1/device/hardware/commands?station_did=$encodedDid", "GET", JSONObject()) { result ->
+            callback(result.map { it.body })
+        }
+    }
+
+    fun reportHardwareEvent(event: JSONObject, callback: (Result<JSONObject>) -> Unit) {
+        request("/api/v1/device/hardware/events", "POST", event) { result ->
             callback(result.map { it.body })
         }
     }
