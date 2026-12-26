@@ -31,12 +31,12 @@ Open `/admin/dashboard` for the owner console. Copy `.env.example` to `.env` and
 1. Admin creates a machine and rental. Each rental receives a unique numeric vendor ORDERID.
 2. Kiosk obtains a Stripe Terminal connection token and a server-created card-present PaymentIntent.
 3. Stripe webhook signature is verified and event ID persisted for duplicate protection.
-4. On verified payment success, JUICED automatically requests the vendor cable-rental operation only if all vendor live-dispatch gates are enabled and verified.
+4. On verified payment success, JUICED writes a durable station-command outbox record and returns from the Stripe webhook quickly. A separate worker sends the vendor cable-rental operation only if all vendor live-dispatch gates are enabled and verified.
 5. The vendor API's code=0 means forwarded/accepted, not dispensed. JUICED waits for correlated `rent_confirm STATUS=1` using DIDINFO + ORDERID.
 6. Rental clock starts only after both payment success and physical dispense confirmation.
 7. `return_back` is correlated by DIDINFO and battery ID to close the rental. `return_key` is recorded as a failed return event.
 
-A dispense request is persisted before network I/O and is never automatically retried after an ambiguous response. The vendor requires more than 11 seconds between cable rental calls; JUICED enforces a 12-second station interval.
+The outbox worker locks each command, persists its one-shot attempt before network I/O and never automatically retries an ambiguous response. Docker Compose runs the API and worker as separate processes. The vendor requires more than 11 seconds between cable rental calls; JUICED enforces a 12-second station interval.
 
 ## Vendor live-dispatch gates
 
@@ -48,4 +48,4 @@ The TERMS adapter uses the documented POST URL pattern `/index.php?mod=controlle
 python -m pytest -q
 ```
 
-Docker Compose starts PostgreSQL and the API. For existing databases, apply migrations `0002_vendor_dispense_fields.sql` and `0003_dispense_request_state.sql` once. Production still requires TLS termination, managed secrets, proper admin identity/MFA/roles, monitoring, backup and restore drills, and physical station verification.
+Docker Compose starts PostgreSQL and the API. For existing databases, apply migrations `0002_vendor_dispense_fields.sql`, `0003_dispense_request_state.sql` and `0004_device_command_outbox.sql` once. Production still requires TLS termination, managed secrets, proper admin identity/MFA/roles, monitoring, backup and restore drills, and physical station verification.
