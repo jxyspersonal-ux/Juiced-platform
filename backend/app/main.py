@@ -90,6 +90,12 @@ def list_machines(db: Session=Depends(get_db)):
     rows=db.scalars(select(Machine).order_by(Machine.name)).all()
     return [{"id":m.id,"name":m.name,"location_name":m.location_name,"station_did":m.station_did,"status":m.status,"last_heartbeat_at":m.last_heartbeat_at.isoformat() if m.last_heartbeat_at else None} for m in rows]
 
+@app.get("/api/v1/rentals/{rental_id}", dependencies=[Depends(require_device)])
+def get_rental_status(rental_id: str, db: Session=Depends(get_db)):
+    rental=db.get(Rental,rental_id)
+    if not rental: raise HTTPException(404,"Rental not found")
+    return serialize_rental(rental)
+
 @app.post("/api/v1/terminal/connection-token", dependencies=[Depends(require_device)])
 def terminal_connection_token():
     if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
