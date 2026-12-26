@@ -173,7 +173,21 @@ def list_batteries(db: Session=Depends(get_db)):
 @app.get("/api/v1/admin/machines", dependencies=[Depends(require_admin)])
 def list_machines(db: Session=Depends(get_db)):
     rows=db.scalars(select(Machine).order_by(Machine.name)).all()
-    return [{"id":m.id,"name":m.name,"location_name":m.location_name,"station_did":m.station_did,"status":m.status,"last_heartbeat_at":m.last_heartbeat_at.isoformat() if m.last_heartbeat_at else None} for m in rows]
+    timeout_seconds=max(15, int(os.getenv("JUICED_HEARTBEAT_TIMEOUT_SECONDS", "90")))
+    now=utcnow()
+    result=[]
+    for machine in rows:
+        last=machine.last_heartbeat_at
+        if last is not None and last.tzinfo is None:
+            # SQLite may return naive UTC datetimes while PostgreSQL returns aware values.
+            last=last.replace(tzinfo=timezone.utc)
+        age=(now-last).total_seconds() if last is not None else None
+        status=("online" if age is not None and age <= timeout_seconds else "offline") if machine.station_did else "unconfigured"
+        result.append({"id":machine.id,"name":machine.name,"location_name":machine.location_name,
+            "station_did":machine.station_did,"status":status,
+            "last_heartbeat_at":machine.last_heartbeat_at.isoformat() if machine.last_heartbeat_at else None,
+            "heartbeat_age_seconds":max(0, int(age)) if age is not None else None})
+    return result
 
 @app.get("/api/v1/rentals/{rental_id}")
 def get_rental_status(rental_id: str, device: Machine | None=Depends(require_device), db: Session=Depends(get_db)):
