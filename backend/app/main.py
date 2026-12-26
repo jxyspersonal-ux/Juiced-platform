@@ -247,7 +247,7 @@ def dispense_rental(rental_id: str, db: Session=Depends(get_db)):
 def vendor_query(machine_id: str, db: Session=Depends(get_db)):
     machine=db.get(Machine,machine_id)
     if not machine or not machine.station_did: raise HTTPException(404,"Machine has no mapped station DID")
-    result=vendor.dispatch("query_confirm",machine.station_did,{})
+    result=vendor.dispatch("query_confirm",machine.station_did,{"slot":1})
     return {"accepted":result.accepted,"operation":result.operation,"message":result.message}
 
 @app.get("/admin/dashboard", response_class=HTMLResponse)
