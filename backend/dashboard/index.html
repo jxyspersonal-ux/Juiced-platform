@@ -15,6 +15,11 @@
 <section class="grid"><div class="stat"><small>Machines</small><strong id="machines">—</strong></div><div class="stat"><small>Total rentals</small><strong id="rentals">—</strong></div><div class="stat"><small>Collected revenue</small><strong id="revenue">—</strong></div><div class="stat"><small>Active rentals</small><strong id="active">—</strong></div></section>
 <section class="panel"><div class="row"><h2>Rental activity</h2><span class="muted">Latest 100 records</span></div><table><thead><tr><th>Rental</th><th>Machine</th><th>Amount</th><th>Payment</th><th>Rental status</th><th>Created</th><th>Action</th></tr></thead><tbody id="rentalRows"><tr><td colspan="7">Connect to load data.</td></tr></tbody></table></section>
 <section class="panel"><div class="row"><h2>Machines</h2><span class="muted">Station connectivity</span></div><table><thead><tr><th>Machine</th><th>Location</th><th>Station DID</th><th>Status</th><th>Heartbeat</th><th>Action</th></tr></thead><tbody id="machineRows"><tr><td colspan="6">Connect to load data.</td></tr></tbody></table></section>
+<section class="panel"><h2>Owner-controlled station credentials</h2>
+<p class="muted">Only your admin token can issue a station credential. Replacing it immediately revokes the previous token. The raw token is shown once and is not saved in this dashboard.</p>
+<textarea id="issuedCredential" rows="3" readonly placeholder="A newly issued station token will appear here once."></textarea>
+<div class="row"><span id="credentialMeta" class="muted">No credential issued in this session.</span><button class="secondary" id="copyCredential" type="button">Copy token</button></div>
+</section>
 <section class="panel"><div class="row"><h2>Battery inventory</h2><span class="muted">Tracked from confirmed station events</span></div><table><thead><tr><th>Battery ID</th><th>Machine</th><th>Station</th><th>Slot</th><th>Status</th><th>Last rental</th><th>Last seen</th></tr></thead><tbody id="batteryRows"><tr><td colspan="7">Connect to load battery inventory.</td></tr></tbody></table></section>
 <section class="panel"><h2>Device integration</h2><p id="vendor" class="muted">Vendor readiness has not been checked.</p></section>
 </main>
