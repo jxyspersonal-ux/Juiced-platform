@@ -1,0 +1,174 @@
+package com.juiced.payments.stripe
+
+import android.content.Context
+import com.juiced.payments.net.JuicedApi
+import com.stripe.stripeterminal.Terminal
+import com.stripe.stripeterminal.external.callable.Callback
+import com.stripe.stripeterminal.external.callable.DiscoveryListener
+import com.stripe.stripeterminal.external.callable.MobileReaderListener
+import com.stripe.stripeterminal.external.callable.PaymentIntentCallback
+import com.stripe.stripeterminal.external.callable.ReaderCallback
+import com.stripe.stripeterminal.external.callable.TerminalListener
+import com.stripe.stripeterminal.external.models.BluetoothConnectionConfiguration
+import com.stripe.stripeterminal.external.models.BluetoothDiscoveryConfiguration
+import com.stripe.stripeterminal.external.models.PaymentIntent
+import com.stripe.stripeterminal.external.models.PaymentIntentStatus
+import com.stripe.stripeterminal.external.models.Reader
+import com.stripe.stripeterminal.external.models.ReaderSoftwareUpdate
+import com.stripe.stripeterminal.external.models.TerminalException
+
+/** Stripe Terminal orchestration. All payment intents originate on the JUICED server. */
+class JuicedTerminalController(
+    private val context: Context,
+    private val api: JuicedApi,
+    private val locationId: String,
+    private val listener: (String) -> Unit
+) {
+    private var discoveryCancelable: com.stripe.stripeterminal.external.callable.Cancelable? = null
+    private var paymentInProgress = false
+
+    private val terminalListener = object : TerminalListener {
+        override fun onConnectionStatusChange(status: com.stripe.stripeterminal.external.models.ConnectionStatus) {
+            listener("Reader connection: $status")
+        }
+        override fun onPaymentStatusChange(status: com.stripe.stripeterminal.external.models.PaymentStatus) {
+            listener("Payment status: $status")
+        }
+    }
+
+    fun initialize() {
+        JuicedTerminalBootstrap.initialize(context, JuicedTerminalTokenProvider(api), terminalListener)
+        listener("Stripe Terminal initialized in the configured JUICED environment.")
+    }
+
+    /** Discover only Stripe's simulated Bluetooth reader; this never scans for live hardware. */
+    fun discoverSimulatedReader() {
+        if (Terminal.getInstance().connectionStatus != com.stripe.stripeterminal.external.models.ConnectionStatus.NOT_CONNECTED) {
+            listener("Disconnect the current reader before starting discovery.")
+            return
+        }
+        listener("Searching for Stripe's simulated reader…")
+        discoveryCancelable = Terminal.getInstance().discoverReaders(
+            BluetoothDiscoveryConfiguration(timeout = 20, isSimulated = true),
+            object : DiscoveryListener {
+                override fun onUpdateDiscoveredReaders(readers: List<Reader>) {
+                    val simulated = readers.firstOrNull { it.isSimulated }
+                    if (simulated == null) {
+                        listener("No simulated reader found yet.")
+                        return
+                    }
+                    listener("Simulated reader found: ${simulated.label ?: simulated.deviceType.name}. Connecting…")
+                    connect(simulated)
+                }
+            },
+            object : Callback {
+                override fun onSuccess() { listener("Reader discovery completed.") }
+                override fun onFailure(e: TerminalException) { listener("Reader discovery failed: ${e.errorMessage}") }
+            }
+        )
+    }
+
+    private fun connect(reader: Reader) {
+        // Simulated Bluetooth readers are registered to a mock Location.
+        // Prefer its discovered Location; use the configured test Location as fallback.
+        val effectiveLocationId = reader.location?.id?.takeIf { it.isNotBlank() }
+            ?: locationId.takeIf { it.isNotBlank() }
+        if (effectiveLocationId == null) {
+            listener("No Stripe Terminal Location is available. Configure a test Location before connecting the physical M2.")
+            return
+        }
+        val readerListener = object : MobileReaderListener {
+            override fun onReportAvailableUpdate(update: ReaderSoftwareUpdate) {
+                listener("Reader software update available. Complete the update before production use.")
+            }
+        }
+        val config = BluetoothConnectionConfiguration(
+            locationId = effectiveLocationId,
+            autoReconnectOnUnexpectedDisconnect = false,
+            bluetoothReaderListener = readerListener
+        )
+        Terminal.getInstance().connectReader(reader, config, object : ReaderCallback {
+            override fun onSuccess(reader: Reader) {
+                listener("Connected to ${reader.label ?: "simulated reader"}. Ready for a sandbox rental.")
+            }
+            override fun onFailure(e: TerminalException) {
+                listener("Reader connection failed: ${e.errorMessage}")
+            }
+        })
+    }
+
+    /** Create/reuse the rental PaymentIntent on JUICED, retrieve it in Terminal, then process it. */
+    fun payRental(rentalId: String) {
+        if (paymentInProgress) {
+            listener("A payment attempt is already processing or awaiting server verification. Do not start another attempt.")
+            return
+        }
+        if (Terminal.getInstance().connectedReader == null) {
+            listener("Connect a reader before starting payment.")
+            return
+        }
+        paymentInProgress = true
+        listener("Requesting the rental's PaymentIntent from JUICED…")
+        api.createPaymentIntent(rentalId) { result ->
+            result.onFailure {
+                paymentInProgress = false
+                listener("JUICED payment setup failed: ${it.message}")
+            }
+            result.onSuccess { payload ->
+                val clientSecret = payload.optString("client_secret")
+                val expectedAmount = payload.optLong("amount_minor", -1)
+                val currency = payload.optString("currency").lowercase()
+                if (clientSecret.isBlank() || expectedAmount <= 0 || currency.length != 3) {
+                    paymentInProgress = false
+                    listener("JUICED returned an incomplete PaymentIntent response. Payment stopped.")
+                    return@onSuccess
+                }
+                Terminal.getInstance().retrievePaymentIntent(clientSecret, object : PaymentIntentCallback {
+                    override fun onSuccess(paymentIntent: PaymentIntent) {
+                        if (paymentIntent.amount != expectedAmount || paymentIntent.currency?.lowercase() != currency) {
+                            paymentInProgress = false
+                            listener("Payment amount or currency mismatch. Payment stopped.")
+                            return
+                        }
+                        if (paymentIntent.status != PaymentIntentStatus.REQUIRES_PAYMENT_METHOD) {
+                            paymentInProgress = false
+                            listener("PaymentIntent is not in a retryable card-collection state (${paymentIntent.status}). Payment stopped.")
+                            return
+                        }
+                        listener("Starting card collection for ${currency.uppercase()} ${(expectedAmount / 100.0)}…")
+                        Terminal.getInstance().processPaymentIntent(paymentIntent, callback = object : PaymentIntentCallback {
+                            override fun onSuccess(completed: PaymentIntent) {
+                                // Keep the local guard closed until webhook-backed rental verification is available.
+                                listener("Reader completed payment processing (${completed.status}). Waiting for JUICED server verification. Do not retry this rental.")
+                            }
+                            override fun onFailure(e: TerminalException) {
+                                paymentInProgress = false
+                                listener("Payment processing failed: ${e.errorMessage}. No battery release is authorized.")
+                            }
+                        })
+                    }
+                    override fun onFailure(e: TerminalException) {
+                        paymentInProgress = false
+                        listener("Could not retrieve PaymentIntent: ${e.errorMessage}")
+                    }
+                })
+            }
+        }
+    }
+
+    fun disconnect() {
+        Terminal.getInstance().disconnectReader(object : Callback {
+            override fun onSuccess() { listener("Reader disconnected.") }
+            override fun onFailure(e: TerminalException) { listener("Disconnect failed: ${e.errorMessage}") }
+        })
+    }
+
+    /** Cancel in-flight discovery without shutting down Terminal's process-scoped token provider. */
+    fun close() {
+        discoveryCancelable?.cancel(object : Callback {
+            override fun onSuccess() { listener("Reader discovery canceled.") }
+            override fun onFailure(e: TerminalException) { listener("Discovery cancellation: ${e.errorMessage}") }
+        })
+        discoveryCancelable = null
+    }
+}
