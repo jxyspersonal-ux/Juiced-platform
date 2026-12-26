@@ -39,47 +39,48 @@ jobs:
         run: |
           set -euo pipefail
           echo "ANDROID_HOME=$ANDROID_HOME"
-          test -d "$ANDROID_HOME/platforms/android-35" || {
-            echo "::error::Android SDK Platform 35 is not preinstalled."
-            exit 1
-          }
-          test -d "$ANDROID_HOME/build-tools/35.0.0" || {
-            echo "::error::Android Build Tools 35.0.0 are not preinstalled."
-            exit 1
-          }
+          test -d "$ANDROID_HOME/platforms/android-35" || { echo "::error::Android SDK Platform 35 is missing."; exit 1; }
+          test -d "$ANDROID_HOME/build-tools/35.0.0" || { echo "::error::Android Build Tools 35.0.0 are missing."; exit 1; }
 
-      - name: Verify TS58 native ABI and build debug APK
-        run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon --stacktrace
+      - name: Verify TS58 ARM dependencies and build both APK flavors
+        run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleTs58Debug :app:assembleEmulatorDebug --no-daemon --stacktrace
 
       - name: Run TS58 protocol unit tests
-        run: gradle -p android-kiosk :app:testDebugUnitTest --no-daemon --stacktrace
+        run: gradle -p android-kiosk :app:testTs58DebugUnitTest --no-daemon --stacktrace
 
-      # The hosted runner exposes /dev/kvm but may not grant the runner user access.
-      # Apply the documented udev rule before launching the x86_64 emulator.
+      - name: Verify packaged APK architectures
+        shell: bash
+        run: |
+          set -euo pipefail
+          EMULATOR_APK="$(find android-kiosk/app/build/outputs/apk/emulator/debug -name "*.apk" -print -quit)"
+          TS58_APK="$(find android-kiosk/app/build/outputs/apk/ts58/debug -name "*.apk" -print -quit)"
+          test -n "$EMULATOR_APK"
+          test -n "$TS58_APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$EMULATOR_APK" | tee emulator-badging.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$TS58_APK" | tee ts58-badging.txt
+          unzip -l "$EMULATOR_APK" | tee emulator-apk-contents.txt
+          unzip -l "$TS58_APK" | tee ts58-apk-contents.txt
+          grep -q "native-code:.*x86_64" emulator-badging.txt
+          grep -q "native-code:.*armeabi-v7a" ts58-badging.txt
+
       - name: Enable and verify KVM access
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! -e /dev/kvm ]]; then
-            echo "::error::This GitHub runner does not expose /dev/kvm. Use a GitHub larger runner with nested virtualization enabled."
-            exit 1
-          fi
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          if [[ ! -e /dev/kvm ]]; then echo "::error::Runner does not expose /dev/kvm."; exit 1; fi
+          echo "KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"" | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
-          id
-          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            echo "::error::KVM exists but is not readable and writable by the runner. Hardware-accelerated emulator tests cannot start."
-            exit 1
-          fi
+          test -r /dev/kvm && test -w /dev/kvm
 
-      # Keep the APK even if emulator startup or instrumentation fails.
-      - name: Upload debug APK
+      - name: Upload both APK flavors
         uses: actions/upload-artifact@v4
         with:
-          name: juiced-android-kiosk-debug
-          path: android-kiosk/app/build/outputs/apk/debug/*.apk
+          name: juiced-android-kiosk-apks
+          path: |
+            android-kiosk/app/build/outputs/apk/emulator/debug/*.apk
+            android-kiosk/app/build/outputs/apk/ts58/debug/*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -101,7 +102,6 @@ jobs:
           disable-animations: true
           disable-linux-hw-accel: false
           emulator-boot-timeout: 900
-          # Keep this to one command: the action invokes each script line via /bin/sh -c.
           script: sh android-kiosk/scripts/ci-emulator-smoke.sh
         env:
           EMULATOR_PORT: "5554"
