@@ -208,6 +208,7 @@ def test_serial_diagnostics_reject_oversized_payload(client):
 
 def test_local_hardware_events_reconcile_stripe_dispense_and_return(client, monkeypatch):
     c, sessions = client
+    monkeypatch.setattr(dispatch_module, "SessionLocal", sessions)
     monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
     admin={"Authorization":"Bearer test-admin-token"}
     device={"Authorization":"Bearer test-device-token"}
