@@ -1,3 +1,6 @@
+import java.util.zip.ZipFile
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -20,7 +23,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
 }
 
 dependencies {
@@ -38,13 +45,13 @@ tasks.register("verifyTs58Abi") {
         artifacts.forEach { artifact ->
             val file = artifact.file
             if (file.extension.equals("aar", true) || file.extension.equals("jar", true)) {
-                java.util.zip.ZipFile(file).use { zip ->
+                ZipFile(file).use { zip ->
                     val nativeEntries = zip.entries().asSequence()
-                        .filter { !it.isDirectory && it.name.startsWith("jni/") && it.name.endsWith(".so") }
+                        .filter { entry -> !entry.isDirectory && entry.name.startsWith("jni/") && entry.name.endsWith(".so") }
                         .toList()
                     if (nativeEntries.isNotEmpty()) {
-                        val supportedEntries = nativeEntries.filter { it.name.startsWith("jni/armeabi-v7a/") }
-                        nativeReports += "${artifact.moduleVersion.id}: ${nativeEntries.map { it.name }.sorted().joinToString()}"
+                        val supportedEntries = nativeEntries.filter { entry -> entry.name.startsWith("jni/armeabi-v7a/") }
+                        nativeReports += "${artifact.moduleVersion.id}: ${nativeEntries.map { entry -> entry.name }.sorted().joinToString()}"
                         if (supportedEntries.isEmpty()) missing += "${artifact.moduleVersion.id}: native code present, but no jni/armeabi-v7a/*.so"
                     }
                 }
