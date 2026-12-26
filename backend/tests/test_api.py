@@ -60,9 +60,9 @@ def test_rental_activates_only_after_payment_and_matching_dispense(client, monke
     db.close()
 
     callback=c.post("/api/v1/vendor/callback",headers={"Authorization":"Bearer test-vendor-callback"},
-        json={"event_id":"device-event-1","DIDINFO":"DID-1","orderid":order_id,"STATUS":1})
+        json={"event_id":"device-event-1","ACT":"rent_confirm","DIDINFO":"DID-1","ORDERID":order_id,"STATUS":1})
     assert callback.status_code == 200
-    assert callback.json()["dispense_confirmed"] is True
+    assert callback.text == "success"
     admin_state=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
     assert admin_state["status"] == "dispensed_waiting_for_payment"
 
