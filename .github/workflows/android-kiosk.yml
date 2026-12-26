@@ -1,4 +1,5 @@
 name: Android kiosk build
+# CI validates the Android 10 / armeabi-v7a payment companion.
 
 on:
   push:
