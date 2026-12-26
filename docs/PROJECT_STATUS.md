@@ -4,33 +4,33 @@
 
 - FastAPI backend with admin and kiosk device authentication.
 - SQLAlchemy persistence for machines, rentals, device events and Stripe webhook event IDs.
-- Stripe Terminal connection-token endpoint and server-created card-present PaymentIntents.
-- Signature-verified Stripe webhook processing and duplicate event protection.
+- Stripe Terminal connection-token endpoint, server-created card-present PaymentIntents and signature-verified webhook processing.
+- Verified payment success can automatically initiate a vendor dispense request when all vendor safety gates are explicitly enabled.
 - Rental activation requires both payment success and correlated vendor dispense STATUS=1.
-- Vendor TERMS HTTPS POST client for documented query, sync and cable-rental operations; live dispatch gated by explicit account verification.
-- Callback parser for JSON, form and raw device key:value payloads; plain-text success acknowledgement; rent/return/heartbeat correlation.
-- PostgreSQL Docker Compose deployment and SQLite local development.
-- Owner dashboard MVP for machines, rentals, payment states, revenue and guarded station actions.
-- Automated backend regression suite: **23 passed** in GitHub Actions.
+- Vendor TERMS HTTPS POST client for query, sync and cable-rental operations.
+- Callback parser for JSON, form and raw device key:value payloads; plain-text success acknowledgement; heartbeat, rent and return correlation.
+- Durable dispense-request idempotency and per-station 12-second command interval.
+- PostgreSQL Docker Compose deployment, SQLite local testing, database migrations and owner dashboard MVP.
+- Owner dashboard supports machine registration, rental creation, revenue/activity views, station query and guarded dispense requests.
+- Backend regression suite: 23 tests passed in GitHub Actions on the prior verified code checkpoint; newer auto-dispatch and idempotency changes are awaiting their next CI result.
 
 ## Android
 
-- Gradle compilation and TS58 armeabi-v7a dependency verification passed on main.
-- Debug APK artifact exists from Android build run #15 (before emulator smoke test was added).
-- Emulator smoke test in run #16 failed because the hosted runner never exposed emulator-5554; build and ABI steps passed.
-- A headless API 29 emulator retry has been added on the development PR and is awaiting CI result.
-- The retrieved APK is a compile/ABI-verified debug build, not yet emulator-smoke-tested.
+- Gradle compilation and TS58 armeabi-v7a dependency verification passed in multiple CI runs.
+- Android app now exposes separate simulated-reader discovery and physical Bluetooth Reader M2 discovery.
+- Previous headless emulator run failed because the hosted runner did not expose emulator-5554. A retry uses a headless API 29 emulator and preserves the APK artifact even if smoke testing fails.
+- Retrieved earlier APK is compile/ABI verified but predates the physical-reader button and is not the final build.
+- Latest Android CI run is pending.
 
-## Not production-ready
+## External verification and release gates
 
-- Live TERMS dispatch remains disabled until vendor confirms form encoding and callback authentication.
-- Stripe sandbox end-to-end requires configured test secret, webhook secret and Terminal Location.
-- Actual Reader M2 Bluetooth and card-present test on the TS58 kiosk remains unverified.
-- Physical battery dispensing/return must be tested on the actual station; no remote CI test can establish mechanical/electrical safety.
-- Admin authentication is currently a shared bearer token; production requires proper user identity, MFA, roles and audit trail.
-- Apply database migration to existing deployments and test backup/restore.
-- HTTPS hosting, monitoring, alerting and production secret management are still required.
+- Vendor live dispatch is disabled until the supplier confirms HTTPS endpoint, credentials, POST form encoding and callback authentication. Set the three vendor enable/verification flags only after confirmation.
+- Stripe sandbox requires actual test secret, webhook signing secret and Terminal Location to run end-to-end.
+- Physical Reader M2 Bluetooth pairing and card-present test on the actual TS58 kiosk remain unverified.
+- Actual cabinet dispense and return behavior, fault handling and electrical safety must be tested on the physical station.
+- Admin authentication is a shared bearer token in this MVP; production requires individual identity, MFA, roles and audit trail.
+- Apply migrations on existing databases; verify backup/restore, HTTPS hosting, monitoring and alerting.
 
 ## Release rule
 
-Do not enable live Stripe mode or live vendor dispatch, or advertise production readiness, until the external vendor confirmations, physical device tests, security controls, monitoring and recovery drills are complete.
+Do not enable live Stripe mode or vendor dispatch, or advertise production readiness, until external vendor confirmation, physical device testing, production security, monitoring and recovery drills are complete.
