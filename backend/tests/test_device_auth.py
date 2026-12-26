@@ -1,4 +1,5 @@
 import os
+from types import SimpleNamespace
 from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
@@ -7,7 +8,9 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import app
-from app.models import DeviceCredential, Machine, utcnow
+from app.models import DeviceCredential, Machine, Rental, DeviceCommand, utcnow
+import app.main as main_module
+import app.dispatch as dispatch_module
 
 ADMIN = "test-admin-token-0123456789-abcdefghijklmnop"
 
@@ -160,3 +163,87 @@ def test_station_heartbeat_offline_timeout_and_reconnection(isolated_client, mon
     })
     assert duplicate.status_code == 200
     assert duplicate.json()["duplicate"] is True
+
+
+def test_simulated_station_completes_sandbox_payment_dispense_and_return(isolated_client, monkeypatch):
+    c, sessions = isolated_client
+    issued = create_station(c, "machine-e2e", "DID-E2E")
+    device = {"Authorization": "Bearer " + issued["token"]}
+    admin = {"Authorization": f"Bearer {ADMIN}"}
+    monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test_only")
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    monkeypatch.setattr(dispatch_module, "SessionLocal", sessions)
+    monkeypatch.setattr(main_module, "process_device_command", lambda command_id: None)
+
+    created = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-simulated-e2e",
+        "machine_id": "machine-e2e",
+        "station_did": "DID-E2E",
+        "slot_number": 2,
+        "amount_minor": 600,
+        "duration_minutes": 30,
+    })
+    assert created.status_code == 200
+
+    # The app creates a test-mode card-present PaymentIntent; no live Stripe call is made.
+    monkeypatch.setattr(main_module.stripe.PaymentIntent, "create", lambda **kwargs:
+        SimpleNamespace(id="pi_simulated_e2e", client_secret="pi_simulated_secret"))
+    intent = c.post("/api/v1/rentals/rental-simulated-e2e/payment-intent", headers=device)
+    assert intent.status_code == 200
+    assert intent.json()["payment_intent_id"] == "pi_simulated_e2e"
+
+    event = SimpleNamespace(
+        id="evt_simulated_e2e",
+        type="payment_intent.succeeded",
+        data=SimpleNamespace(object=SimpleNamespace(
+            id="pi_simulated_e2e",
+            metadata={"rental_id": "rental-simulated-e2e"},
+        )),
+    )
+    monkeypatch.setattr(main_module.stripe.Webhook, "construct_event",
+        lambda payload, signature, secret: event)
+    paid = c.post("/api/v1/stripe/webhook", content=b"{}", headers={
+        "Stripe-Signature": "test-signature",
+    })
+    assert paid.status_code == 200
+    assert paid.json()["device_dispatch_queued"] is True
+
+    # Run the local outbox worker against the isolated test database.
+    db = sessions()
+    command = db.query(DeviceCommand).filter_by(rental_id="rental-simulated-e2e").one()
+    command_id = command.id
+    db.close()
+    dispatch_module.process_device_command(command_id)
+
+    polled = c.get("/api/v1/device/hardware/commands?station_did=DID-E2E", headers=device)
+    assert polled.status_code == 200
+    assert polled.json()["commands"][0]["operation"] == "release_slot"
+
+    dispensed = c.post("/api/v1/device/hardware/events", headers=device, json={
+        "station_did": "DID-E2E",
+        "event_id": "simulated-dispense-event-0001",
+        "event_type": "dispense_confirmed",
+        "rental_id": "rental-simulated-e2e",
+        "battery_id": "BAT-SIMULATED-01",
+        "slot_number": 2,
+    })
+    assert dispensed.status_code == 200
+    assert dispensed.json()["rental"]["status"] == "active"
+    assert dispensed.json()["rental"]["payment_status"] == "succeeded"
+
+    returned = c.post("/api/v1/device/hardware/events", headers=device, json={
+        "station_did": "DID-E2E",
+        "event_id": "simulated-return-event-0001",
+        "event_type": "battery_returned",
+        "rental_id": "rental-simulated-e2e",
+        "battery_id": "BAT-SIMULATED-01",
+        "slot_number": 2,
+    })
+    assert returned.status_code == 200
+    assert returned.json()["rental"]["status"] == "returned"
+    final = c.get("/api/v1/admin/rentals", headers=admin).json()[0]
+    assert final["payment_status"] == "succeeded"
+    assert final["status"] == "returned"
+    battery = c.get("/api/v1/admin/batteries", headers=admin).json()[0]
+    assert battery["status"] == "available"
