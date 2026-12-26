@@ -60,23 +60,24 @@ jobs:
       - name: Run TS58 protocol unit tests
         run: gradle -p android-kiosk :app:testDebugUnitTest --no-daemon
 
+      # Preserve the installable APK before emulator boot/test. A slow emulator
+      # must never prevent the compiled artifact from being uploaded.
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: juiced-android-kiosk-debug
+          path: android-kiosk/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Run Android emulator smoke test
-        timeout-minutes: 15
+        timeout-minutes: 10
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 29
           target: default
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save
           disable-animations: true
           script: gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon
-
-      - name: Upload debug APK
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: juiced-android-kiosk-debug
-          path: android-kiosk/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
