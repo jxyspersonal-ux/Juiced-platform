@@ -8,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
-from app.models import Rental
+from app.models import Rental, utcnow
 import app.main as main_module
 import app.dispatch as dispatch_module
 from app.models import DeviceCommand
@@ -62,6 +62,14 @@ def test_rental_activates_only_after_payment_and_matching_dispense(client, monke
     db=sessions()
     rental=db.get(Rental,"rental-0001")
     rental.payment_intent_id="pi_test_123"
+    # Simulate the durable one-shot dispense request that precedes the callback.
+    rental.dispense_requested_at=utcnow()
+    db.add(DeviceCommand(
+        id="command-test-123", rental_id=rental.id, machine_id=rental.machine_id,
+        station_did="DID-1", operation="popup_confirm_with_cable",
+        params={"cable":3,"orderid":int(rental.device_order_id)},
+        status="accepted", attempts=1
+    ))
     db.commit()
     order_id=rental.device_order_id
     db.close()
