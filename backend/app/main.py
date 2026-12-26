@@ -15,6 +15,18 @@ from .vendor_callbacks import parse_vendor_message
 from .dispatch import queue_dispense_command, process_device_command
 
 app = FastAPI(title="JUICED API", version="0.2.0")
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'"
+    if request.url.path.startswith("/api/") or request.url.path == "/admin/dashboard":
+        response.headers["Cache-Control"] = "no-store"
+    return response
 Base.metadata.create_all(bind=engine)
 stripe.api_key = os.getenv("STRIPE_SECRET_KEY", "")
 vendor = VendorTermsClient()
