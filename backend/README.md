@@ -7,7 +7,7 @@
 - Stripe Terminal connection-token endpoint, server-created card-present PaymentIntents and signature-verified webhooks.
 - TERMS HTTPS POST client and parser for JSON, form and raw device key:value callbacks.
 - Owner dashboard MVP for machine/rental registration, revenue/activity, station query and guarded dispense actions.
-- PostgreSQL Docker Compose deployment; SQLite for local tests.
+- PostgreSQL Docker Compose deployment with separate durable command worker; SQLite for local tests.
 
 ## Run locally
 
