@@ -17,6 +17,11 @@ class Ts58ProtocolCodecTest {
     }
 
     @Test
+    fun batteryWorkflowPayloadMatchesRecoveredSeriesServiceMessage() {
+        assertEquals("BW,1730000000,ORDER-123,", Ts58ProtocolCodec.batteryWorkflowPayload(1730000000L, "ORDER-123"))
+    }
+
+    @Test
     fun directFrameOmitsChecksumAsVendorDirectPathDoes() {
         assertEquals("{7@ABC}", Ts58ProtocolCodec.directFrame(7, "ABC"))
     }
