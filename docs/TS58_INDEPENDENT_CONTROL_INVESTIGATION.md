@@ -111,3 +111,8 @@ Additional method-level DEX tracing identifies the vendor's BW serial workflow:
 - That payload is sent through PublicStatic.sendCmdS with numeric command identifier 0, so the authenticated serial frame uses the recovered CRC envelope and station secret.
 - MqttCenter schedules the resend task with a 3000 ms delay. The BW response path is parsed by seriesData, invokes the BW handler, and calls finishBWFromQueue to remove completed queue entries.
 - The exact queued-order field schema, controller-side action semantics, and acknowledgement-to-physical-slot mapping are not yet established. The JUICED driver includes the payload builder but still refuses transmission unless command ID 0 is explicitly allowlisted for a verified station profile.
+
+
+## Protocol credential note
+
+The vendor PublicStatic.getSecret method derives its value from a static SECRET_ENC byte array embedded in the APK. The JUICED implementation does not copy or print that value. The actual controller authentication requirement must be verified for this station; production should use an authorized per-station credential and must not rely on a shared embedded vendor key.
