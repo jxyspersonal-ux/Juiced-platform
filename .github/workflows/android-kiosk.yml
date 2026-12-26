@@ -1,5 +1,5 @@
 name: Android kiosk build
-# CI validates the Android 10 / armeabi-v7a payment companion.
+# CI validates the Android 10 / armeabi-v7a payment companion.\n# Kotlin compile fixes are verified on every source update.
 
 on:
   push:
