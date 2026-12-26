@@ -74,6 +74,7 @@ jobs:
         timeout-minutes: 15
         env:
           ANDROID_ADB_SERVER_PORT: "5037"
+          ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 29
