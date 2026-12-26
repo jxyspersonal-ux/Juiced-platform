@@ -2,7 +2,7 @@
 
 ## Repository scope
 
-The repository currently contains the rental-policy, rental-lifecycle, smart-bank
+The repository currently contains rental-policy, rental-lifecycle, smart-bank
 authorization reference modules, a disabled hardware adapter, and an Android
 payment-companion source project.
 
@@ -11,9 +11,10 @@ protocol are not yet implemented in this repository.
 
 ## Verified in GitHub Actions
 
+- Backend regression suite: **15 passed** on the `work/backend-test-coverage` branch.
+- Backend CI installs its declared pytest dependency and runs the regression suite on pushes and pull requests.
 - Android Gradle compilation and the TS58 `armeabi-v7a` dependency check passed in multiple recent CI runs.
 - The latest Android run has passed compilation and ABI verification; its emulator smoke test and APK artifact upload are still in progress.
-- Backend regression tests and their CI workflow have been added on `work/backend-test-coverage`. The first run failed because pytest was not yet declared as a dependency; a corrected run is queued. Do not report a passing backend test count until that run completes.
 
 ## Implemented safety logic (source-level; not hardware validation)
 
@@ -24,7 +25,6 @@ protocol are not yet implemented in this repository.
 
 ## Not yet verified / not production-ready
 
-- Successful backend regression CI run.
 - Full backend API deployment, persistent database, authentication, and operator endpoints.
 - Stripe Terminal sandbox payment end-to-end with webhook-backed rental reconciliation.
 - Actual TS58 + Reader M2 Bluetooth discovery, connection, and payment on the physical kiosk.
