@@ -1,38 +1,36 @@
 # JUICED Platform — Engineering Status
 
-## Repository scope
+## Implemented in development branch
 
-The repository currently contains rental-policy, rental-lifecycle, smart-bank
-authorization reference modules, a disabled hardware adapter, and an Android
-payment-companion source project.
+- FastAPI backend with admin and kiosk device authentication.
+- SQLAlchemy persistence for machines, rentals, device events and Stripe webhook event IDs.
+- Stripe Terminal connection-token endpoint and server-created card-present PaymentIntents.
+- Signature-verified Stripe webhook processing and duplicate event protection.
+- Rental activation requires both payment success and correlated vendor dispense STATUS=1.
+- Vendor TERMS HTTPS POST client for documented query, sync and cable-rental operations; live dispatch gated by explicit account verification.
+- Callback parser for JSON, form and raw device key:value payloads; plain-text success acknowledgement; rent/return/heartbeat correlation.
+- PostgreSQL Docker Compose deployment and SQLite local development.
+- Owner dashboard MVP for machines, rentals, payment states, revenue and guarded station actions.
+- Automated backend regression suite: **23 passed** in GitHub Actions.
 
-The production API service, database, owner dashboard, and cabinet-controller
-protocol are not yet implemented in this repository.
+## Android
 
-## Verified in GitHub Actions
+- Gradle compilation and TS58 armeabi-v7a dependency verification passed on main.
+- Debug APK artifact exists from Android build run #15 (before emulator smoke test was added).
+- Emulator smoke test in run #16 failed because the hosted runner never exposed emulator-5554; build and ABI steps passed.
+- A headless API 29 emulator retry has been added on the development PR and is awaiting CI result.
+- The retrieved APK is a compile/ABI-verified debug build, not yet emulator-smoke-tested.
 
-- Backend regression suite: **15 passed** on the `work/backend-test-coverage` branch.
-- Backend CI installs its declared pytest dependency and runs the regression suite on pushes and pull requests.
-- Android Gradle compilation and the TS58 `armeabi-v7a` dependency check passed in multiple recent CI runs.
-- The latest Android run has passed compilation and ABI verification; its emulator smoke test and APK artifact upload are still in progress.
+## Not production-ready
 
-## Implemented safety logic (source-level; not hardware validation)
-
-- Rental clock activation requires a matching, confirmed dispense event.
-- Expiry becomes pending until a separate output-disabled acknowledgement is received.
-- Smart-bank authorization rejects invalid signatures, wrong-bank grants, expired grants, and untrusted clocks.
-- The default hardware adapter rejects physical release and return commands.
-
-## Not yet verified / not production-ready
-
-- Full backend API deployment, persistent database, authentication, and operator endpoints.
-- Stripe Terminal sandbox payment end-to-end with webhook-backed rental reconciliation.
-- Actual TS58 + Reader M2 Bluetooth discovery, connection, and payment on the physical kiosk.
-- Actual cabinet controller protocol and battery release/return acknowledgements.
-- Owner dashboard, location management, advertising management, and production monitoring.
+- Live TERMS dispatch remains disabled until vendor confirms form encoding and callback authentication.
+- Stripe sandbox end-to-end requires configured test secret, webhook secret and Terminal Location.
+- Actual Reader M2 Bluetooth and card-present test on the TS58 kiosk remains unverified.
+- Physical battery dispensing/return must be tested on the actual station; no remote CI test can establish mechanical/electrical safety.
+- Admin authentication is currently a shared bearer token; production requires proper user identity, MFA, roles and audit trail.
+- Apply database migration to existing deployments and test backup/restore.
+- HTTPS hosting, monitoring, alerting and production secret management are still required.
 
 ## Release rule
 
-Do not advertise JUICED as production-ready or enable physical battery release
-until payment reconciliation, the cabinet protocol, electrical safety, and
-physical-device integration gates have been verified.
+Do not enable live Stripe mode or live vendor dispatch, or advertise production readiness, until the external vendor confirmations, physical device tests, security controls, monitoring and recovery drills are complete.
