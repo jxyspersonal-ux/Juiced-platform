@@ -54,6 +54,40 @@ def test_machine_and_rental_are_persisted(client):
     device={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
     assert c.get("/api/v1/rentals/rental-0001",headers=device).json()["status"] == "awaiting_payment"
 
+@pytest.mark.parametrize("intent_status", ["canceled", "requires_capture"])
+def test_terminal_or_unexpected_payment_intent_cannot_be_recreated(client, monkeypatch, intent_status):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    device={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-payment-retry","name":"Payment Retry Test"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-payment-retry","machine_id":"machine-payment-retry",
+        "amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-payment-retry")
+    rental.payment_intent_id="pi_existing_terminal"
+    db.commit()
+    db.close()
+
+    monkeypatch.setattr(main_module.stripe,"api_key","sk_test_juiced")
+    monkeypatch.setattr(main_module.stripe.PaymentIntent,"retrieve",
+        lambda payment_intent_id: SimpleNamespace(id=payment_intent_id,status=intent_status))
+    create_calls=[]
+    monkeypatch.setattr(main_module.stripe.PaymentIntent,"create",
+        lambda **kwargs: create_calls.append(kwargs))
+
+    response=c.post("/api/v1/rentals/rental-payment-retry/payment-intent",headers=device)
+    assert response.status_code == 409
+    assert "create a new rental" in response.json()["detail"]
+    assert create_calls == []
+    db=sessions()
+    assert db.get(Rental,"rental-payment-retry").payment_intent_id == "pi_existing_terminal"
+    db.close()
+
+
 def test_rental_activates_only_after_payment_and_matching_dispense(client, monkeypatch):
     c, sessions = client
     admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
