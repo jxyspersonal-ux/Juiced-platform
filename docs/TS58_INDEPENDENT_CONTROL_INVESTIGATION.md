@@ -72,3 +72,31 @@ The Android UI includes a button to collect and upload the read-only report. A T
 The ingestion endpoint caps diagnostic JSON at 16 KB and accepts only the currently investigated `/dev/ttyS1` candidate path. Backend tests verify that oversized payloads and unexpected paths are rejected.
 
 Current device authentication uses the configured shared `JUICED_DEVICE_TOKEN`. Therefore, the submitted station DID is an asserted identifier, not cryptographic proof of a particular physical station. Before production rollout, provision per-station credentials or signed device identities and bind each credential to its registered station record.
+
+
+## Confirmed serial configuration and protocol details from method bodies
+
+- SeriesService.onStartCommand invokes cmdconnect1.
+- SeriesService.cmdconnect1 passes /dev/ttyS7 and 115200 to TaskSeries1.connect.
+- TaskSeries1 stores the configured port and baud rate, applies them to SerialControl, and opens the serial helper.
+- This confirms the vendor SeriesService configuration, but not yet that this port is physically wired to the battery-slot controller on this specific TS58.
+- Additional APK candidate paths include /dev/ttyS1, /dev/ttyHS2, /dev/ttyBBposUart, /dev/ttyHSL0, /dev/ttyMT0 through /dev/ttyMT3, and /dev/ttyST0. The app now inventories all of them without opening them.
+
+DEX method inspection of PublicStatic.sendCmdS and DirectSendCmdS confirms:
+
+- Authenticated frame envelope: {commandId@payload<checksum>}.
+- Checksum input is payload concatenated directly with the value returned by getSecret().
+- Crc16.getCRC starts at 0xFFFF, uses the reflected 0xA001 polynomial for eight bit steps per byte, and formats the result with %04x. This is CRC-16/MODBUS.
+- DirectSendCmdS uses the brace/at envelope without a checksum.
+- Numeric command IDs and payload semantics are not yet mapped to verified physical actions.
+
+## JUICED local driver and payment reconciliation
+
+- Android Ts58ProtocolCodec implements the recovered CRC-16/MODBUS and both observed frame encodings.
+- Ts58HardwareDriver requires an injected transport, a provisioned station secret, and an explicit verified-command allowlist. The default allowlist is empty, so physical writes are disabled until a command ID is verified.
+- The Android API client supports polling a JUICED-owned local hardware queue and posting normalized hardware events.
+- Backend local mode is opt-in via JUICED_LOCAL_HARDWARE_ENABLED=true; it is false by default. In local mode, the dispense outbox uses a high-level release_slot command and does not call supplier HTTPS. A verified slot number is required.
+- Dispense confirmation requires a registered station, successful Stripe payment, a recorded dispense request, and a matching delivered local command.
+- Battery returns are correlated to the same station, rental, and battery ID. Hardware event IDs are idempotent and persisted in device_events.
+- The rental's payment_intent_id remains tied to Stripe's signed webhook; rental activation requires both successful payment and verified local dispense confirmation.
+- The protocol codec and backend event path are implemented, but a real serial-port opener, verified command IDs, slot/battery command semantics, and physical TS58 test remain pending.
