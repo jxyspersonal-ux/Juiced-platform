@@ -1,22 +1,42 @@
 # JUICED Android Kiosk Companion
 
-Android application source for the TS58 kiosk and Stripe Terminal reader integration.
+Android payment companion for the TS58 kiosk and Stripe Terminal Reader M2.
 
 ## Target hardware
-
 - Android 10 / API 29
 - Allwinner A133 family
 - 2 GB RAM, 16 GB storage
 - 1280×800 display
 - 32-bit ARM userspace (`armeabi-v7a`)
 
-## Build status
+## Implemented in source
+- Stripe Terminal 6.2.0 initialization and process-lifecycle delegate.
+- HTTPS-only JUICED API client for connection tokens and rental PaymentIntents.
+- Simulated Bluetooth reader discovery and connection.
+- PaymentIntent retrieval, amount/currency/status checks, and `processPaymentIntent`.
+- Duplicate-payment guard while a payment is processing or awaiting backend verification.
+- Reader disconnect and discovery cancellation.
+- No battery-release actuator or machine-controller commands are exposed.
 
-This source scaffold is not yet a verified APK. A complete build requires an Android SDK and Gradle environment, dependency resolution, and an ABI inspection of the resolved Stripe Terminal SDK artifacts.
+## Build and verification
+The `Android kiosk build` GitHub Actions workflow runs:
+```bash
+gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon
+```
+It uploads the debug APK as a short-lived workflow artifact. The ABI task inspects resolved runtime AAR/JAR native libraries for `armeabi-v7a`.
 
-## Hardware validation gates
+## Device configuration
+At runtime, provide:
+- JUICED HTTPS API base URL
+- Payment-device bearer token for the sandbox backend
+- Stripe TEST Terminal Location ID (the simulated reader's registered mock Location is preferred automatically)
+- Existing JUICED rental ID in `awaiting_payment` state
 
-- Confirm Bluetooth behavior and Stripe Reader M2 discovery on the actual kiosk.
-- Verify the installed Stripe Terminal SDK includes compatible 32-bit ARM native libraries.
-- Confirm payment-intent creation and server-side payment confirmation.
-- Do not enable battery release until the machine controller protocol is independently verified.
+Never embed Stripe secret keys in the app or commit device bearer tokens.
+
+## Remaining release gates
+1. A successful CI build and passing native ABI task.
+2. Successful simulated-reader sandbox payment and backend webhook reconciliation.
+3. Actual TS58 + Reader M2 Bluetooth discovery, connection, and test payment.
+4. Per-machine device credentials and secure configuration.
+5. Independently verified kiosk controller protocol before any battery release is enabled.
