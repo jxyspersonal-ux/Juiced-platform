@@ -1,0 +1,84 @@
+package com.juiced.payments.net
+
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+/** Minimal HTTPS-only JUICED API client. Secrets are supplied at runtime, never embedded. */
+class JuicedApi(
+    private val baseUrl: String,
+    private val deviceToken: String
+) {
+    private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    init {
+        require(baseUrl.startsWith("https://")) { "JUICED API must use HTTPS" }
+        require(deviceToken.isNotBlank()) { "Payment-device token is required" }
+    }
+
+    data class ApiResult(val status: Int, val body: JSONObject)
+
+    fun connectionToken(callback: (Result<String>) -> Unit) = request(
+        path = "/api/v1/terminal/connection-token",
+        method = "POST",
+        payload = JSONObject()
+    ) { result ->
+        callback(result.mapCatching { response ->
+            response.body.optString("secret").takeIf { it.isNotBlank() }
+                ?: error("JUICED did not return a Terminal connection token")
+        })
+    }
+
+    fun createPaymentIntent(rentalId: String, callback: (Result<JSONObject>) -> Unit) {
+        require(rentalId.matches(Regex("[A-Za-z0-9-]{8,80}"))) { "Invalid rental ID" }
+        request("/api/v1/rentals/$rentalId/payment-intent", "POST", JSONObject(), callback)
+    }
+
+    private fun request(
+        path: String,
+        method: String,
+        payload: JSONObject,
+        callback: (Result<ApiResult>) -> Unit
+    ) {
+        executor.execute {
+            val result = runCatching {
+                val connection = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
+                try {
+                    connection.requestMethod = method
+                    connection.connectTimeout = 10_000
+                    connection.readTimeout = 15_000
+                    connection.setRequestProperty("Authorization", "Bearer $deviceToken")
+                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    connection.setRequestProperty("Accept", "application/json")
+                    connection.doOutput = true
+                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    val status = connection.responseCode
+                    val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                    val text = stream?.use { input -> BufferedReader(InputStreamReader(input)).readText() }.orEmpty()
+                    val body = if (text.isBlank()) JSONObject() else JSONObject(text)
+                    if (status !in 200..299) {
+                        val nested = body.optJSONObject("error")
+                        val message = nested?.optString("message")
+                            ?: body.optString("error").ifBlank { "JUICED API request failed ($status)" }
+                        throw JuicedApiException(status, message)
+                    }
+                    ApiResult(status, body)
+                } finally {
+                    connection.disconnect()
+                }
+            }
+            mainHandler.post { callback(result) }
+        }
+    }
+
+    /** Keep this client alive for the process lifetime: Terminal retains its token provider. */
+    fun close() { executor.shutdownNow() }
+}
+
+class JuicedApiException(val statusCode: Int, message: String) : Exception(message)
