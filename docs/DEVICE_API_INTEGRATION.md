@@ -1,96 +1,58 @@
-# JUICED Device Cloud API Integration Notes
+# JUICED Device Cloud API Integration
 
-## Source and scope
+## Vendor interface implemented
 
-This note records the vendor's **Mini Device Operational Control API Interface Document** supplied to the JUICED project. It describes the Coolink/TERMS cloud API used to communicate with the sharing power station. It is separate from Stripe Terminal, which handles card-present payments.
+The supplied Mini Device Operational Control API document specifies POST requests returning JSON, with common required fields AppID, SecretKey and did. The account-specific base URL is assigned after the TERMS account is provisioned.
 
-The vendor document states that the formal environment uses HTTPS. The test environment may use HTTP; JUICED must not send production credentials over HTTP. The vendor must provide the account-specific API base URL and configured credentials before a live integration can be attempted.
+Documented operation URL pattern:
 
-## Control-plane sequence
+```
+{ACCOUNT_BASE_URL}/index.php?mod=controllers&act=mini_api_v2&opt={operation}
+```
 
-1. JUICED sends a POST request to the vendor TERMS API using the configured API URL and interface selector.
-2. TERMS accepts/forwards the instruction to the station.
-3. The station processes the instruction and reports operation data back through TERMS.
-4. TERMS forwards the device callback to JUICED's configured Token URL.
-5. JUICED validates and records the callback, then responds with the literal acknowledgement `success` to complete that callback exchange.
+Implemented allowlisted operations:
+- `query_confirm` — read battery/slot data.
+- `sync_battery` — refresh inventory and telemetry.
+- `popup_confirm_with_cable` — rent a battery by cable type and numeric order ID.
 
-**Important:** The immediate API response `code: 0` / `msg: successful operation` means the request was accepted/forwarded. It is not proof that a battery was physically dispensed. Rental state must be advanced only after the correlated device callback confirms the result.
+For `popup_confirm_with_cable`, cable values are 1 = Lightning, 2 = Micro-USB + Lightning, 3 = Type-C + Micro-USB + Lightning. The vendor requires more than 11 seconds between cable-rental calls; JUICED enforces a 12-second per-machine interval. Manual pop-up, unlock, lock-mode and reboot operations are excluded from customer rental flow.
 
-## Common request fields
+The backend uses POST form fields and verifies HTTPS. Because the PDF does not explicitly define the request body encoding, live dispatch is blocked until the supplier confirms this exact serialization. The code=0 response means the instruction was accepted/forwarded; it is not proof that the battery was taken.
 
-The document lists these common fields:
+## Callback protocol
 
-- `AppID`
-- `SecretKey`
-- `did` — device identifier
+The vendor forwards device data to the configured Token URL. The document shows raw semicolon-separated key:value messages such as `ACT:heartbeat;...`, and requires JUICED to return the literal plain-text string `success` after handling a callback. The backend now parses JSON, form-encoded and raw key:value callbacks and returns that acknowledgement.
 
-Do not store or log `SecretKey`. Keep vendor credentials server-side, not in the Android APK or browser.
+- Stable device identity is `DIDINFO`; do not rely on hardware-version-dependent STATIONID.
+- `rent_confirm` with STATUS=1 means the battery was successfully taken.
+- STATUS=0 is communication success only; it is not proof of dispense.
+- STATUS=3, 7, 8, 30, 31 and 32 are exception states and must not start a rental.
+- `return_back` confirms a successful battery return; `return_key` records an unsuccessful return.
+- Heartbeat and login messages update machine connectivity.
 
-The vendor document identifies the station by `DIDINFO` in device messages and specifically says to use it as the unique station identity even where `STATIONID` varies by hardware version. JUICED should bind each vendor `did` / `DIDINFO` to one internal machine record.
+The supplied document does not specify callback authentication. JUICED requires a shared callback bearer token as a safety control; the supplier must confirm that TERMS can send it, or agree on another authenticated/allowlisted callback mechanism before enabling the callback endpoint in production.
 
-## Documented control operations
+## Rental/payment state machine
 
-The vendor document lists the following interface selectors:
+1. JUICED creates a rental and stable numeric vendor ORDERID.
+2. Stripe Terminal payment is processed; only a verified Stripe webhook marks payment succeeded.
+3. After payment success, the backend may request `popup_confirm_with_cable`.
+4. TERMS code=0 records request acceptance only.
+5. Correlated callback `DIDINFO + ORDERID + STATUS=1` confirms dispense.
+6. The rental timer starts only after both payment success and dispense confirmation.
+7. `return_back` is correlated by DIDINFO and battery ID to close the active rental.
 
-| Operation | Vendor selector | JUICED use |
-|---|---|---|
-| Query battery / slot information | `query_confirm` | Read-only inventory and slot checks |
-| Lock slot | `slot_lock` | Maintenance / safety control |
-| Unlock slot | `slot_unlock` | Maintenance only; not a rental dispense |
-| Manual pop-up | `popup_confirm` | Debug/manual operation; never use for normal rentals |
-| Reboot station | `reboot` | Restricted maintenance operation |
-| Synchronize battery data | `sync_battery` | Refresh inventory and slot telemetry |
-| Rent a specified cable type | `popup_confirm_with_cable` | Candidate normal rental command |
-| Set electronic lock mode | `edit_lockmode` | Restricted; document says firmware v0.0.0.8+ |
+Unknown, duplicate or mismatched callbacks are recorded or rejected without starting a rental. An ambiguous timeout must be reconciled against station inventory before any manual retry.
 
-The cable-rental operation accepts:
-- `cable`: 1 = Lightning; 2 = Micro-USB + Lightning; 3 = Type-C + Micro-USB + Lightning.
-- `orderid`: integer order identifier.
+## Required vendor confirmation before live use
 
-The document says cable-rental calls must be more than 11 seconds apart. Enforce a server-side rate limit and a unique order ID before any future activation.
+1. Production/test HTTPS base URLs and account AppID/SecretKey.
+2. Confirmation that POST form encoding is correct for this account.
+3. Callback Token URL setup and supported callback authentication (header, signature, source IP allowlist or equivalent).
+4. Exact TS58 firmware support for `popup_confirm_with_cable`, `return_back`, and `return_key`.
+5. Test station procedure and behavior for timeouts, duplicate order IDs, stuck orders and fault statuses.
+6. Battery ID and slot fields present on both rent and return callbacks.
 
-## Rental callback interpretation
+## Security and safety
 
-For `popup_confirm_with_cable`, the document describes these callback status values:
-
-- `0`: communication successful; this is not yet confirmation that the battery was taken.
-- `1`: rental succeeded and battery was taken.
-- `3`: network delay exceeded 30 seconds.
-- `7`: infrared anomaly.
-- `8`: motor fault.
-- `30`: order could not execute because synchronization time was unsuccessful.
-- `31`: new order blocked because a previous order is incomplete.
-- `32`: order should be canceled after the device sent `STATUS=0` three times without receiving the acknowledgement.
-
-The callback also includes order, station, slot, inventory, and battery identifiers/telemetry. Correlate by internal rental ID mapped to vendor `orderid`, plus the stable device identity. Reject unknown, duplicate, late, or mismatched callbacks safely.
-
-## Device presence and telemetry
-
-The document describes device-originated `login`, `heartbeat`, `return_back`, and `return_key` messages. A station login and heartbeat are acknowledged with the literal `success`. Heartbeats include station status, slot state, inventory counts, battery type, and telemetry. Successful and failed return callbacks provide return details.
-
-JUICED should store raw callback payloads securely for audit, parse them into typed fields, and track heartbeat freshness separately from rental state.
-
-## Vendor error codes
-
-The document lists errors including invalid interface address (1), invalid AppID (2), user unavailable (3), credential mismatch (4), missing required parameters (5), unknown device (6), device not assigned to user (7), station offline (8), no rentable battery (9), no usable battery (10), cable operation rate limit (11), invalid parameters (12), and unsupported device model (15). Map these to safe operator-facing errors; never retry a dispense blindly after an ambiguous timeout.
-
-## Required vendor confirmations before implementation
-
-Obtain and verify, in writing:
-
-1. The account-specific HTTPS API base URL for the production account and the test URL.
-2. AppID, SecretKey delivery/rotation procedure, and device `did` / `DIDINFO` mapping.
-3. The exact HTTP request encoding and parameter placement for each operation (the PDF does not fully specify all serialization details).
-4. The exact callback URL registration process, callback authentication/signature mechanism, retry behavior, and timeout semantics.
-5. Whether `orderid` must be numeric, its uniqueness scope, and how an operator reconciles an ambiguous or stuck order.
-6. The exact TS58 firmware version and whether it supports `popup_confirm_with_cable` and `edit_lockmode`.
-7. A test station and safe test procedure for query, dispense, return, and fault simulation.
-
-## JUICED safety rules
-
-- Keep the real hardware adapter disabled until the request/response and callback protocol is verified against a test station.
-- Never treat a TERMS acceptance response as proof of physical dispense.
-- Start the rental clock only after a valid, correlated callback reports `STATUS=1`.
-- A timeout or ambiguous status must enter a reconciliation state; do not issue a second dispense automatically.
-- Keep manual pop-up, slot unlock, reboot, and lock-mode operations out of the customer rental path.
-- Do not let a Stripe payment callback directly operate the cabinet. Payment confirmation and device dispense are separate, correlated state transitions.
+Keep vendor secrets server-side. Do not put them in the Android APK or dashboard. Live commands are disabled unless the HTTPS endpoint, credentials, request serialization and callback authentication are explicitly configured and verified. Payment confirmation never directly toggles cabinet power; only the separately correlated station callback can confirm dispense.
