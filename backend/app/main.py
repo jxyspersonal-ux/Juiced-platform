@@ -90,6 +90,12 @@ def reconcile_rental(r):
 def health():
     return {"ok":True,"service":"juiced-api","version":"0.2.0","vendor":vendor.readiness()}
 
+@app.get("/api/v1/device/identity")
+def device_identity(device: Machine | None = Depends(require_device)):
+    if device is None:
+        raise HTTPException(409, "A station-specific credential is required; legacy shared tokens cannot verify station identity")
+    return {"machine_id": device.id, "station_did": device.station_did}
+
 @app.post("/api/v1/admin/machines", dependencies=[Depends(require_admin)])
 def create_machine(body: MachineCreate, db: Session=Depends(get_db)):
     if db.get(Machine,body.id): raise HTTPException(409,"Machine already exists")
