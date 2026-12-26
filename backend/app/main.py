@@ -116,6 +116,17 @@ def upload_serial_diagnostics(body: SerialDiagnostics, db: Session=Depends(get_d
     db.commit()
     return {"received":True,"duplicate":False,"event_type":"serial_path_diagnostic","hardware_commands_sent":False}
 
+
+@app.get("/api/v1/admin/hardware/serial-diagnostics", dependencies=[Depends(require_admin)])
+def list_serial_diagnostics(limit: int=20, db: Session=Depends(get_db)):
+    rows=db.scalars(
+        select(DeviceEvent).where(DeviceEvent.event_type=="serial_path_diagnostic")
+        .order_by(DeviceEvent.received_at.desc()).limit(min(max(limit,1),100))
+    ).all()
+    return [{"station_did":row.station_did,"diagnostic":row.payload,
+             "received_at":row.received_at.isoformat() if row.received_at else None}
+            for row in rows]
+
 @app.post("/api/v1/terminal/connection-token", dependencies=[Depends(require_device)])
 def terminal_connection_token():
     if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
