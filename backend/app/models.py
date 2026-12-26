@@ -68,3 +68,14 @@ class DeviceCommand(Base):
     result_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class Battery(Base):
+    __tablename__ = "batteries"
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    station_did: Mapped[str] = mapped_column(String(120), index=True)
+    machine_id: Mapped[str] = mapped_column(String(80), index=True)
+    slot_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(40), default="available", index=True)
+    last_rental_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
