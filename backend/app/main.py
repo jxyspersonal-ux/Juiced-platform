@@ -19,6 +19,11 @@ Base.metadata.create_all(bind=engine)
 stripe.api_key = os.getenv("STRIPE_SECRET_KEY", "")
 vendor = VendorTermsClient()
 
+
+class SerialDiagnostics(BaseModel):
+    station_did: str = Field(min_length=2, max_length=120)
+    diagnostic: dict
+
 class RentalCreate(BaseModel):
     id: str = Field(min_length=8, max_length=80)
     machine_id: str = Field(min_length=2, max_length=80)
@@ -95,6 +100,21 @@ def get_rental_status(rental_id: str, db: Session=Depends(get_db)):
     rental=db.get(Rental,rental_id)
     if not rental: raise HTTPException(404,"Rental not found")
     return serialize_rental(rental)
+
+
+@app.post("/api/v1/device/hardware/serial-diagnostics", dependencies=[Depends(require_device)])
+def upload_serial_diagnostics(body: SerialDiagnostics, db: Session=Depends(get_db)):
+    # Metadata-only report. This endpoint never dispatches a serial command.
+    if body.diagnostic.get("probeMode") != "metadata_only_no_open_no_write":
+        raise HTTPException(400, "Only non-invasive serial diagnostics are accepted")
+    canonical=json.dumps({"station_did":body.station_did,"diagnostic":body.diagnostic},sort_keys=True,separators=(",",":"))
+    event_key=hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    existing=db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key))
+    if existing:
+        return {"received":True,"duplicate":True,"event_type":"serial_path_diagnostic"}
+    db.add(DeviceEvent(event_key=event_key,station_did=body.station_did,event_type="serial_path_diagnostic",payload=body.diagnostic))
+    db.commit()
+    return {"received":True,"duplicate":False,"event_type":"serial_path_diagnostic","hardware_commands_sent":False}
 
 @app.post("/api/v1/terminal/connection-token", dependencies=[Depends(require_device)])
 def terminal_connection_token():
