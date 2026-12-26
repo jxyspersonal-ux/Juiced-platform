@@ -33,11 +33,20 @@ jobs:
         with:
           gradle-version: "8.13"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 35
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      # Use the Android SDK already provisioned on GitHub's hosted runner.
+      # Do not automatically accept additional Google SDK license agreements.
+      - name: Verify preinstalled Android SDK 35
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          test -d "$ANDROID_HOME/platforms/android-35" || {
+            echo "::error::Android SDK Platform 35 is not preinstalled. A maintainer must review and accept the required Android SDK license before installing it."
+            exit 1
+          }
+          test -d "$ANDROID_HOME/build-tools/35.0.0" || {
+            echo "::error::Android Build Tools 35.0.0 are not preinstalled. A maintainer must review and accept the required Android SDK license before installing them."
+            exit 1
+          }
 
       - name: Verify TS58 native ABI and build debug APK
         run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon
