@@ -78,9 +78,13 @@ class MainActivity : Activity() {
             text = "RUN READ-ONLY TS58 SERIAL DIAGNOSTIC"
             setOnClickListener {
                 val did = stationDid.text.toString().trim()
-                val api = juicedApi
+                val api = juicedApi ?: runCatching {
+                    JuicedApi(apiUrl.text.toString().trim(), deviceToken.text.toString().trim()).also { juicedApi = it }
+                }.getOrElse {
+                    show("API configuration error: ${it.message}")
+                    return@setOnClickListener
+                }
                 if (did.isBlank()) show("Enter the TS58 station DID first.")
-                else if (api == null) show("Initialize JUICED API using the HTTPS URL and device token first.")
                 else {
                     val report = Ts58SerialDiagnostics.collect(this@MainActivity)
                     api.uploadSerialDiagnostics(did, report) { result ->
