@@ -373,6 +373,11 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
         command=db.scalar(select(DeviceCommand).where(DeviceCommand.rental_id==rental.id))
         if not rental.dispense_requested_at or not command or command.status not in {"dispatching","accepted","awaiting_station","completed"}:
             raise HTTPException(409,"No matching JUICED dispense request is awaiting station confirmation")
+        if rental.dispense_confirmed:
+            # A repeated success callback must not overwrite the battery/slot
+            # identity already correlated to this rental.
+            db.rollback()
+            return PlainTextResponse("success")
         rental.dispense_confirmed=True
         rental.battery_id=battery_id or rental.battery_id
         try: rental.slot_number=int(payload.get("SLOT")) if payload.get("SLOT") is not None else rental.slot_number
