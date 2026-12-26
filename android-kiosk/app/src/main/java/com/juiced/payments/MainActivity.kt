@@ -16,6 +16,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.juiced.payments.hardware.Ts58SerialDiagnostics
 import com.juiced.payments.net.JuicedApi
 import com.juiced.payments.stripe.JuicedTerminalController
 
@@ -26,6 +27,8 @@ class MainActivity : Activity() {
     private lateinit var deviceToken: EditText
     private lateinit var locationId: EditText
     private lateinit var rentalId: EditText
+    private lateinit var stationDid: EditText
+    private var juicedApi: JuicedApi? = null
     private var controller: JuicedTerminalController? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +73,25 @@ class MainActivity : Activity() {
         deviceToken = field("Payment-device bearer token", true)
         locationId = field("Stripe TEST Terminal Location ID (tml_…)")
         rentalId = field("Existing JUICED rental ID")
+        stationDid = field("TS58 station DID / device ID")
+        content.addView(Button(this).apply {
+            text = "RUN READ-ONLY TS58 SERIAL DIAGNOSTIC"
+            setOnClickListener {
+                val did = stationDid.text.toString().trim()
+                val api = juicedApi
+                if (did.isBlank()) show("Enter the TS58 station DID first.")
+                else if (api == null) show("Initialize JUICED API using the HTTPS URL and device token first.")
+                else {
+                    val report = Ts58SerialDiagnostics.collect(this@MainActivity)
+                    api.uploadSerialDiagnostics(did, report) { result ->
+                        show(result.fold(
+                            { "Read-only serial diagnostic uploaded. No serial port was opened and no bytes were sent." },
+                            { "Diagnostic upload failed: ${it.message}" }
+                        ))
+                    }
+                }
+            }
+        })
         content.addView(Button(this).apply {
             text = "ENABLE LOCATION PERMISSION"
             setOnClickListener { requestReaderPermission() }
@@ -126,6 +148,7 @@ class MainActivity : Activity() {
                 return
             }
             val api = JuicedApi(base, token)
+            juicedApi = api
             controller = JuicedTerminalController(applicationContext, api, location, ::show)
             controller?.initialize()
         } catch (e: Exception) {
