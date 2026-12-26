@@ -15,8 +15,8 @@ from app.models import DeviceCommand
 
 @pytest.fixture()
 def client(monkeypatch):
-    monkeypatch.setenv("JUICED_ADMIN_TOKEN", "test-admin-token")
-    monkeypatch.setenv("JUICED_DEVICE_TOKEN", "test-device-token")
+    monkeypatch.setenv("JUICED_ADMIN_TOKEN", "test-admin-token-0123456789-abcdefghijklmnop")
+    monkeypatch.setenv("JUICED_DEVICE_TOKEN", "test-device-token-0123456789-abcdefghijklmnop")
     monkeypatch.setenv("JUICED_VENDOR_CALLBACK_TOKEN", "test-vendor-callback")
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
@@ -37,11 +37,11 @@ def client(monkeypatch):
 def test_admin_routes_require_admin_token(client):
     c, _ = client
     assert c.get("/api/v1/admin/summary").status_code == 401
-    assert c.get("/api/v1/admin/summary", headers={"Authorization":"Bearer test-admin-token"}).status_code == 200
+    assert c.get("/api/v1/admin/summary", headers={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}).status_code == 200
 
 def test_machine_and_rental_are_persisted(client):
     c, _ = client
-    headers={"Authorization":"Bearer test-admin-token"}
+    headers={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
     m=c.post("/api/v1/admin/machines",headers=headers,json={"id":"machine-1","name":"Break Room 1","location_name":"Break Room","station_did":"DID-1"})
     assert m.status_code == 200
     r=c.post("/api/v1/admin/rentals",headers=headers,json={"id":"rental-0001","machine_id":"machine-1","amount_minor":600,"duration_minutes":30})
@@ -49,12 +49,12 @@ def test_machine_and_rental_are_persisted(client):
     assert r.json()["device_order_id"]
     assert c.get("/api/v1/admin/rentals",headers=headers).json()[0]["id"] == "rental-0001"
     assert c.get("/api/v1/rentals/rental-0001").status_code == 401
-    device={"Authorization":"Bearer test-device-token"}
+    device={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
     assert c.get("/api/v1/rentals/rental-0001",headers=device).json()["status"] == "awaiting_payment"
 
 def test_rental_activates_only_after_payment_and_matching_dispense(client, monkeypatch):
     c, sessions = client
-    admin={"Authorization":"Bearer test-admin-token"}
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
     c.post("/api/v1/admin/machines",headers=admin,json={"id":"machine-1","name":"Break Room 1","station_did":"DID-1"})
     created=c.post("/api/v1/admin/rentals",headers=admin,json={"id":"rental-0001","machine_id":"machine-1","station_did":"DID-1","amount_minor":600,"duration_minutes":30}).json()
     db=sessions()
@@ -101,7 +101,7 @@ def test_dashboard_is_served(client):
 
 def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatch):
     c, sessions = client
-    admin={"Authorization":"Bearer test-admin-token"}
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
     c.post("/api/v1/admin/machines",headers=admin,json={"id":"machine-2","name":"Break Room 2","station_did":"DID-2"})
     created=c.post("/api/v1/admin/rentals",headers=admin,json={"id":"rental-0002","machine_id":"machine-2","amount_minor":900,"duration_minutes":60}).json()
     db=sessions()
@@ -161,7 +161,7 @@ def test_serial_diagnostics_are_authenticated_read_only_and_idempotent(client):
         }
     }
     assert c.post("/api/v1/device/hardware/serial-diagnostics",json=payload).status_code == 401
-    headers={"Authorization":"Bearer test-device-token"}
+    headers={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
     first=c.post("/api/v1/device/hardware/serial-diagnostics",headers=headers,json=payload)
     assert first.status_code == 200
     assert first.json()["hardware_commands_sent"] is False
@@ -174,7 +174,7 @@ def test_serial_diagnostics_are_authenticated_read_only_and_idempotent(client):
     assert len(rows) == 1
     assert rows[0].station_did == "TS58-TEST-01"
     db.close()
-    admin={"Authorization":"Bearer test-admin-token"}
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
     reports=c.get("/api/v1/admin/hardware/serial-diagnostics",headers=admin)
     assert reports.status_code == 200
     assert reports.json()[0]["station_did"] == "TS58-TEST-01"
@@ -183,7 +183,7 @@ def test_serial_diagnostics_are_authenticated_read_only_and_idempotent(client):
 def test_serial_diagnostics_reject_any_active_probe_mode(client):
     c, _ = client
     payload={"station_did":"TS58-TEST-01","diagnostic":{"probeMode":"serial_write_enabled"}}
-    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token"},json=payload)
+    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"},json=payload)
     assert response.status_code == 400
 
 def test_serial_diagnostics_reject_unexpected_device_paths(client):
@@ -192,7 +192,7 @@ def test_serial_diagnostics_reject_unexpected_device_paths(client):
         "probeMode":"metadata_only_no_open_no_write",
         "candidates":[{"path":"/dev/ttyUSB0","exists":True}]
     }}
-    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token"},json=payload)
+    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"},json=payload)
     assert response.status_code == 400
 
 
@@ -202,7 +202,7 @@ def test_serial_diagnostics_reject_oversized_payload(client):
         "probeMode":"metadata_only_no_open_no_write",
         "padding":"x" * 17_000
     }}
-    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token"},json=payload)
+    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"},json=payload)
     assert response.status_code == 413
 
 
@@ -210,8 +210,8 @@ def test_local_hardware_events_reconcile_stripe_dispense_and_return(client, monk
     c, sessions = client
     monkeypatch.setattr(dispatch_module, "SessionLocal", sessions)
     monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
-    admin={"Authorization":"Bearer test-admin-token"}
-    device={"Authorization":"Bearer test-device-token"}
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    device={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
     c.post("/api/v1/admin/machines",headers=admin,json={
         "id":"machine-local","name":"TS58 Local","station_did":"DID-LOCAL"
     })
@@ -272,5 +272,5 @@ def test_local_hardware_commands_are_disabled_by_default(client, monkeypatch):
     c, _ = client
     monkeypatch.delenv("JUICED_LOCAL_HARDWARE_ENABLED", raising=False)
     response=c.get("/api/v1/device/hardware/commands?station_did=DID-LOCAL",
-        headers={"Authorization":"Bearer test-device-token"})
+        headers={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"})
     assert response.status_code == 503
