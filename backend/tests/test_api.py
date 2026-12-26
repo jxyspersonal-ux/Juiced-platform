@@ -103,6 +103,26 @@ def test_rental_activates_only_after_payment_and_matching_dispense(client, monke
     assert batteries.json()[0]["id"] == "BATTERY-001"
     assert batteries.json()[0]["status"] == "available"
 
+def test_vendor_success_callback_without_dispense_request_is_rejected(client):
+    c, _ = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-unsolicited","name":"Unsolicited Callback Test","station_did":"DID-UNSOLICITED"
+    })
+    rental=c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-unsolicited","machine_id":"machine-unsolicited",
+        "station_did":"DID-UNSOLICITED","amount_minor":600,"duration_minutes":30
+    }).json()
+    response=c.post("/api/v1/vendor/callback",
+        headers={"Authorization":"Bearer test-vendor-callback"},
+        json={"ACT":"rent_confirm","DIDINFO":"DID-UNSOLICITED",
+              "ORDERID":rental["device_order_id"],"STATUS":1,"ID":"BAT-UNSOLICITED"})
+    assert response.status_code == 409
+    state=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert state["dispense_confirmed"] is False
+    assert state["activated_at"] is None
+
+
 def test_vendor_callback_requires_authentication(client):
     c, _ = client
     response=c.post("/api/v1/vendor/callback",json={"DIDINFO":"DID-1","STATUS":1})
