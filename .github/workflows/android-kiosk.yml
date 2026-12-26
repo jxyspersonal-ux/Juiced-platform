@@ -102,34 +102,42 @@ jobs:
           disable-linux-hw-accel: false
           emulator-boot-timeout: 900
           script: |
-            set -Eeuo pipefail
+            # android-emulator-runner executes this script with /bin/sh.
+            # Keep it POSIX-shell compatible; Bash-only pipefail/[[ ]] break startup.
+            set -eu
             serial="emulator-${EMULATOR_PORT:-5554}"
 
-            collect_diagnostics() {
+            finish_with_diagnostics() {
               status=$?
-              trap - ERR
-              echo "Collecting emulator diagnostics after failure (exit $status)."
-              adb devices -l > emulator-diagnostics/adb-devices.txt 2>&1 || true
-              adb -s "$serial" shell getprop > emulator-diagnostics/device-properties.txt 2>&1 || true
-              adb -s "$serial" logcat -d -t 3000 > emulator-diagnostics/logcat.txt 2>&1 || true
-              echo "Emulator smoke test failed with exit code $status." > emulator-diagnostics/result.txt
+              trap - EXIT
+              if [ "$status" -ne 0 ]; then
+                echo "Collecting emulator diagnostics after failure (exit $status)."
+                adb devices -l > emulator-diagnostics/adb-devices.txt 2>&1 || true
+                adb -s "$serial" shell getprop > emulator-diagnostics/device-properties.txt 2>&1 || true
+                adb -s "$serial" logcat -d -t 3000 > emulator-diagnostics/logcat.txt 2>&1 || true
+                echo "Emulator smoke test failed with exit code $status." > emulator-diagnostics/result.txt
+              else
+                echo "Android instrumentation tests completed successfully." > emulator-diagnostics/result.txt
+              fi
               exit "$status"
             }
-            trap collect_diagnostics ERR
+            trap finish_with_diagnostics EXIT
 
             adb start-server
             adb -s "$serial" wait-for-device
 
             booted=""
-            for attempt in $(seq 1 180); do
+            attempt=0
+            while [ "$attempt" -lt 180 ]; do
               booted="$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-              if [[ "$booted" == "1" ]]; then
+              if [ "$booted" = "1" ]; then
                 break
               fi
+              attempt=$((attempt + 1))
               sleep 5
             done
 
-            if [[ "$booted" != "1" ]]; then
+            if [ "$booted" != "1" ]; then
               echo "::error::Emulator did not report sys.boot_completed=1 within 15 minutes."
               exit 1
             fi
@@ -139,7 +147,6 @@ jobs:
             echo "Emulator ABI: $(adb -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')"
             adb -s "$serial" shell pm path android
             gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info
-            echo "Android instrumentation tests completed successfully." > emulator-diagnostics/result.txt
         env:
           EMULATOR_PORT: "5554"
 
