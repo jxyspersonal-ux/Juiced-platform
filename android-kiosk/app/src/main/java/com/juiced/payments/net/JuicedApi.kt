@@ -42,6 +42,13 @@ class JuicedApi(
         }
     }
 
+    fun getRentalStatus(rentalId: String, callback: (Result<JSONObject>) -> Unit) {
+        require(rentalId.matches(Regex("[A-Za-z0-9-]{8,80}"))) { "Invalid rental ID" }
+        request("/api/v1/rentals/$rentalId", "GET", JSONObject()) { result ->
+            callback(result.map { it.body })
+        }
+    }
+
     private fun request(
         path: String,
         method: String,
@@ -58,8 +65,10 @@ class JuicedApi(
                     connection.setRequestProperty("Authorization", "Bearer $deviceToken")
                     connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     connection.setRequestProperty("Accept", "application/json")
-                    connection.doOutput = true
-                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    connection.doOutput = method != "GET"
+                    if (connection.doOutput) {
+                        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    }
                     val status = connection.responseCode
                     val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                     val text = stream?.use { input -> BufferedReader(InputStreamReader(input)).readText() }.orEmpty()
