@@ -42,6 +42,14 @@ class JuicedApi(
         }
     }
 
+    fun uploadSerialDiagnostics(stationDid: String, diagnostic: JSONObject, callback: (Result<JSONObject>) -> Unit) {
+        require(stationDid.length in 2..120) { "Invalid station DID" }
+        val payload = JSONObject().put("station_did", stationDid).put("diagnostic", diagnostic)
+        request("/api/v1/device/hardware/serial-diagnostics", "POST", payload) { result ->
+            callback(result.map { it.body })
+        }
+    }
+
     fun getRentalStatus(rentalId: String, callback: (Result<JSONObject>) -> Unit) {
         require(rentalId.matches(Regex("[A-Za-z0-9-]{8,80}"))) { "Invalid rental ID" }
         request("/api/v1/rentals/$rentalId", "GET", JSONObject()) { result ->
