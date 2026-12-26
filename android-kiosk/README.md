@@ -42,3 +42,14 @@ Never embed Stripe secret keys in the app or commit device bearer tokens.
 3. Actual TS58 + Reader M2 Bluetooth discovery, connection, and test payment.
 4. Per-machine device credentials and secure configuration.
 5. Independently verified kiosk controller protocol before any battery release is enabled.
+
+
+## TS58 independent hardware investigation
+
+The original vendor APK's SeriesService configures TaskSeries1 for /dev/ttyS7 at 115200 baud. The APK also references /dev/ttyS1, /dev/ttyHS2, /dev/ttyBBposUart, /dev/ttyHSL0, /dev/ttyMT0-3, and /dev/ttyST0. The Android diagnostic reports existence and app-level read/write metadata for these paths only; it does not open or write to them.
+
+The recovered authenticated frame is {commandId@payload<crc>}. The CRC input is payload concatenated with the station secret and uses CRC-16/MODBUS (initial value 0xFFFF, reflected polynomial 0xA001, four lowercase hex digits). A separate vendor direct-send method omits the checksum.
+
+Ts58ProtocolCodec contains these recovered encoding primitives. Ts58HardwareDriver requires an injected transport and an explicit verified-command allowlist, which is empty by default. Command IDs, payload semantics, serial-port access, and physical dispense/return have not been enabled pending an on-device diagnostic and hardware protocol verification.
+
+The backend's JUICED_LOCAL_HARDWARE_ENABLED flag is false by default. When explicitly enabled, Stripe-confirmed rentals can be queued to the JUICED-owned local station API; only correlated dispense and battery-return events update rental state. No supplier cloud request is made by that local queue path.
