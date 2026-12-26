@@ -10,6 +10,8 @@ from app.database import Base, get_db
 from app.main import app
 from app.models import Rental
 import app.main as main_module
+import app.dispatch as dispatch_module
+from app.models import DeviceCommand
 
 @pytest.fixture()
 def client(monkeypatch):
@@ -112,7 +114,8 @@ def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatc
         def dispatch(self,operation,did,params):
             calls.append((operation,did,params))
             return SimpleNamespace(accepted=True,message="Instruction forwarded; awaiting callback.")
-    monkeypatch.setattr(main_module,"vendor",FakeVendor())
+    monkeypatch.setattr(dispatch_module,"vendor",FakeVendor())
+    monkeypatch.setattr(dispatch_module,"SessionLocal",sessions)
     event=SimpleNamespace(id="evt_test_2",type="payment_intent.succeeded",
         data=SimpleNamespace(object=SimpleNamespace(id="pi_test_456",metadata={"rental_id":"rental-0002"})))
     monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
@@ -124,6 +127,8 @@ def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatc
     waiting=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
     assert waiting["status"] == "paid_waiting_for_dispense"
     assert waiting["dispense_requested_at"] is not None
+    command=sessions().query(DeviceCommand).filter_by(rental_id="rental-0002").one()
+    assert command.status == "accepted"
     assert waiting["activated_at"] is None
 
     callback=c.post("/api/v1/vendor/callback",headers={"Authorization":"Bearer test-vendor-callback"},
