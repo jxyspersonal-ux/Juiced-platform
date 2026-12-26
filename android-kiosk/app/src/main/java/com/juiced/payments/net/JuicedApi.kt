@@ -25,6 +25,12 @@ class JuicedApi(
 
     data class ApiResult(val status: Int, val body: JSONObject)
 
+    fun verifyDevice(callback: (Result<JSONObject>) -> Unit) {
+        request("/api/v1/device/identity", "GET", JSONObject()) { result ->
+            callback(result.map { it.body })
+        }
+    }
+
     fun connectionToken(callback: (Result<String>) -> Unit) = request(
         path = "/api/v1/terminal/connection-token",
         method = "POST",
