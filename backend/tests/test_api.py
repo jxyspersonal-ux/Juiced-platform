@@ -1,0 +1,89 @@
+import os
+from types import SimpleNamespace
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.database import Base, get_db
+from app.main import app
+from app.models import Rental
+import app.main as main_module
+
+@pytest.fixture()
+def client(monkeypatch):
+    monkeypatch.setenv("JUICED_ADMIN_TOKEN", "test-admin-token")
+    monkeypatch.setenv("JUICED_DEVICE_TOKEN", "test-device-token")
+    monkeypatch.setenv("JUICED_VENDOR_CALLBACK_TOKEN", "test-vendor-callback")
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    Base.metadata.create_all(bind=engine)
+    def override_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+    app.dependency_overrides[get_db] = override_db
+    with TestClient(app) as test_client:
+        yield test_client, TestingSession
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+def test_admin_routes_require_admin_token(client):
+    c, _ = client
+    assert c.get("/api/v1/admin/summary").status_code == 401
+    assert c.get("/api/v1/admin/summary", headers={"Authorization":"Bearer test-admin-token"}).status_code == 200
+
+def test_machine_and_rental_are_persisted(client):
+    c, _ = client
+    headers={"Authorization":"Bearer test-admin-token"}
+    m=c.post("/api/v1/admin/machines",headers=headers,json={"id":"machine-1","name":"Break Room 1","location_name":"Break Room","station_did":"DID-1"})
+    assert m.status_code == 200
+    r=c.post("/api/v1/admin/rentals",headers=headers,json={"id":"rental-0001","machine_id":"machine-1","amount_minor":600,"duration_minutes":30})
+    assert r.status_code == 200
+    assert r.json()["device_order_id"]
+    assert c.get("/api/v1/admin/rentals",headers=headers).json()[0]["id"] == "rental-0001"
+
+def test_rental_activates_only_after_payment_and_matching_dispense(client, monkeypatch):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token"}
+    c.post("/api/v1/admin/machines",headers=admin,json={"id":"machine-1","name":"Break Room 1","station_did":"DID-1"})
+    created=c.post("/api/v1/admin/rentals",headers=admin,json={"id":"rental-0001","machine_id":"machine-1","station_did":"DID-1","amount_minor":600,"duration_minutes":30}).json()
+    db=sessions()
+    rental=db.get(Rental,"rental-0001")
+    rental.payment_intent_id="pi_test_123"
+    db.commit()
+    order_id=rental.device_order_id
+    db.close()
+
+    callback=c.post("/api/v1/vendor/callback",headers={"Authorization":"Bearer test-vendor-callback"},
+        json={"event_id":"device-event-1","DIDINFO":"DID-1","orderid":order_id,"STATUS":1})
+    assert callback.status_code == 200
+    assert callback.json()["dispense_confirmed"] is True
+    admin_state=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert admin_state["status"] == "dispensed_waiting_for_payment"
+
+    event=SimpleNamespace(id="evt_test_1",type="payment_intent.succeeded",
+        data=SimpleNamespace(object=SimpleNamespace(id="pi_test_123",metadata={"rental_id":"rental-0001"})))
+    monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
+    response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
+    assert response.status_code == 200
+    final=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert final["status"] == "active"
+    assert final["payment_status"] == "succeeded"
+    assert final["activated_at"] is not None
+
+def test_vendor_callback_requires_authentication(client):
+    c, _ = client
+    response=c.post("/api/v1/vendor/callback",json={"DIDINFO":"DID-1","STATUS":1})
+    assert response.status_code == 401
+
+def test_dashboard_is_served(client):
+    c, _ = client
+    response=c.get("/admin/dashboard")
+    assert response.status_code == 200
+    assert "JUICED" in response.text
