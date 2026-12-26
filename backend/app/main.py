@@ -359,10 +359,25 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
         rental.battery_id=battery_id or rental.battery_id
         try: rental.slot_number=int(payload.get("SLOT")) if payload.get("SLOT") is not None else rental.slot_number
         except (ValueError,TypeError): pass
+        if rental.battery_id and machine:
+            battery=db.get(Battery,rental.battery_id)
+            if not battery:
+                battery=Battery(id=rental.battery_id,station_did=did,machine_id=machine.id)
+                db.add(battery)
+            battery.station_did=did
+            battery.machine_id=machine.id
+            battery.slot_number=rental.slot_number
+            battery.status="rented"
+            battery.last_rental_id=rental.id
+            battery.last_seen_at=utcnow()
         reconcile_rental(rental)
     elif rental and act=="return_back" and rental.station_did==did:
         rental.status="returned"
         rental.returned_at=utcnow()
+        battery=db.get(Battery,battery_id) if battery_id else None
+        if battery:
+            battery.status="available"
+            battery.last_seen_at=utcnow()
     elif rental and status in {3,7,8,30,31,32}:
         rental.status="dispense_exception"
     db.commit()
