@@ -41,24 +41,30 @@ class JuicedTerminalController(
         listener("Stripe Terminal initialized in the configured JUICED environment.")
     }
 
-    /** Discover only Stripe's simulated Bluetooth reader; this never scans for live hardware. */
-    fun discoverSimulatedReader() {
+    /** Sandbox reader discovery for CI and development. */
+    fun discoverSimulatedReader() = discoverReader(simulated = true)
+
+    /** Physical Bluetooth discovery for the Stripe Reader M2. */
+    fun discoverBluetoothReader() = discoverReader(simulated = false)
+
+    private fun discoverReader(simulated: Boolean) {
         if (Terminal.getInstance().connectionStatus != com.stripe.stripeterminal.external.models.ConnectionStatus.NOT_CONNECTED) {
             listener("Disconnect the current reader before starting discovery.")
             return
         }
-        listener("Searching for Stripe's simulated reader…")
+        val readerKind = if (simulated) "simulated" else "physical Bluetooth"
+        listener("Searching for Stripe's $readerKind reader…")
         discoveryCancelable = Terminal.getInstance().discoverReaders(
-            DiscoveryConfiguration.BluetoothDiscoveryConfiguration(timeout = 20, isSimulated = true),
+            DiscoveryConfiguration.BluetoothDiscoveryConfiguration(timeout = 20, isSimulated = simulated),
             object : DiscoveryListener {
                 override fun onUpdateDiscoveredReaders(readers: List<Reader>) {
-                    val simulated = readers.firstOrNull { it.isSimulated }
-                    if (simulated == null) {
-                        listener("No simulated reader found yet.")
+                    val candidate = readers.firstOrNull { it.isSimulated == simulated }
+                    if (candidate == null) {
+                        listener("No $readerKind reader found yet.")
                         return
                     }
-                    listener("Simulated reader found: ${simulated.label ?: simulated.deviceType.name}. Connecting…")
-                    connect(simulated)
+                    listener("Reader found: ${candidate.label ?: candidate.deviceType.name}. Connecting…")
+                    connect(candidate)
                 }
             },
             object : Callback {
