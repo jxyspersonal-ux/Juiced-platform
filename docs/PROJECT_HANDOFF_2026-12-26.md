@@ -278,3 +278,13 @@ Do not factory-reset the machine, change developer settings, remove supplier reg
 - Never expose secrets or put them in source control, APKs, screenshots, or chat.
 - Make reversible changes, commit coherent work, retain build artifacts, and update this handoff whenever architecture, test results, or blockers change.
 - Keep battery release disabled until protocol verification and physical testing are complete.
+
+
+## 13. Follow-up update after handoff backup
+
+- User reports the TS58 is now connected to Wi-Fi. A photo showing the Connected state has not yet been reviewed; treat Wi-Fi as user-reported, not independently verified.
+- Reviewed latest main-branch Android CI run 18 (`e47d6cb9bcc0bfae94faf14d257ed929432bb7b2`): ABI verification and debug APK compilation passed; emulator smoke test failed because ADB repeatedly reported `emulator-5554` not found / connection refused and timed out. The upload step was skipped because it did not run after the failed smoke test.
+- The earlier successful Android CI run 12 (commit `9daeebc18b62ba33a75ebb201a206a22254cc704`) produced artifact `juiced-android-kiosk-debug` (artifact ID `17921834919`, SHA-256 `cf7876f6df519d8611b46d14772c762a1779f63df78fcdfd2dd3aa32fed6c285`). This artifact is an earlier build and was not confirmed to include the latest physical Reader M2 UI; do not install it as the final build without checking its source commit.
+- Updated `.github/workflows/android-kiosk.yml` on `main` in commit `5fa0ff63739835cc2ca36e1d6281e635bd2c7cee`: emulator smoke test now targets API 29/default image with headless options, and APK upload runs with `if: always()` so a smoke-test failure does not discard a successfully compiled APK.
+- The new workflow run for that commit had not yet appeared when checked. Verify its run and artifact before proceeding with APK installation.
+- Next: obtain/review photo of TS58 Wi-Fi Connected state; inspect new CI run; download latest APK artifact; verify package/version/ABI and commit provenance; install on TS58. Do not claim the APK is installed until the user confirms the physical install or a trusted device log confirms it.
