@@ -1,24 +1,38 @@
 # JUICED Platform — Engineering Status
 
-## Repository import
+## Repository scope
 
-This repository contains the initial project documentation and source modules for the JUICED platform.
+The repository currently contains the rental-policy, rental-lifecycle, smart-bank
+authorization reference modules, a disabled hardware adapter, and an Android
+payment-companion source project.
 
-## Validated in the local source package
+The production API service, database, owner dashboard, and cabinet-controller
+protocol are not yet implemented in this repository.
 
-- Backend automated tests: 53 passed.
-- Rental timing state machine requires physical dispense confirmation before starting a rental clock.
-- Smart-bank authorization reference model fails closed for missing, invalid, wrong-bank, expired, or untrusted-clock grants.
-- Hardware adapter default rejects physical release commands.
+## Verified in GitHub Actions
 
-## Not yet verified
+- Android Gradle compilation and the TS58 `armeabi-v7a` dependency check passed in multiple recent CI runs.
+- The latest Android run has passed compilation and ABI verification; its emulator smoke test and APK artifact upload are still in progress.
+- Backend regression tests and their CI workflow have been added on `work/backend-test-coverage`. The first run failed because pytest was not yet declared as a dependency; a corrected run is queued. Do not report a passing backend test count until that run completes.
 
-- Full backend deployment and production database configuration.
-- Live Stripe Terminal payment flow and webhook reconciliation.
-- Android APK compilation and 32-bit ARM dependency compatibility.
-- Bluetooth connection and Stripe Reader M2 operation on the TS58 kiosk.
+## Implemented safety logic (source-level; not hardware validation)
+
+- Rental clock activation requires a matching, confirmed dispense event.
+- Expiry becomes pending until a separate output-disabled acknowledgement is received.
+- Smart-bank authorization rejects invalid signatures, wrong-bank grants, expired grants, and untrusted clocks.
+- The default hardware adapter rejects physical release and return commands.
+
+## Not yet verified / not production-ready
+
+- Successful backend regression CI run.
+- Full backend API deployment, persistent database, authentication, and operator endpoints.
+- Stripe Terminal sandbox payment end-to-end with webhook-backed rental reconciliation.
+- Actual TS58 + Reader M2 Bluetooth discovery, connection, and payment on the physical kiosk.
 - Actual cabinet controller protocol and battery release/return acknowledgements.
+- Owner dashboard, location management, advertising management, and production monitoring.
 
 ## Release rule
 
-Do not advertise the platform as production-ready until the unverified integration gates above pass on real hardware and Stripe test mode.
+Do not advertise JUICED as production-ready or enable physical battery release
+until payment reconciliation, the cabinet protocol, electrical safety, and
+physical-device integration gates have been verified.
