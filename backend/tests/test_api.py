@@ -93,3 +93,33 @@ def test_dashboard_is_served(client):
     response=c.get("/admin/dashboard")
     assert response.status_code == 200
     assert "JUICED" in response.text
+
+def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatch):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token"}
+    c.post("/api/v1/admin/machines",headers=admin,json={"id":"machine-2","name":"Break Room 2","station_did":"DID-2"})
+    created=c.post("/api/v1/admin/rentals",headers=admin,json={"id":"rental-0002","machine_id":"machine-2","amount_minor":900,"duration_minutes":60}).json()
+    db=sessions()
+    rental=db.get(Rental,"rental-0002")
+    rental.payment_intent_id="pi_test_456"
+    db.commit()
+    order_id=rental.device_order_id
+    db.close()
+
+    event=SimpleNamespace(id="evt_test_2",type="payment_intent.succeeded",
+        data=SimpleNamespace(object=SimpleNamespace(id="pi_test_456",metadata={"rental_id":"rental-0002"})))
+    monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
+    response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
+    assert response.status_code == 200
+    assert response.json()["device_dispatch"]["accepted"] is False
+    waiting=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert waiting["status"] == "paid_waiting_for_dispense"
+    assert waiting["activated_at"] is None
+
+    callback=c.post("/api/v1/vendor/callback",headers={"Authorization":"Bearer test-vendor-callback"},
+        json={"ACT":"rent_confirm","DIDINFO":"DID-2","ORDERID":order_id,"STATUS":1,"ID":"BATTERY-002"})
+    assert callback.status_code == 200
+    active=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert active["status"] == "active"
+    assert active["activated_at"] is not None
