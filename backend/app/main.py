@@ -131,13 +131,13 @@ async def stripe_webhook(request: Request, db: Session=Depends(get_db), stripe_s
     try: event=stripe.Webhook.construct_event(await request.body(),stripe_signature,secret)
     except Exception: raise HTTPException(400,"Invalid Stripe webhook signature")
     if db.get(StripeEvent,event.id): return {"received":True,"duplicate":True}
-        db.add(StripeEvent(id=event.id,event_type=event.type))
-        if event.type in {"payment_intent.succeeded","payment_intent.payment_failed","payment_intent.canceled"}:
-            obj=event.data.object; rental_id=(obj.metadata or {}).get("rental_id")
-            rental=db.get(Rental,rental_id) if rental_id else None
-            if rental and rental.payment_intent_id==obj.id:
-                rental.payment_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
-                reconcile_rental(rental)
+    db.add(StripeEvent(id=event.id,event_type=event.type))
+    if event.type in {"payment_intent.succeeded","payment_intent.payment_failed","payment_intent.canceled"}:
+        obj=event.data.object; rental_id=(obj.metadata or {}).get("rental_id")
+        rental=db.get(Rental,rental_id) if rental_id else None
+        if rental and rental.payment_intent_id==obj.id:
+            rental.payment_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
+            reconcile_rental(rental)
     db.commit()
     return {"received":True}
 
