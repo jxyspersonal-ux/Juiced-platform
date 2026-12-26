@@ -37,7 +37,9 @@ class JuicedApi(
 
     fun createPaymentIntent(rentalId: String, callback: (Result<JSONObject>) -> Unit) {
         require(rentalId.matches(Regex("[A-Za-z0-9-]{8,80}"))) { "Invalid rental ID" }
-        request("/api/v1/rentals/$rentalId/payment-intent", "POST", JSONObject()) { result ->\n            callback(result.map { it.body })\n        }
+        request("/api/v1/rentals/$rentalId/payment-intent", "POST", JSONObject()) { result ->
+            callback(result.map { it.body })
+        }
     }
 
     private fun request(
