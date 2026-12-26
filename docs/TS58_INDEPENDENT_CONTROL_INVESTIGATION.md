@@ -121,3 +121,8 @@ The vendor PublicStatic.getSecret method derives its value from a static SECRET_
 ### BW order-token extraction
 
 SocketService.handleReciveData splits the incoming message on commas and passes element index 2 (the third comma-separated field) to PublicStatic.offerBWOrder when processing a BW message. That queued token is later inserted unchanged into the serial payload BW,<epoch-seconds>,<queued-order>,. The token is treated as opaque by the recovered queue code; its internal format and how the controller maps it to a battery slot remain unknown.
+
+
+## Separate socket and serial receive paths
+
+SeriesService registers TaskSeries1's serial receive callback and forwards received data into MqttCenter.seriesData, where BW-family responses are handled and queued orders are completed. SocketService.handleReciveData is a separate socket-message parser with its own CRC validation and command dispatch. Its message slicing must not be assumed to be the serial receive framing. The JUICED codec currently implements only the send frame recovered directly from PublicStatic.sendCmdS/DirectSendCmdS; serial receive framing still needs to be validated against actual TS58 traffic.
