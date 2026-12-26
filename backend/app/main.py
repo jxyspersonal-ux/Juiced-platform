@@ -2,7 +2,7 @@ import os, json, hmac, hashlib, secrets
 from datetime import timedelta
 from pathlib import Path
 from fastapi import FastAPI, Depends, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func
@@ -11,6 +11,7 @@ from .database import Base, engine, get_db
 from .models import Rental, DeviceEvent, StripeEvent, Machine, utcnow
 from .security import require_admin, require_device
 from .vendor_terms import VendorTermsClient
+from .vendor_callbacks import parse_vendor_message
 
 app = FastAPI(title="JUICED API", version="0.2.0")
 Base.metadata.create_all(bind=engine)
@@ -24,6 +25,7 @@ class RentalCreate(BaseModel):
     duration_minutes: int = Field(gt=0, le=1440)
     station_did: str | None = None
     slot_number: int | None = Field(default=None, ge=1, le=1000)
+    cable_type: int = Field(default=3, ge=1, le=3)
 
 class MachineCreate(BaseModel):
     id: str = Field(min_length=2, max_length=80)
@@ -32,7 +34,7 @@ class MachineCreate(BaseModel):
     station_did: str | None = None
 
 def serialize_rental(r):
-    return {"id":r.id,"machine_id":r.machine_id,"station_did":r.station_did,"slot_number":r.slot_number,
+    return {"id":r.id,"machine_id":r.machine_id,"station_did":r.station_did,"slot_number":r.slot_number,"battery_id":r.battery_id,"cable_type":r.cable_type,
             "amount_minor":r.amount_minor,"currency":r.currency,"duration_minutes":r.duration_minutes,
             "status":r.status,"payment_status":r.payment_status,"payment_intent_id":r.payment_intent_id,
             "device_order_id":r.device_order_id,"dispense_confirmed":r.dispense_confirmed,
@@ -147,27 +149,45 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
     provided=authorization.removeprefix("Bearer ").strip() if authorization else ""
     if not expected or not hmac.compare_digest(provided,expected):
         raise HTTPException(401,"Vendor callback authentication failed")
-    try: payload=await request.json()
-    except Exception: raise HTTPException(400,"Invalid JSON")
-    did=str(payload.get("DIDINFO") or payload.get("did") or "")
-    if not did: raise HTTPException(400,"Missing station identity")
-    order=str(payload.get("orderid") or "")
-    raw=payload.get("STATUS",payload.get("status"))
-    try: status=int(raw) if raw is not None else None
+    raw=await request.body()
+    try: payload=parse_vendor_message(raw,request.headers.get("content-type",""))
+    except (ValueError,UnicodeDecodeError): raise HTTPException(400,"Invalid TERMS callback payload")
+    did=str(payload.get("DIDINFO") or payload.get("DID") or "")
+    if not did: raise HTTPException(400,"Missing stable station DIDINFO")
+    act=str(payload.get("ACT") or "unknown").lower()
+    order=str(payload.get("ORDERID") or payload.get("ORDERID".lower()) or "")
+    raw_status=payload.get("STATUS")
+    try: status=int(raw_status) if raw_status is not None else None
     except (ValueError,TypeError): status=None
-    key=str(payload.get("event_id") or hashlib.sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest())
-    if db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==key)): return {"received":True,"duplicate":True}
-    rental=db.scalar(select(Rental).where(Rental.device_order_id==order)) if order else None
-    db.add(DeviceEvent(event_key=key,station_did=did,rental_id=rental.id if rental else None,
-        event_type="dispense_callback" if status is not None else "device_event",status_code=status,payload=payload))
+    event_key=hashlib.sha256(raw).hexdigest()
+    if db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key)):
+        return PlainTextResponse("success")
     machine=db.scalar(select(Machine).where(Machine.station_did==did))
-    if machine: machine.last_heartbeat_at=utcnow(); machine.status="online"
-    if rental and rental.station_did==did and status==1:
-        rental.dispense_confirmed=True; reconcile_rental(rental)
+    rental=None
+    battery_id=str(payload.get("ID") or "")
+    if act in {"rent_confirm","popup_confirm_with_cable"} and order:
+        rental=db.scalar(select(Rental).where(Rental.device_order_id==order))
+    elif act=="return_back" and battery_id:
+        rental=db.scalar(select(Rental).where(Rental.station_did==did,Rental.battery_id==battery_id,Rental.status.in_(["active","expired","expired_pending_cutoff"])))
+    db.add(DeviceEvent(event_key=event_key,station_did=did,rental_id=rental.id if rental else None,
+        event_type=act,status_code=status,payload=payload))
+    if machine and act in {"heartbeat","login","return_back","return_key"}:
+        machine.last_heartbeat_at=utcnow()
+        machine.status="online"
+    if rental and act in {"rent_confirm","popup_confirm_with_cable"} and status==1 and rental.station_did==did:
+        rental.dispense_confirmed=True
+        rental.battery_id=battery_id or rental.battery_id
+        try: rental.slot_number=int(payload.get("SLOT")) if payload.get("SLOT") is not None else rental.slot_number
+        except (ValueError,TypeError): pass
+        reconcile_rental(rental)
+    elif rental and act=="return_back" and rental.station_did==did:
+        rental.status="returned"
+        rental.returned_at=utcnow()
     elif rental and status in {3,7,8,30,31,32}:
         rental.status="dispense_exception"
     db.commit()
-    return {"received":True,"matched_rental":bool(rental),"dispense_confirmed":bool(rental and rental.dispense_confirmed)}
+    # TERMS requires this exact plain-text acknowledgement to complete the callback.
+    return PlainTextResponse("success")
 
 @app.get("/api/v1/admin/summary", dependencies=[Depends(require_admin)])
 def admin_summary(db: Session=Depends(get_db)):
@@ -178,6 +198,30 @@ def admin_summary(db: Session=Depends(get_db)):
 
 @app.get("/api/v1/admin/vendor-status", dependencies=[Depends(require_admin)])
 def vendor_status(): return vendor.readiness()
+
+@app.post("/api/v1/admin/rentals/{rental_id}/dispense", dependencies=[Depends(require_admin)])
+def dispense_rental(rental_id: str, db: Session=Depends(get_db)):
+    rental=db.get(Rental,rental_id)
+    if not rental: raise HTTPException(404,"Rental not found")
+    if rental.payment_status!="succeeded": raise HTTPException(409,"Payment must be confirmed by Stripe webhook before requesting dispense")
+    if rental.dispense_confirmed: raise HTTPException(409,"Device already confirmed dispense")
+    machine=db.get(Machine,rental.machine_id)
+    if not machine or not rental.station_did: raise HTTPException(409,"Rental has no verified station mapping")
+    if machine.station_did!=rental.station_did: raise HTTPException(409,"Rental station mapping changed; manual reconciliation required")
+    now=utcnow()
+    previous=machine.last_dispense_requested_at
+    if previous:
+        if previous.tzinfo is None: previous=previous.replace(tzinfo=timezone.utc)
+        if (now-previous).total_seconds()<12:
+            raise HTTPException(429,"Vendor requires more than 11 seconds between cable-rental commands for one station")
+    result=vendor.dispatch("popup_confirm_with_cable",rental.station_did,
+        {"cable":rental.cable_type,"orderid":int(rental.device_order_id)})
+    if result.accepted:
+        machine.last_dispense_requested_at=now
+        rental.status="paid_waiting_for_dispense"
+        db.commit()
+    return {"accepted":result.accepted,"rental_id":rental.id,"device_order_id":rental.device_order_id,
+            "message":result.message,"physical_dispense_confirmed":False}
 
 @app.post("/api/v1/admin/vendor/query/{machine_id}", dependencies=[Depends(require_admin)])
 def vendor_query(machine_id: str, db: Session=Depends(get_db)):
