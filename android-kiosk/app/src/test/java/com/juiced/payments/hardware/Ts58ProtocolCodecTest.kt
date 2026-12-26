@@ -1,0 +1,45 @@
+package com.juiced.payments.hardware
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import java.nio.charset.StandardCharsets
+
+class Ts58ProtocolCodecTest {
+    @Test
+    fun crc16ModbusMatchesStandardCheckVector() {
+        assertEquals(0x4B37, Ts58ProtocolCodec.crc16Modbus("123456789".toByteArray(StandardCharsets.US_ASCII)))
+    }
+
+    @Test
+    fun authenticatedFrameMatchesRecoveredVendorEnvelope() {
+        assertEquals("{7@ABCad13}", Ts58ProtocolCodec.authenticatedFrame(7, "ABC", "secret"))
+    }
+
+    @Test
+    fun directFrameOmitsChecksumAsVendorDirectPathDoes() {
+        assertEquals("{7@ABC}", Ts58ProtocolCodec.directFrame(7, "ABC"))
+    }
+
+    @Test
+    fun driverRefusesUnverifiedCommandIdsBeforeWriting() {
+        var writes = 0
+        val driver = Ts58HardwareDriver(Ts58SerialTransport { writes++ }, { "secret" })
+        assertThrows(IllegalStateException::class.java) {
+            driver.sendAuthenticated(7, "ABC")
+        }
+        assertEquals(0, writes)
+    }
+
+    @Test
+    fun driverWritesOnlyAnExplicitlyVerifiedCommand() {
+        var sent = ""
+        val driver = Ts58HardwareDriver(
+            Ts58SerialTransport { sent = String(it, StandardCharsets.UTF_8) },
+            { "secret" },
+            setOf(7)
+        )
+        assertEquals("{7@ABCad13}", driver.sendAuthenticated(7, "ABC"))
+        assertEquals("{7@ABCad13}", sent)
+    }
+}
