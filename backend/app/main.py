@@ -132,7 +132,7 @@ def terminal_connection_token():
 
 @app.post("/api/v1/rentals/{rental_id}/payment-intent", dependencies=[Depends(require_device)])
 def create_payment_intent(rental_id: str, db: Session=Depends(get_db)):
-    if not stripe.api_key: raise HTTPException(503,"Stripe server credentials are not configured")
+    if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
     rental=db.get(Rental,rental_id)
     if not rental: raise HTTPException(404,"Rental not found")
     if rental.payment_intent_id:
