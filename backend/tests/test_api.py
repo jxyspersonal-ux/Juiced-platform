@@ -48,6 +48,9 @@ def test_machine_and_rental_are_persisted(client):
     assert r.status_code == 200
     assert r.json()["device_order_id"]
     assert c.get("/api/v1/admin/rentals",headers=headers).json()[0]["id"] == "rental-0001"
+    assert c.get("/api/v1/rentals/rental-0001").status_code == 401
+    device={"Authorization":"Bearer test-device-token"}
+    assert c.get("/api/v1/rentals/rental-0001",headers=device).json()["status"] == "awaiting_payment"
 
 def test_rental_activates_only_after_payment_and_matching_dispense(client, monkeypatch):
     c, sessions = client
