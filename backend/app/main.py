@@ -37,7 +37,7 @@ def serialize_rental(r):
     return {"id":r.id,"machine_id":r.machine_id,"station_did":r.station_did,"slot_number":r.slot_number,"battery_id":r.battery_id,"cable_type":r.cable_type,
             "amount_minor":r.amount_minor,"currency":r.currency,"duration_minutes":r.duration_minutes,
             "status":r.status,"payment_status":r.payment_status,"payment_intent_id":r.payment_intent_id,
-            "device_order_id":r.device_order_id,"dispense_confirmed":r.dispense_confirmed,
+            "device_order_id":r.device_order_id,"dispense_confirmed":r.dispense_confirmed,"dispense_requested_at":r.dispense_requested_at.isoformat() if r.dispense_requested_at else None,
             "activated_at":r.activated_at.isoformat() if r.activated_at else None,
             "expires_at":r.expires_at.isoformat() if r.expires_at else None,
             "returned_at":r.returned_at.isoformat() if r.returned_at else None,
@@ -54,6 +54,37 @@ def reconcile_rental(r):
     elif r.dispense_confirmed and r.payment_status != "succeeded":
         r.status="dispensed_waiting_for_payment"
     return r
+
+
+def request_dispense_if_ready(rental, db):
+    if rental.payment_status != "succeeded":
+        return {"accepted":False,"message":"Verified Stripe payment is required."}
+    if rental.dispense_confirmed:
+        return {"accepted":False,"message":"Physical dispense is already confirmed."}
+    if rental.dispense_requested_at:
+        return {"accepted":False,"message":"A dispense request already exists; reconcile station state before retrying."}
+    readiness=vendor.readiness()
+    if not readiness["live_commands_allowed"]:
+        return {"accepted":False,"message":readiness["blocked_reason"]}
+    machine=db.scalar(select(Machine).where(Machine.id==rental.machine_id).with_for_update())
+    if not machine or not rental.station_did or machine.station_did != rental.station_did:
+        return {"accepted":False,"message":"Rental station mapping is missing or does not match."}
+    now=utcnow()
+    previous=machine.last_dispense_requested_at
+    if previous:
+        if previous.tzinfo is None: previous=previous.replace(tzinfo=timezone.utc)
+        if (now-previous).total_seconds()<12:
+            return {"accepted":False,"message":"Vendor requires more than 11 seconds between cable-rental commands."}
+    # Persist the attempt before network I/O. A timeout is ambiguous and must never auto-retry.
+    machine.last_dispense_requested_at=now
+    rental.dispense_requested_at=now
+    rental.status="dispense_request_pending"
+    db.commit()
+    result=vendor.dispatch("popup_confirm_with_cable",rental.station_did,
+        {"cable":rental.cable_type,"orderid":int(rental.device_order_id)})
+    rental.status="paid_waiting_for_dispense" if result.accepted else "dispense_request_uncertain"
+    db.commit()
+    return {"accepted":result.accepted,"message":result.message,"physical_dispense_confirmed":False}
 
 @app.get("/health")
 def health():
@@ -134,14 +165,18 @@ async def stripe_webhook(request: Request, db: Session=Depends(get_db), stripe_s
     except Exception: raise HTTPException(400,"Invalid Stripe webhook signature")
     if db.get(StripeEvent,event.id): return {"received":True,"duplicate":True}
     db.add(StripeEvent(id=event.id,event_type=event.type))
+    dispatch_result=None
     if event.type in {"payment_intent.succeeded","payment_intent.payment_failed","payment_intent.canceled"}:
         obj=event.data.object; rental_id=(obj.metadata or {}).get("rental_id")
         rental=db.get(Rental,rental_id) if rental_id else None
         if rental and rental.payment_intent_id==obj.id:
             rental.payment_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
             reconcile_rental(rental)
+            if event.type=="payment_intent.succeeded":
+                db.flush()
+                dispatch_result=request_dispense_if_ready(rental,db)
     db.commit()
-    return {"received":True}
+    return {"received":True,"device_dispatch":dispatch_result}
 
 @app.post("/api/v1/vendor/callback")
 async def vendor_callback(request: Request, db: Session=Depends(get_db), authorization: str | None=Header(default=None)):
@@ -204,24 +239,9 @@ def dispense_rental(rental_id: str, db: Session=Depends(get_db)):
     rental=db.get(Rental,rental_id)
     if not rental: raise HTTPException(404,"Rental not found")
     if rental.payment_status!="succeeded": raise HTTPException(409,"Payment must be confirmed by Stripe webhook before requesting dispense")
-    if rental.dispense_confirmed: raise HTTPException(409,"Device already confirmed dispense")
-    machine=db.get(Machine,rental.machine_id)
-    if not machine or not rental.station_did: raise HTTPException(409,"Rental has no verified station mapping")
-    if machine.station_did!=rental.station_did: raise HTTPException(409,"Rental station mapping changed; manual reconciliation required")
-    now=utcnow()
-    previous=machine.last_dispense_requested_at
-    if previous:
-        if previous.tzinfo is None: previous=previous.replace(tzinfo=timezone.utc)
-        if (now-previous).total_seconds()<12:
-            raise HTTPException(429,"Vendor requires more than 11 seconds between cable-rental commands for one station")
-    result=vendor.dispatch("popup_confirm_with_cable",rental.station_did,
-        {"cable":rental.cable_type,"orderid":int(rental.device_order_id)})
-    if result.accepted:
-        machine.last_dispense_requested_at=now
-        rental.status="paid_waiting_for_dispense"
-        db.commit()
-    return {"accepted":result.accepted,"rental_id":rental.id,"device_order_id":rental.device_order_id,
-            "message":result.message,"physical_dispense_confirmed":False}
+    result=request_dispense_if_ready(rental,db)
+    return {"accepted":result["accepted"],"rental_id":rental.id,"device_order_id":rental.device_order_id,
+            "message":result["message"],"physical_dispense_confirmed":False}
 
 @app.post("/api/v1/admin/vendor/query/{machine_id}", dependencies=[Depends(require_admin)])
 def vendor_query(machine_id: str, db: Session=Depends(get_db)):
