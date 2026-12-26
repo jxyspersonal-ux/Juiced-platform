@@ -23,13 +23,14 @@ class VendorTermsClient:
         self.secret_key = os.getenv("JUICED_VENDOR_SECRET_KEY", "")
         self.enabled = os.getenv("JUICED_VENDOR_ENABLED", "false").lower() == "true"
         self.format_verified = os.getenv("JUICED_VENDOR_REQUEST_FORMAT_VERIFIED", "false").lower() == "true"
+        self.callback_auth_verified = os.getenv("JUICED_VENDOR_CALLBACK_AUTH_VERIFIED", "false").lower() == "true"
 
     def readiness(self):
         parsed = urlparse(self.base_url) if self.base_url else None
-        ready = bool(self.enabled and self.format_verified and parsed and parsed.scheme == "https" and self.app_id and self.secret_key)
+        ready = bool(self.enabled and self.format_verified and self.callback_auth_verified and parsed and parsed.scheme == "https" and self.app_id and self.secret_key)
         return {"configured": bool(self.base_url and self.app_id and self.secret_key),
                 "https": bool(parsed and parsed.scheme == "https"), "enabled": self.enabled,
-                "request_format_verified": self.format_verified, "live_commands_allowed": ready,
+                "request_format_verified": self.format_verified, "callback_auth_verified": self.callback_auth_verified, "live_commands_allowed": ready,
                 "blocked_reason": None if ready else "Verify account HTTPS endpoint, credentials, POST form encoding and callback authentication before enabling."}
 
     def dispatch(self, operation: str, did: str, params: dict):
