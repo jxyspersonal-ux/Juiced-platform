@@ -22,6 +22,7 @@ class Rental(Base):
     payment_status: Mapped[str] = mapped_column(String(40), default="unpaid")
     device_order_id: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)
     dispense_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    dispense_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
