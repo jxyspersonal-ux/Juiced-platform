@@ -1,6 +1,8 @@
 package com.juiced.payments.stripe
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import com.juiced.payments.net.JuicedApi
 import com.stripe.stripeterminal.Terminal
 import com.stripe.stripeterminal.external.callable.Callback
@@ -26,6 +28,8 @@ class JuicedTerminalController(
 ) {
     private var discoveryCancelable: com.stripe.stripeterminal.external.callable.Cancelable? = null
     private var paymentInProgress = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var statusPoll: Runnable? = null
 
     private val terminalListener = object : TerminalListener {
         override fun onConnectionStatusChange(status: com.stripe.stripeterminal.external.models.ConnectionStatus) {
@@ -144,8 +148,9 @@ class JuicedTerminalController(
                         listener("Starting card collection for ${currency.uppercase()} ${(expectedAmount / 100.0)}…")
                         Terminal.getInstance().processPaymentIntent(paymentIntent, callback = object : PaymentIntentCallback {
                             override fun onSuccess(completed: PaymentIntent) {
-                                // Keep the local guard closed until webhook-backed rental verification is available.
-                                listener("Reader completed payment processing (${completed.status}). Waiting for JUICED server verification. Do not retry this rental.")
+                                // Reader completion is not rental activation. Wait for verified webhook and station callback.
+                                listener("Reader completed payment processing (${completed.status}). Waiting for JUICED payment and station verification. Do not retry.")
+                                pollRentalStatus(rentalId, 0)
                             }
                             override fun onFailure(e: TerminalException) {
                                 paymentInProgress = false
@@ -162,6 +167,40 @@ class JuicedTerminalController(
         }
     }
 
+    private fun pollRentalStatus(rentalId: String, attempt: Int) {
+        if (attempt >= 45) {
+            listener("Payment was processed, but JUICED has not confirmed the rental yet. Do not retry payment; check the owner dashboard.")
+            return
+        }
+        api.getRentalStatus(rentalId) { result ->
+            result.onSuccess { rental ->
+                when (rental.optString("status")) {
+                    "active" -> {
+                        paymentInProgress = false
+                        val expiry = rental.optString("expires_at")
+                        listener("JUICED verified payment and battery dispense. Rental is ACTIVE. Expires: $expiry")
+                    }
+                    "dispense_exception", "dispense_request_uncertain" -> {
+                        listener("Payment is recorded, but the station dispense needs operator reconciliation. Do not retry payment.")
+                    }
+                    "returned" -> {
+                        paymentInProgress = false
+                        listener("JUICED confirmed the battery return.")
+                    }
+                    else -> scheduleStatusPoll(rentalId, attempt + 1)
+                }
+            }.onFailure {
+                scheduleStatusPoll(rentalId, attempt + 1)
+            }
+        }
+    }
+
+    private fun scheduleStatusPoll(rentalId: String, attempt: Int) {
+        val task = Runnable { pollRentalStatus(rentalId, attempt) }
+        statusPoll = task
+        mainHandler.postDelayed(task, 2_000)
+    }
+
     fun disconnect() {
         Terminal.getInstance().disconnectReader(object : Callback {
             override fun onSuccess() { listener("Reader disconnected.") }
@@ -171,6 +210,8 @@ class JuicedTerminalController(
 
     /** Cancel in-flight discovery without shutting down Terminal's process-scoped token provider. */
     fun close() {
+        statusPoll?.let(mainHandler::removeCallbacks)
+        statusPoll = null
         discoveryCancelable?.cancel(object : Callback {
             override fun onSuccess() { listener("Reader discovery canceled.") }
             override fun onFailure(e: TerminalException) { listener("Discovery cancellation: ${e.errorMessage}") }
