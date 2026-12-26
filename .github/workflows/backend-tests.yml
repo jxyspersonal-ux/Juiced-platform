@@ -37,6 +37,8 @@ jobs:
       - name: Build backend container image
         run: docker build -f backend/Dockerfile -t juiced-api:ci .
       - name: Validate Docker Compose configuration
+        run: cp .env.example .env
+      - name: Check Docker Compose model
         env:
           POSTGRES_PASSWORD: ci-only-placeholder-password
         run: docker compose config --quiet
