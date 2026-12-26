@@ -6,35 +6,36 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/**
- * Non-invasive TS58 serial-path inventory.
- *
- * This deliberately does NOT open serial devices, change permissions, load vendor
- * native code, or write bytes. The first on-device check must not compete with the
- * vendor kiosk's existing serial service.
- */
+/** Static path inventory only: never opens ports, changes permissions, or writes bytes. */
 object Ts58SerialDiagnostics {
-    private const val CANDIDATE_PORT = "/dev/ttyS1"
+    private val candidatePorts = listOf(
+        "/dev/ttyS7", "/dev/ttyS1", "/dev/ttyHS2", "/dev/ttyBBposUart",
+        "/dev/ttyHSL0", "/dev/ttyMT0", "/dev/ttyMT1", "/dev/ttyMT2",
+        "/dev/ttyMT3", "/dev/ttyST0"
+    )
 
     fun collect(context: Context): JSONObject {
-        val port = File(CANDIDATE_PORT)
         val parent = File("/dev")
         val nativeLibDir = File(context.applicationInfo.nativeLibraryDir)
         val bundledSerialLibrary = nativeLibDir.listFiles()
             ?.any { it.name == "libserial_port.so" } == true
-
-        val candidates = JSONArray().put(
-            JSONObject()
-                .put("path", CANDIDATE_PORT)
-                .put("exists", port.exists())
-                .put("isFile", port.isFile)
-                .put("canRead", port.canRead())
-                .put("canWrite", port.canWrite())
-                .put("length", port.length())
-        )
-
+        val candidates = JSONArray()
+        candidatePorts.forEach { path ->
+            val port = File(path)
+            candidates.put(
+                JSONObject()
+                    .put("path", path)
+                    .put("exists", port.exists())
+                    .put("isFile", port.isFile)
+                    .put("canRead", port.canRead())
+                    .put("canWrite", port.canWrite())
+                    .put("length", port.length())
+                    .put("vendorServiceConfigured", path == "/dev/ttyS7")
+                    .put("vendorServiceBaudRate", if (path == "/dev/ttyS7") 115200 else JSONObject.NULL)
+            )
+        }
         return JSONObject()
-            .put("diagnosticVersion", 1)
+            .put("diagnosticVersion", 2)
             .put("deviceModel", Build.MODEL ?: "unknown")
             .put("manufacturer", Build.MANUFACTURER ?: "unknown")
             .put("androidRelease", Build.VERSION.RELEASE ?: "unknown")
