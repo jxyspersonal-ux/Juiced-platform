@@ -298,6 +298,10 @@ def create_payment_intent(rental_id: str, db: Session=Depends(get_db)):
             if pi.status=="succeeded":
                 rental.payment_status="succeeded"; reconcile_rental(rental); db.commit()
                 raise HTTPException(409,"Payment already succeeded; reconcile the existing rental")
+            # A terminal or unfamiliar existing intent must never fall through to
+            # PaymentIntent.create with the same idempotency key. Stripe can replay
+            # the original canceled intent instead of creating a retryable payment.
+            raise HTTPException(409,"Existing payment is not reusable; create a new rental to retry")
         except stripe.error.StripeError as exc:
             raise HTTPException(502,"Could not retrieve existing payment") from exc
     if rental.status not in {"awaiting_payment","paid_waiting_for_dispense"}:
