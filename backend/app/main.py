@@ -107,6 +107,14 @@ def upload_serial_diagnostics(body: SerialDiagnostics, db: Session=Depends(get_d
     # Metadata-only report. This endpoint never dispatches a serial command.
     if body.diagnostic.get("probeMode") != "metadata_only_no_open_no_write":
         raise HTTPException(400, "Only non-invasive serial diagnostics are accepted")
+    if len(json.dumps(body.diagnostic, separators=(",", ":")).encode("utf-8")) > 16_384:
+        raise HTTPException(413, "Serial diagnostic report exceeds 16 KB")
+    candidates = body.diagnostic.get("candidates", [])
+    if not isinstance(candidates, list) or any(
+        not isinstance(item, dict) or item.get("path") != "/dev/ttyS1"
+        for item in candidates
+    ):
+        raise HTTPException(400, "Unexpected serial diagnostic path")
     canonical=json.dumps({"station_did":body.station_did,"diagnostic":body.diagnostic},sort_keys=True,separators=(",",":"))
     event_key=hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     existing=db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key))
