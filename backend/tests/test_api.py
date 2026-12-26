@@ -16,7 +16,7 @@ from app.models import DeviceCommand
 @pytest.fixture()
 def client(monkeypatch):
     monkeypatch.setenv("JUICED_ADMIN_TOKEN", "test-admin-token-0123456789-abcdefghijklmnop")
-    monkeypatch.setenv("JUICED_DEVICE_TOKEN", "test-device-token-0123456789-abcdefghijklmnop")
+    monkeypatch.setenv("JUICED_DEVICE_TOKEN", "test-device-token-0123456789-abcdefghijklmnop")\n    monkeypatch.setenv("JUICED_ALLOW_LEGACY_DEVICE_TOKEN", "true")
     monkeypatch.setenv("JUICED_VENDOR_CALLBACK_TOKEN", "test-vendor-callback")
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
