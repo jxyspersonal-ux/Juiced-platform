@@ -174,6 +174,10 @@ def test_serial_diagnostics_are_authenticated_read_only_and_idempotent(client):
     assert len(rows) == 1
     assert rows[0].station_did == "TS58-TEST-01"
     db.close()
+    admin={"Authorization":"Bearer test-admin-token"}
+    reports=c.get("/api/v1/admin/hardware/serial-diagnostics",headers=admin)
+    assert reports.status_code == 200
+    assert reports.json()[0]["station_did"] == "TS58-TEST-01"
 
 
 def test_serial_diagnostics_reject_any_active_probe_mode(client):
