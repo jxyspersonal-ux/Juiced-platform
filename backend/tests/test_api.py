@@ -204,3 +204,72 @@ def test_serial_diagnostics_reject_oversized_payload(client):
     }}
     response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token"},json=payload)
     assert response.status_code == 413
+
+
+def test_local_hardware_events_reconcile_stripe_dispense_and_return(client, monkeypatch):
+    c, sessions = client
+    monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
+    admin={"Authorization":"Bearer test-admin-token"}
+    device={"Authorization":"Bearer test-device-token"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-local","name":"TS58 Local","station_did":"DID-LOCAL"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-local-01","machine_id":"machine-local","station_did":"DID-LOCAL",
+        "slot_number":2,"amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-local-01")
+    rental.payment_intent_id="pi_local_01"
+    db.commit()
+    db.close()
+
+    stripe_event=SimpleNamespace(id="evt_local_01",type="payment_intent.succeeded",
+        data=SimpleNamespace(object=SimpleNamespace(id="pi_local_01",metadata={"rental_id":"rental-local-01"})))
+    monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:stripe_event)
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
+    response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
+    assert response.status_code == 200
+    assert response.json()["device_dispatch_queued"] is True
+
+    pending=sessions().query(DeviceCommand).filter_by(rental_id="rental-local-01").one()
+    assert pending.operation == "release_slot"
+    assert pending.status == "awaiting_station"
+    assert c.get("/api/v1/admin/rentals",headers=admin).json()[0]["payment_status"] == "succeeded"
+
+    polled=c.get("/api/v1/device/hardware/commands?station_did=DID-LOCAL",headers=device)
+    assert polled.status_code == 200
+    assert polled.json()["commands"][0]["operation"] == "release_slot"
+
+    dispense=c.post("/api/v1/device/hardware/events",headers=device,json={
+        "station_did":"DID-LOCAL","event_id":"device-dispense-0001",
+        "event_type":"dispense_confirmed","rental_id":"rental-local-01",
+        "battery_id":"BAT-LOCAL-01","slot_number":2
+    })
+    assert dispense.status_code == 200
+    assert dispense.json()["rental"]["status"] == "active"
+    assert dispense.json()["rental"]["payment_status"] == "succeeded"
+
+    duplicate=c.post("/api/v1/device/hardware/events",headers=device,json={
+        "station_did":"DID-LOCAL","event_id":"device-dispense-0001",
+        "event_type":"dispense_confirmed","rental_id":"rental-local-01",
+        "battery_id":"BAT-LOCAL-01","slot_number":2
+    })
+    assert duplicate.status_code == 200
+    assert duplicate.json()["duplicate"] is True
+
+    returned=c.post("/api/v1/device/hardware/events",headers=device,json={
+        "station_did":"DID-LOCAL","event_id":"device-return-0001",
+        "event_type":"battery_returned","rental_id":"rental-local-01",
+        "battery_id":"BAT-LOCAL-01","slot_number":2
+    })
+    assert returned.status_code == 200
+    assert returned.json()["rental"]["status"] == "returned"
+
+
+def test_local_hardware_commands_are_disabled_by_default(client, monkeypatch):
+    c, _ = client
+    monkeypatch.delenv("JUICED_LOCAL_HARDWARE_ENABLED", raising=False)
+    response=c.get("/api/v1/device/hardware/commands?station_did=DID-LOCAL",
+        headers={"Authorization":"Bearer test-device-token"})
+    assert response.status_code == 503
