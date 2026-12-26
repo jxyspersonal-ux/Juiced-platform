@@ -125,7 +125,7 @@ def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatc
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
     response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
     assert response.status_code == 200
-    assert response.json()["device_dispatch"]["accepted"] is True
+    assert response.json()["device_dispatch_queued"] is True
     assert len(calls) == 1
     waiting=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
     assert waiting["status"] == "paid_waiting_for_dispense"
