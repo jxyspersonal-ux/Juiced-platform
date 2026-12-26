@@ -330,7 +330,12 @@ async def stripe_webhook(request: Request, background_tasks: BackgroundTasks, db
         obj=event.data.object; rental_id=(obj.metadata or {}).get("rental_id")
         rental=db.get(Rental,rental_id) if rental_id else None
         if rental and rental.payment_intent_id==obj.id:
-            rental.payment_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
+            incoming_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
+            # Stripe can deliver distinct events out of order. Once funds are
+            # confirmed, a late failure/cancellation event must not downgrade
+            # the rental or make a paid rental appear unpaid.
+            if rental.payment_status != "succeeded" or incoming_status == "succeeded":
+                rental.payment_status=incoming_status
             reconcile_rental(rental)
             if event.type=="payment_intent.succeeded":
                 command,dispatch_message=queue_dispense_command(rental,db)
