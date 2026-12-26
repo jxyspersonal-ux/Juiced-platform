@@ -87,6 +87,11 @@ def test_rental_activates_only_after_payment_and_matching_dispense(client, monke
     assert returned.text == "success"
     after_return=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
     assert after_return["status"] == "returned"
+    batteries=c.get("/api/v1/admin/batteries",headers=admin)
+    assert batteries.status_code == 200
+    assert len(batteries.json()) == 1
+    assert batteries.json()[0]["id"] == "BATTERY-001"
+    assert batteries.json()[0]["status"] == "available"
 
 def test_vendor_callback_requires_authentication(client):
     c, _ = client
