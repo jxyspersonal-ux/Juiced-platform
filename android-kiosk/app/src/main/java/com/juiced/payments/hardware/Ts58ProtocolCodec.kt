@@ -26,6 +26,12 @@ object Ts58ProtocolCodec {
         return "{$commandId@$payload${crcHex(payload, stationSecret)}}"
     }
 
+    fun batteryWorkflowPayload(epochSeconds: Long, queuedOrder: String): String {
+        require(epochSeconds >= 0) { "Timestamp cannot be negative" }
+        require(queuedOrder.isNotBlank()) { "Queued battery order is required" }
+        return "BW,$epochSeconds,$queuedOrder,"
+    }
+
     fun directFrame(commandId: Int, payload: String): String {
         require(commandId >= 0) { "Command ID cannot be negative" }
         return "{$commandId@$payload}"
@@ -42,6 +48,10 @@ class Ts58HardwareDriver(
     private val stationSecret: () -> String?,
     private val verifiedCommandIds: Set<Int> = emptySet()
 ) {
+    fun sendBatteryWorkflowOrder(epochSeconds: Long, queuedOrder: String): String {
+        return sendAuthenticated(0, Ts58ProtocolCodec.batteryWorkflowPayload(epochSeconds, queuedOrder))
+    }
+
     fun sendAuthenticated(commandId: Int, payload: String): String {
         check(commandId in verifiedCommandIds) {
             "TS58 command ID has not been verified; transmission is disabled"
