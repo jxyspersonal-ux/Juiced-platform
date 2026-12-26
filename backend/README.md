@@ -1,15 +1,15 @@
 # JUICED Backend
 
-## Current components
+## Components
 
-- `app/main.py` — FastAPI service, authenticated admin and kiosk routes, Stripe Terminal connection tokens, card-present PaymentIntents, webhook reconciliation, vendor callbacks, dashboard serving.
-- `app/database.py` / `app/models.py` — SQLAlchemy persistence for machines, rentals, Stripe events and device events.
-- `app/vendor_terms.py` — HTTPS POST client for documented TERMS API operations; live dispatch is gated by explicit configuration.
-- `app/vendor_callbacks.py` — parses vendor JSON, form-encoded and device key:value callback formats.
-- `dashboard/index.html` — owner MVP for registering machines, creating rentals, viewing revenue/activity, querying stations and requesting paid rental dispense.
-- Existing policy/lifecycle modules remain reference logic; hardware output remains disabled unless a verified vendor command path is configured.
+- FastAPI API service with separate admin and kiosk device authentication.
+- SQLAlchemy persistence for machines, rentals, device callbacks and Stripe webhook event IDs.
+- Stripe Terminal connection-token endpoint, server-created card-present PaymentIntents and signature-verified webhooks.
+- TERMS HTTPS POST client and parser for JSON, form and raw device key:value callbacks.
+- Owner dashboard MVP for machine/rental registration, revenue/activity, station query and guarded dispense actions.
+- PostgreSQL Docker Compose deployment; SQLite for local tests.
 
-## Local development
+## Run locally
 
 ```bash
 cd backend
@@ -24,21 +24,23 @@ export STRIPE_TERMINAL_LOCATION_ID='tml_...'
 uvicorn app.main:app --reload
 ```
 
-SQLite is the default local database. For PostgreSQL, use the root Docker Compose configuration and copy `.env.example` to `.env`. Never commit `.env`.
+Open `/admin/dashboard` for the owner console. Copy `.env.example` to `.env` and use Docker Compose for PostgreSQL. Never commit `.env`.
 
-## API flow
+## Payment and rental lifecycle
 
-1. Admin registers machine and rental; each rental gets a unique numeric vendor order ID.
+1. Admin creates a machine and rental. Each rental receives a unique numeric vendor ORDERID.
 2. Kiosk obtains a Stripe Terminal connection token and a server-created card-present PaymentIntent.
-3. Stripe webhook signature is verified; Stripe event IDs are persisted to reject duplicates.
-4. After payment success, an authenticated admin can request station dispense. TERMS request acceptance is not physical dispense confirmation.
-5. TERMS callback is correlated by stable DIDINFO and ORDERID. Only rent_confirm STATUS=1 confirms dispense.
-6. Rental clock starts only after both Stripe success and correlated dispense confirmation.
-7. return_back is correlated by DIDINFO and battery ID and closes the rental; return_key is recorded as a failed return event.
+3. Stripe webhook signature is verified and event ID persisted for duplicate protection.
+4. On verified payment success, JUICED automatically requests the vendor cable-rental operation only if all vendor live-dispatch gates are enabled and verified.
+5. The vendor API's code=0 means forwarded/accepted, not dispensed. JUICED waits for correlated `rent_confirm STATUS=1` using DIDINFO + ORDERID.
+6. Rental clock starts only after both payment success and physical dispense confirmation.
+7. `return_back` is correlated by DIDINFO and battery ID to close the rental. `return_key` is recorded as a failed return event.
 
-## Vendor API safety gate
+A dispense request is persisted before network I/O and is never automatically retried after an ambiguous response. The vendor requires more than 11 seconds between cable rental calls; JUICED enforces a 12-second station interval.
 
-The API uses the documented POST URL pattern `/index.php?mod=controllers&act=mini_api_v2&opt=...` and common fields AppID, SecretKey and did. Cable rental uses `popup_confirm_with_cable` with cable and numeric orderid. The default request body is form-encoded, but the supplier must confirm this for the account before setting `JUICED_VENDOR_REQUEST_FORMAT_VERIFIED=true`. The callback token must also be agreed with the supplier; the supplied document does not specify callback authentication. Live commands remain disabled by default.
+## Vendor live-dispatch gates
+
+The TERMS adapter uses the documented POST URL pattern `/index.php?mod=controllers&act=mini_api_v2&opt=...` and fields AppID, SecretKey, did, cable and numeric orderid. Live dispatch remains blocked unless HTTPS endpoint, account credentials, POST form encoding and callback authentication have all been verified. Set `JUICED_VENDOR_ENABLED=true`, `JUICED_VENDOR_REQUEST_FORMAT_VERIFIED=true` and `JUICED_VENDOR_CALLBACK_AUTH_VERIFIED=true` only after supplier confirmation. The callback token must be agreed with the supplier.
 
 ## Tests and deployment
 
@@ -46,4 +48,4 @@ The API uses the documented POST URL pattern `/index.php?mod=controllers&act=min
 python -m pytest -q
 ```
 
-Run with Docker Compose from the repository root for PostgreSQL persistence. For existing pre-integration databases, apply `migrations/0002_vendor_dispense_fields.sql` once before deploying this version. Production still requires TLS termination, managed secrets, admin identity/MFA, backup and restore drills, monitoring, and end-to-end sandbox validation.
+Docker Compose starts PostgreSQL and the API. For existing databases, apply migrations `0002_vendor_dispense_fields.sql` and `0003_dispense_request_state.sql` once. Production still requires TLS termination, managed secrets, proper admin identity/MFA/roles, monitoring, backup and restore drills, and physical station verification.
