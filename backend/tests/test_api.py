@@ -34,10 +34,12 @@ def client(monkeypatch):
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
 
-def test_admin_routes_require_admin_token(client):
+def test_admin_routes_require_admin_token(client, monkeypatch):
     c, _ = client
     assert c.get("/api/v1/admin/summary").status_code == 401
     assert c.get("/api/v1/admin/summary", headers={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}).status_code == 200
+    monkeypatch.setenv("JUICED_ADMIN_TOKEN", "short")
+    assert c.get("/api/v1/admin/summary", headers={"Authorization":"Bearer short"}).status_code == 503
 
 def test_machine_and_rental_are_persisted(client):
     c, _ = client
@@ -103,6 +105,9 @@ def test_dashboard_is_served(client):
     response=c.get("/admin/dashboard")
     assert response.status_code == 200
     assert "JUICED" in response.text
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Cache-Control"] == "no-store"
 
 def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatch):
     c, sessions = client
