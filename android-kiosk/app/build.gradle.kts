@@ -14,6 +14,13 @@ android {
         applicationId = "com.juiced.payments"
         minSdk = 26
         ndk { abiFilters += setOf("armeabi-v7a") }
+
+    buildTypes {
+        getByName("debug") {
+            // x86_64 is for CI emulator tests; release remains TS58 ARMv7.
+            ndk { abiFilters += "x86_64" }
+        }
+    }
         targetSdk = 29
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
