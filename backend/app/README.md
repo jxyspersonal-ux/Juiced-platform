@@ -1,6 +1,6 @@
 # JUICED API
 
-The API, database models, Stripe integration, vendor TERMS integration and owner dashboard are maintained in the parent backend package.
+The API, database models, Stripe integration, vendor TERMS integration, durable device-command worker and owner dashboard are maintained in the parent backend package.
 
 See [backend README](../README.md) for the current run instructions, environment variables, API lifecycle, deployment and release gates.
 
