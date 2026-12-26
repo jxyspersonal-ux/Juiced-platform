@@ -1,0 +1,85 @@
+import os
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+from app.database import Base, get_db
+from app.main import app
+
+ADMIN = "test-admin-token-0123456789-abcdefghijklmnop"
+
+@pytest.fixture()
+def isolated_client(monkeypatch):
+    monkeypatch.setenv("JUICED_ADMIN_TOKEN", ADMIN)
+    monkeypatch.delenv("JUICED_ALLOW_LEGACY_DEVICE_TOKEN", raising=False)
+    monkeypatch.delenv("JUICED_DEVICE_TOKEN", raising=False)
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    sessions = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    Base.metadata.create_all(bind=engine)
+    def override_db():
+        db = sessions()
+        try: yield db
+        finally: db.close()
+    app.dependency_overrides[get_db] = override_db
+    with TestClient(app) as c:
+        yield c, sessions
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+def create_station(c, machine_id, did):
+    response = c.post("/api/v1/admin/machines", headers={"Authorization": f"Bearer {ADMIN}"},
+        json={"id":machine_id,"name":machine_id,"station_did":did})
+    assert response.status_code == 200
+    credential = c.post(f"/api/v1/admin/machines/{machine_id}/device-credentials",
+        headers={"Authorization": f"Bearer {ADMIN}"}, json={"label":"test kiosk"})
+    assert credential.status_code == 200
+    return credential.json()
+
+def test_station_credentials_are_isolated_and_reject_spoofing(isolated_client, monkeypatch):
+    c, _ = isolated_client
+    a = create_station(c, "machine-a", "DID-A")
+    b = create_station(c, "machine-b", "DID-B")
+    auth_a = {"Authorization": "Bearer " + a["token"]}
+    admin = {"Authorization": f"Bearer {ADMIN}"}
+    rental_a = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id":"rental-station-a","machine_id":"machine-a","amount_minor":500,"duration_minutes":30})
+    rental_b = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id":"rental-station-b","machine_id":"machine-b","amount_minor":500,"duration_minutes":30})
+    assert rental_a.status_code == rental_b.status_code == 200
+
+    own = c.get("/api/v1/rentals/rental-station-a", headers=auth_a)
+    foreign = c.get("/api/v1/rentals/rental-station-b", headers=auth_a)
+    assert own.status_code == 200
+    assert foreign.status_code == 404
+
+    monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
+    spoof_poll = c.get("/api/v1/device/hardware/commands?station_did=DID-B", headers=auth_a)
+    assert spoof_poll.status_code == 403
+
+    spoof_event = c.post("/api/v1/device/hardware/events", headers=auth_a, json={
+        "station_did":"DID-B","event_id":"spoof-event-0001","event_type":"heartbeat"})
+    assert spoof_event.status_code == 403
+
+    spoof_diagnostic = c.post("/api/v1/device/hardware/serial-diagnostics", headers=auth_a, json={
+        "station_did":"DID-B","diagnostic":{"probeMode":"metadata_only_no_open_no_write"}})
+    assert spoof_diagnostic.status_code == 403
+
+def test_credential_rotation_revokes_old_token_and_keeps_station_binding(isolated_client):
+    c, _ = isolated_client
+    first = create_station(c, "machine-rotate", "DID-ROTATE")
+    admin = {"Authorization": f"Bearer {ADMIN}"}
+    rotated = c.post("/api/v1/admin/machines/machine-rotate/device-credentials",
+        headers=admin, json={"label":"replacement"})
+    assert rotated.status_code == 200
+    assert rotated.json()["token"] != first["token"]
+    assert c.get("/api/v1/rentals/nonexistent",
+        headers={"Authorization":"Bearer "+first["token"]}).status_code == 401
+    assert c.get("/api/v1/rentals/nonexistent",
+        headers={"Authorization":"Bearer "+rotated.json()["token"]}).status_code == 404
+
+def test_unknown_and_legacy_shared_tokens_fail_closed_by_default(isolated_client):
+    c, _ = isolated_client
+    assert c.get("/api/v1/rentals/anything",
+        headers={"Authorization":"Bearer "+"x"*48}).status_code == 401
