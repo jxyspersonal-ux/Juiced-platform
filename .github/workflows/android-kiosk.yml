@@ -1,5 +1,4 @@
 name: Android kiosk build
-# CI validates the Android 10 / armeabi-v7a payment companion.\n# Kotlin compile fixes are verified on every source update.\n# Re-run after API client syntax correction.
 
 on:
   push:
@@ -18,7 +17,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -34,40 +34,120 @@ jobs:
         with:
           gradle-version: "8.13"
 
-      # Use the Android SDK already provisioned on GitHub's hosted runner.
-      # Do not automatically accept additional Google SDK license agreements.
       - name: Verify preinstalled Android SDK 35
         shell: bash
         run: |
+          set -euo pipefail
           echo "ANDROID_HOME=$ANDROID_HOME"
           test -d "$ANDROID_HOME/platforms/android-35" || {
-            echo "::error::Android SDK Platform 35 is not preinstalled. A maintainer must review and accept the required Android SDK license before installing it."
+            echo "::error::Android SDK Platform 35 is not preinstalled."
             exit 1
           }
           test -d "$ANDROID_HOME/build-tools/35.0.0" || {
-            echo "::error::Android Build Tools 35.0.0 are not preinstalled. A maintainer must review and accept the required Android SDK license before installing them."
+            echo "::error::Android Build Tools 35.0.0 are not preinstalled."
             exit 1
           }
 
       - name: Verify TS58 native ABI and build debug APK
-        run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon
+        run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Run Android emulator smoke test
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 29
-          target: default
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          disable-animations: true
-          script: gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon
+      - name: Run TS58 protocol unit tests
+        run: gradle -p android-kiosk :app:testDebugUnitTest --no-daemon --stacktrace
 
+      # The hosted runner exposes /dev/kvm but may not grant the runner user access.
+      # Apply the documented udev rule before launching the x86_64 emulator.
+      - name: Enable and verify KVM access
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::error::This GitHub runner does not expose /dev/kvm. Use a GitHub larger runner with nested virtualization enabled."
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          id
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "::error::KVM exists but is not readable and writable by the runner. Hardware-accelerated emulator tests cannot start."
+            exit 1
+          fi
+
+      # Keep the APK even if emulator startup or instrumentation fails.
       - name: Upload debug APK
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: juiced-android-kiosk-debug
           path: android-kiosk/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Prepare emulator diagnostics
+        run: mkdir -p emulator-diagnostics
+
+      - name: Run Android emulator smoke test
+        timeout-minutes: 30
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save
+          disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 900
+          script: |
+            set -Eeuo pipefail
+            serial="emulator-${EMULATOR_PORT:-5554}"
+
+            collect_diagnostics() {
+              status=$?
+              trap - ERR
+              echo "Collecting emulator diagnostics after failure (exit $status)."
+              adb devices -l > emulator-diagnostics/adb-devices.txt 2>&1 || true
+              adb -s "$serial" shell getprop > emulator-diagnostics/device-properties.txt 2>&1 || true
+              adb -s "$serial" logcat -d -t 3000 > emulator-diagnostics/logcat.txt 2>&1 || true
+              echo "Emulator smoke test failed with exit code $status." > emulator-diagnostics/result.txt
+              exit "$status"
+            }
+            trap collect_diagnostics ERR
+
+            adb start-server
+            adb -s "$serial" wait-for-device
+
+            booted=""
+            for attempt in $(seq 1 180); do
+              booted="$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+              if [[ "$booted" == "1" ]]; then
+                break
+              fi
+              sleep 5
+            done
+
+            if [[ "$booted" != "1" ]]; then
+              echo "::error::Emulator did not report sys.boot_completed=1 within 15 minutes."
+              exit 1
+            fi
+
+            adb devices -l
+            echo "Android API: $(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')"
+            echo "Emulator ABI: $(adb -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')"
+            adb -s "$serial" shell pm path android
+            gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info
+            echo "Android instrumentation tests completed successfully." > emulator-diagnostics/result.txt
+        env:
+          EMULATOR_PORT: "5554"
+
+      - name: Upload emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: juiced-emulator-diagnostics
+          path: emulator-diagnostics/
+          if-no-files-found: warn
           retention-days: 14
