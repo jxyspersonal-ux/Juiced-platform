@@ -30,8 +30,8 @@ object Ts58SerialDiagnostics {
                     .put("canRead", port.canRead())
                     .put("canWrite", port.canWrite())
                     .put("length", port.length())
-                    .put("vendorServiceConfigured", path == "/dev/ttyS7")
-                    .put("vendorServiceBaudRate", if (path == "/dev/ttyS7") 115200 else JSONObject.NULL)
+                    .put("priorApkAnalysisCandidate", path == "/dev/ttyS7")
+                    .put("priorApkAnalysisSuggestedBaudRate", if (path == "/dev/ttyS7") 115200 else JSONObject.NULL)
             )
         }
         return JSONObject()
