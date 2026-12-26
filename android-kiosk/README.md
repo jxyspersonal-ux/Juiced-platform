@@ -53,3 +53,8 @@ The recovered authenticated frame is {commandId@payload<crc>}. The CRC input is 
 Ts58ProtocolCodec contains these recovered encoding primitives. Ts58HardwareDriver requires an injected transport and an explicit verified-command allowlist, which is empty by default. Command IDs, payload semantics, serial-port access, and physical dispense/return have not been enabled pending an on-device diagnostic and hardware protocol verification.
 
 The backend's JUICED_LOCAL_HARDWARE_ENABLED flag is false by default. When explicitly enabled, Stripe-confirmed rentals can be queued to the JUICED-owned local station API; only correlated dispense and battery-return events update rental state. No supplier cloud request is made by that local queue path.
+
+
+### Recovered BW serial workflow
+
+The vendor APK queues BW order strings, avoids duplicates, caps the queue at 100, and sends the head item as BW,<epoch-seconds>,<queued-order>, through command ID 0. It schedules retries at 3-second intervals and processes BW responses to finish queue entries. JUICED has a payload builder for this message, but the order schema and physical controller action are not yet verified; command ID 0 remains disabled by default.
