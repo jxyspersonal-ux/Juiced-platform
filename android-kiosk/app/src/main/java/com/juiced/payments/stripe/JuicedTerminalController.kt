@@ -167,6 +167,12 @@ class JuicedTerminalController(
         }
     }
 
+    /** Recover the server-side state after app restart or an interrupted reader session. */
+    fun refreshRentalStatus(rentalId: String) {
+        paymentInProgress = true
+        pollRentalStatus(rentalId, 0)
+    }
+
     private fun pollRentalStatus(rentalId: String, attempt: Int) {
         if (attempt >= 45) {
             listener("Payment was processed, but JUICED has not confirmed the rental yet. Do not retry payment; check the owner dashboard.")
