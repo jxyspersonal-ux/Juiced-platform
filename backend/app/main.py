@@ -136,7 +136,8 @@ def revoke_device_credential(credential_id: str, db: Session=Depends(get_db)):
         db.commit()
     return {"credential_id": credential.id, "revoked": True,
             "revoked_at": credential.revoked_at.isoformat()}
-\n@app.post("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
+
+@app.post("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
 def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
     if db.get(Rental,body.id): raise HTTPException(409,"Rental already exists")
     machine=db.get(Machine,body.machine_id)
