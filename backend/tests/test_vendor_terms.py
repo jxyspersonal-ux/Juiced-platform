@@ -22,6 +22,7 @@ def test_vendor_dispatch_uses_documented_post_interface_when_explicitly_enabled(
     monkeypatch.setenv("JUICED_VENDOR_SECRET_KEY","secret-test")
     monkeypatch.setenv("JUICED_VENDOR_ENABLED","true")
     monkeypatch.setenv("JUICED_VENDOR_REQUEST_FORMAT_VERIFIED","true")
+    monkeypatch.setenv("JUICED_VENDOR_CALLBACK_AUTH_VERIFIED","true")
     captured={}
     class Response:
         def raise_for_status(self): pass
