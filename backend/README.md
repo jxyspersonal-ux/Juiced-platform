@@ -1,35 +1,49 @@
-# JUICED Backend Core
+# JUICED Backend
 
-Python 3.10+ reference modules for rental policy, rental lifecycle evidence,
-smart-bank authorization, and the disabled-by-default hardware boundary.
+## Current components
 
-## Current source layout
+- `app/main.py` — FastAPI service, authenticated admin and kiosk routes, Stripe Terminal connection tokens, card-present PaymentIntents, webhook reconciliation, vendor callbacks, dashboard serving.
+- `app/database.py` / `app/models.py` — SQLAlchemy persistence for machines, rentals, Stripe events and device events.
+- `app/vendor_terms.py` — HTTPS POST client for documented TERMS API operations; live dispatch is gated by explicit configuration.
+- `app/vendor_callbacks.py` — parses vendor JSON, form-encoded and device key:value callback formats.
+- `dashboard/index.html` — owner MVP for registering machines, creating rentals, viewing revenue/activity, querying stations and requesting paid rental dispense.
+- Existing policy/lifecycle modules remain reference logic; hardware output remains disabled unless a verified vendor command path is configured.
 
-- `rental_lifecycle.py` — evidence-based rental state transitions.
-- `rental_policy.py` — extension and overdue-fee quote calculations.
-- `smart_bank.py` — signed authorization reference model for future smart-bank firmware.
-- `hardware_adapter.py` — fail-closed hardware abstraction; no cabinet protocol is implemented.
-- `tests/test_core.py` — automated regression tests for the modules above.
-
-This repository does not yet contain a deployed API application, database,
-OpenAPI contract, owner dashboard, or kiosk web page. Those are future
-implementation milestones, not completed components.
-
-## Run locally
+## Local development
 
 ```bash
+cd backend
 python -m venv .venv
 . .venv/bin/activate
-python -m pip install -r requirements.txt
+pip install -r requirements.txt
+export JUICED_ADMIN_TOKEN='long-random-admin-token'
+export JUICED_DEVICE_TOKEN='different-long-random-device-token'
+export STRIPE_SECRET_KEY='sk_test_...'
+export STRIPE_WEBHOOK_SECRET='whsec_...'
+export STRIPE_TERMINAL_LOCATION_ID='tml_...'
+uvicorn app.main:app --reload
+```
+
+SQLite is the default local database. For PostgreSQL, use the root Docker Compose configuration and copy `.env.example` to `.env`. Never commit `.env`.
+
+## API flow
+
+1. Admin registers machine and rental; each rental gets a unique numeric vendor order ID.
+2. Kiosk obtains a Stripe Terminal connection token and a server-created card-present PaymentIntent.
+3. Stripe webhook signature is verified; Stripe event IDs are persisted to reject duplicates.
+4. After payment success, an authenticated admin can request station dispense. TERMS request acceptance is not physical dispense confirmation.
+5. TERMS callback is correlated by stable DIDINFO and ORDERID. Only rent_confirm STATUS=1 confirms dispense.
+6. Rental clock starts only after both Stripe success and correlated dispense confirmation.
+7. return_back is correlated by DIDINFO and battery ID and closes the rental; return_key is recorded as a failed return event.
+
+## Vendor API safety gate
+
+The API uses the documented POST URL pattern `/index.php?mod=controllers&act=mini_api_v2&opt=...` and common fields AppID, SecretKey and did. Cable rental uses `popup_confirm_with_cable` with cable and numeric orderid. The default request body is form-encoded, but the supplier must confirm this for the account before setting `JUICED_VENDOR_REQUEST_FORMAT_VERIFIED=true`. The callback token must also be agreed with the supplier; the supplied document does not specify callback authentication. Live commands remain disabled by default.
+
+## Tests and deployment
+
+```bash
 python -m pytest -q
 ```
 
-The runtime modules use the Python standard library. Pytest is the test
-dependency. CI runs the same test suite on pushes and pull requests.
-
-## Critical safety boundaries
-
-- A successful payment must be confirmed by trusted backend/provider state; a client callback is not sufficient.
-- Physical battery release is disabled by default. Do not enable it until the TS58 cabinet-controller protocol and acknowledgements are verified on the actual hardware.
-- The smart-bank module is a policy reference, not a USB power-switch driver.
-- Do not commit Stripe keys, webhook secrets, signing keys, customer records, or production credentials.
+Run with Docker Compose from the repository root for PostgreSQL persistence. For existing pre-integration databases, apply `migrations/0002_vendor_dispense_fields.sql` once before deploying this version. Production still requires TLS termination, managed secrets, admin identity/MFA, backup and restore drills, monitoring, and end-to-end sandbox validation.
