@@ -185,6 +185,7 @@ class JuicedTerminalController(
 
     private fun pollRentalStatus(rentalId: String, attempt: Int) {
         if (attempt >= 45) {
+            paymentInProgress = false
             listener("Payment was processed, but JUICED has not confirmed the rental yet. Do not retry payment; check the owner dashboard.")
             return
         }
@@ -197,6 +198,7 @@ class JuicedTerminalController(
                         listener("JUICED verified payment and battery dispense. Rental is ACTIVE. Expires: $expiry")
                     }
                     "dispense_exception", "dispense_request_uncertain" -> {
+                        paymentInProgress = false
                         listener("Payment is recorded, but the station dispense needs operator reconciliation. Do not retry payment.")
                     }
                     "returned" -> {
