@@ -185,3 +185,22 @@ def test_serial_diagnostics_reject_any_active_probe_mode(client):
     payload={"station_did":"TS58-TEST-01","diagnostic":{"probeMode":"serial_write_enabled"}}
     response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token"},json=payload)
     assert response.status_code == 400
+
+def test_serial_diagnostics_reject_unexpected_device_paths(client):
+    c, _ = client
+    payload={"station_did":"TS58-TEST-01","diagnostic":{
+        "probeMode":"metadata_only_no_open_no_write",
+        "candidates":[{"path":"/dev/ttyUSB0","exists":True}]
+    }}
+    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token"},json=payload)
+    assert response.status_code == 400
+
+
+def test_serial_diagnostics_reject_oversized_payload(client):
+    c, _ = client
+    payload={"station_did":"TS58-TEST-01","diagnostic":{
+        "probeMode":"metadata_only_no_open_no_write",
+        "padding":"x" * 17_000
+    }}
+    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token"},json=payload)
+    assert response.status_code == 413
