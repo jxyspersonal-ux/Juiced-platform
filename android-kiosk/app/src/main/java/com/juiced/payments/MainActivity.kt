@@ -83,6 +83,10 @@ class MainActivity : Activity() {
             setOnClickListener { controller?.discoverSimulatedReader() ?: show("Initialize Stripe Terminal first.") }
         })
         content.addView(Button(this).apply {
+            text = "FIND PHYSICAL READER M2"
+            setOnClickListener { controller?.discoverBluetoothReader() ?: show("Initialize Stripe Terminal first.") }
+        })
+        content.addView(Button(this).apply {
             text = "RUN SANDBOX RENTAL PAYMENT"
             setOnClickListener {
                 val id = rentalId.text.toString().trim()
