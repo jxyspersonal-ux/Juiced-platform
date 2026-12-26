@@ -1,7 +1,7 @@
 import os, json, hmac, hashlib, secrets
 from datetime import timedelta, timezone
 from pathlib import Path
-from fastapi import FastAPI, Depends, Header, HTTPException, Request
+from fastapi import FastAPI, Depends, Header, HTTPException, Request, BackgroundTasks
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -12,6 +12,7 @@ from .models import Rental, DeviceEvent, StripeEvent, Machine, utcnow
 from .security import require_admin, require_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
+from .dispatch import queue_dispense_command, process_device_command
 
 app = FastAPI(title="JUICED API", version="0.2.0")
 Base.metadata.create_all(bind=engine)
@@ -55,36 +56,6 @@ def reconcile_rental(r):
         r.status="dispensed_waiting_for_payment"
     return r
 
-
-def request_dispense_if_ready(rental, db):
-    if rental.payment_status != "succeeded":
-        return {"accepted":False,"message":"Verified Stripe payment is required."}
-    if rental.dispense_confirmed:
-        return {"accepted":False,"message":"Physical dispense is already confirmed."}
-    if rental.dispense_requested_at:
-        return {"accepted":False,"message":"A dispense request already exists; reconcile station state before retrying."}
-    readiness=vendor.readiness()
-    if not readiness["live_commands_allowed"]:
-        return {"accepted":False,"message":readiness["blocked_reason"]}
-    machine=db.scalar(select(Machine).where(Machine.id==rental.machine_id).with_for_update())
-    if not machine or not rental.station_did or machine.station_did != rental.station_did:
-        return {"accepted":False,"message":"Rental station mapping is missing or does not match."}
-    now=utcnow()
-    previous=machine.last_dispense_requested_at
-    if previous:
-        if previous.tzinfo is None: previous=previous.replace(tzinfo=timezone.utc)
-        if (now-previous).total_seconds()<12:
-            return {"accepted":False,"message":"Vendor requires more than 11 seconds between cable-rental commands."}
-    # Persist the attempt before network I/O. A timeout is ambiguous and must never auto-retry.
-    machine.last_dispense_requested_at=now
-    rental.dispense_requested_at=now
-    rental.status="dispense_request_pending"
-    db.commit()
-    result=vendor.dispatch("popup_confirm_with_cable",rental.station_did,
-        {"cable":rental.cable_type,"orderid":int(rental.device_order_id)})
-    rental.status="paid_waiting_for_dispense" if result.accepted else "dispense_request_uncertain"
-    db.commit()
-    return {"accepted":result.accepted,"message":result.message,"physical_dispense_confirmed":False}
 
 @app.get("/health")
 def health():
@@ -158,14 +129,15 @@ def create_payment_intent(rental_id: str, db: Session=Depends(get_db)):
     return {"client_secret":pi.client_secret,"amount_minor":rental.amount_minor,"currency":rental.currency,"payment_intent_id":pi.id}
 
 @app.post("/api/v1/stripe/webhook")
-async def stripe_webhook(request: Request, db: Session=Depends(get_db), stripe_signature: str | None=Header(default=None)):
+async def stripe_webhook(request: Request, background_tasks: BackgroundTasks, db: Session=Depends(get_db), stripe_signature: str | None=Header(default=None)):
     secret=os.getenv("STRIPE_WEBHOOK_SECRET")
     if not secret: raise HTTPException(503,"Stripe webhook signing secret is not configured")
     try: event=stripe.Webhook.construct_event(await request.body(),stripe_signature,secret)
     except Exception: raise HTTPException(400,"Invalid Stripe webhook signature")
     if db.get(StripeEvent,event.id): return {"received":True,"duplicate":True}
     db.add(StripeEvent(id=event.id,event_type=event.type))
-    dispatch_result=None
+    command=None
+    dispatch_message=None
     if event.type in {"payment_intent.succeeded","payment_intent.payment_failed","payment_intent.canceled"}:
         obj=event.data.object; rental_id=(obj.metadata or {}).get("rental_id")
         rental=db.get(Rental,rental_id) if rental_id else None
@@ -173,10 +145,11 @@ async def stripe_webhook(request: Request, db: Session=Depends(get_db), stripe_s
             rental.payment_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
             reconcile_rental(rental)
             if event.type=="payment_intent.succeeded":
-                db.flush()
-                dispatch_result=request_dispense_if_ready(rental,db)
+                command,dispatch_message=queue_dispense_command(rental,db)
     db.commit()
-    return {"received":True,"device_dispatch":dispatch_result}
+    if command:
+        background_tasks.add_task(process_device_command,command.id)
+    return {"received":True,"device_dispatch_queued":bool(command),"message":dispatch_message}
 
 @app.post("/api/v1/vendor/callback")
 async def vendor_callback(request: Request, db: Session=Depends(get_db), authorization: str | None=Header(default=None)):
@@ -235,13 +208,16 @@ def admin_summary(db: Session=Depends(get_db)):
 def vendor_status(): return vendor.readiness()
 
 @app.post("/api/v1/admin/rentals/{rental_id}/dispense", dependencies=[Depends(require_admin)])
-def dispense_rental(rental_id: str, db: Session=Depends(get_db)):
+def dispense_rental(rental_id: str, background_tasks: BackgroundTasks, db: Session=Depends(get_db)):
     rental=db.get(Rental,rental_id)
     if not rental: raise HTTPException(404,"Rental not found")
     if rental.payment_status!="succeeded": raise HTTPException(409,"Payment must be confirmed by Stripe webhook before requesting dispense")
-    result=request_dispense_if_ready(rental,db)
-    return {"accepted":result["accepted"],"rental_id":rental.id,"device_order_id":rental.device_order_id,
-            "message":result["message"],"physical_dispense_confirmed":False}
+    command,message=queue_dispense_command(rental,db)
+    db.commit()
+    if command:
+        background_tasks.add_task(process_device_command,command.id)
+    return {"queued":bool(command),"rental_id":rental.id,"device_order_id":rental.device_order_id,
+            "message":message,"physical_dispense_confirmed":False}
 
 @app.post("/api/v1/admin/vendor/query/{machine_id}", dependencies=[Depends(require_admin)])
 def vendor_query(machine_id: str, db: Session=Depends(get_db)):
