@@ -100,3 +100,14 @@ DEX method inspection of PublicStatic.sendCmdS and DirectSendCmdS confirms:
 - Battery returns are correlated to the same station, rental, and battery ID. Hardware event IDs are idempotent and persisted in device_events.
 - The rental's payment_intent_id remains tied to Stripe's signed webhook; rental activation requires both successful payment and verified local dispense confirmation.
 - The protocol codec and backend event path are implemented, but a real serial-port opener, verified command IDs, slot/battery command semantics, and physical TS58 test remain pending.
+
+
+## Recovered battery-workflow message path
+
+Additional method-level DEX tracing identifies the vendor's BW serial workflow:
+
+- PublicStatic.offerBWOrder stores non-empty order strings in a queue, avoids duplicate entries, and caps the queue at 100 items.
+- MqttCenter.lambda$resendBWToSeries$1 peeks the queue and constructs a payload in the form BW,<epoch-seconds>,<queued-order>,.
+- That payload is sent through PublicStatic.sendCmdS with numeric command identifier 0, so the authenticated serial frame uses the recovered CRC envelope and station secret.
+- MqttCenter schedules the resend task with a 3000 ms delay. The BW response path is parsed by seriesData, invokes the BW handler, and calls finishBWFromQueue to remove completed queue entries.
+- The exact queued-order field schema, controller-side action semantics, and acknowledgement-to-physical-slot mapping are not yet established. The JUICED driver includes the payload builder but still refuses transmission unless command ID 0 is explicitly allowlisted for a verified station profile.
