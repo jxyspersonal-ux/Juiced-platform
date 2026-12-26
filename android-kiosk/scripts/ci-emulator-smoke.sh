@@ -67,3 +67,37 @@ else
   echo "::error::connectedEmulatorDebugAndroidTest failed with exit code $status."
   exit "$status"
 fi
+
+# Do not treat Gradle's exit code alone as proof of the expected suite.
+python3 - <<'PY'
+import glob
+import shutil
+import sys
+import xml.etree.ElementTree as ET
+
+reports = glob.glob(
+    "android-kiosk/app/build/outputs/androidTest-results/connected/debug/flavors/emulator/TEST-*.xml"
+)
+if not reports:
+    print("::error::No emulator instrumentation JUnit XML report was generated.")
+    sys.exit(1)
+
+total = failures = errors = skipped = 0
+for report in reports:
+    root = ET.parse(report).getroot()
+    total += int(root.attrib.get("tests", 0))
+    failures += int(root.attrib.get("failures", 0))
+    errors += int(root.attrib.get("errors", 0))
+    skipped += int(root.attrib.get("skipped", 0))
+    shutil.copy2(report, "emulator-diagnostics/" + report.rsplit("/", 1)[-1])
+
+print(f"Instrumentation results: {total} tests, {failures} failures, {errors} errors, {skipped} skipped.")
+if total < 6:
+    print(f"::error::Expected at least 6 instrumentation tests; only {total} were reported.")
+    sys.exit(1)
+if failures or errors:
+    print("::error::Instrumentation report contains failures or errors.")
+    sys.exit(1)
+with open("emulator-diagnostics/result.txt", "w", encoding="utf-8") as result:
+    result.write(f"PASS: {total} instrumentation tests; 0 failures; 0 errors; {skipped} skipped.\n")
+PY
