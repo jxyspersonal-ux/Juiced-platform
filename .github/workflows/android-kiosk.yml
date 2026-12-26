@@ -23,7 +23,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -71,7 +71,7 @@ jobs:
           retention-days: 30
 
       - name: Run Android emulator smoke test
-        timeout-minutes: 25
+        timeout-minutes: 15
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
