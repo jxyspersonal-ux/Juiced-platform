@@ -13,7 +13,7 @@ Android payment companion for the TS58 kiosk and Stripe Terminal Reader M2.
 - Stripe Terminal 6.2.0 initialization and process-lifecycle delegate.
 - HTTPS-only JUICED API client for connection tokens and rental PaymentIntents.
 - Simulated Bluetooth reader discovery and connection.
-- PaymentIntent retrieval, amount/currency/status checks, and `processPaymentIntent`.
+- PaymentIntent retrieval, amount/currency/status checks, `collectPaymentMethod`, then `processPaymentIntent`.
 - Duplicate-payment guard while a payment is processing or awaiting backend verification.
 - Reader disconnect and discovery cancellation.
 - No battery-release actuator or machine-controller commands are exposed.
