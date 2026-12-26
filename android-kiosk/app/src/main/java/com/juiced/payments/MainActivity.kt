@@ -1,0 +1,178 @@
+package com.juiced.payments
+
+import android.Manifest
+import android.app.Activity
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.juiced.payments.net.JuicedApi
+import com.juiced.payments.stripe.JuicedTerminalController
+
+/** Sandbox-first payment companion. No release actuator is exposed in this application. */
+class MainActivity : Activity() {
+    private lateinit var status: TextView
+    private lateinit var apiUrl: EditText
+    private lateinit var deviceToken: EditText
+    private lateinit var locationId: EditText
+    private lateinit var rentalId: EditText
+    private var controller: JuicedTerminalController? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        render()
+        refreshPermissionState()
+    }
+
+    private fun render() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(28, 22, 28, 22)
+            setBackgroundColor(0xFF101510.toInt())
+        }
+        fun field(hintText: String, secret: Boolean = false) = EditText(this).apply {
+            hint = hintText
+            textSize = 15f
+            setSingleLine(true)
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF9AA69A.toInt())
+            setBackgroundColor(0xFF263026.toInt())
+            setPadding(14, 8, 14, 8)
+            if (secret) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            content.addView(this, LinearLayout.LayoutParams(-1, 54).apply { bottomMargin = 8 })
+        }
+        val title = TextView(this).apply {
+            text = "JUICED PAYMENTS · SANDBOX"
+            textSize = 25f
+            setTextColor(0xFF7CFF00.toInt())
+            gravity = Gravity.CENTER
+        }
+        status = TextView(this).apply {
+            textSize = 15f
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, 14, 0, 14)
+        }
+        content.addView(title, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
+        content.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
+        apiUrl = field("JUICED HTTPS API URL (e.g. https://your-server)")
+        deviceToken = field("Payment-device bearer token", true)
+        locationId = field("Stripe TEST Terminal Location ID (tml_…)")
+        rentalId = field("Existing JUICED rental ID")
+        content.addView(Button(this).apply {
+            text = "ENABLE LOCATION PERMISSION"
+            setOnClickListener { requestReaderPermission() }
+        })
+        content.addView(Button(this).apply {
+            text = "INITIALIZE STRIPE TERMINAL"
+            setOnClickListener { initializeTerminal() }
+        })
+        content.addView(Button(this).apply {
+            text = "FIND SIMULATED READER"
+            setOnClickListener { controller?.discoverSimulatedReader() ?: show("Initialize Stripe Terminal first.") }
+        })
+        content.addView(Button(this).apply {
+            text = "RUN SANDBOX RENTAL PAYMENT"
+            setOnClickListener {
+                val id = rentalId.text.toString().trim()
+                if (id.isBlank()) show("Enter an existing rental ID first.") else controller?.payRental(id) ?: show("Initialize Stripe Terminal first.")
+            }
+        })
+        content.addView(Button(this).apply {
+            text = "DISCONNECT READER"
+            setOnClickListener { controller?.disconnect() ?: show("No Terminal session initialized.") }
+        })
+        setContentView(ScrollView(this).apply { addView(content) })
+    }
+
+    private fun initializeTerminal() {
+        if (!hasLocationPermission() || !isLocationEnabled()) {
+            show("Enable location permission and device location services before initializing Stripe Terminal.")
+            requestReaderPermission()
+            return
+        }
+        if (!isBluetoothEnabled()) {
+            show("Enable Bluetooth before reader discovery.")
+            return
+        }
+        val base = apiUrl.text.toString().trim()
+        val token = deviceToken.text.toString().trim()
+        val location = locationId.text.toString().trim()
+        try {
+            if (controller != null) {
+                show("Stripe Terminal is already initialized. Restart the app to change the API URL or device token.")
+                return
+            }
+            val api = JuicedApi(base, token)
+            controller = JuicedTerminalController(applicationContext, api, location, ::show)
+            controller?.initialize()
+        } catch (e: Exception) {
+            show("Configuration error: ${e.message}")
+        }
+    }
+
+    private fun show(message: String) {
+        runOnUiThread { status.text = message }
+    }
+
+    private fun requiredReaderLocationPermission(): String =
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) Manifest.permission.ACCESS_FINE_LOCATION
+        else Manifest.permission.ACCESS_COARSE_LOCATION
+
+    private fun hasLocationPermission() = ContextCompat.checkSelfPermission(this, requiredReaderLocationPermission()) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestReaderPermission() {
+        if (hasLocationPermission()) { refreshPermissionState(); return }
+        ActivityCompat.requestPermissions(this, arrayOf(requiredReaderLocationPermission()), REQUEST_LOCATION)
+    }
+
+    @Deprecated("Android 10 target uses the platform permission callback")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_LOCATION) refreshPermissionState()
+    }
+
+    override fun onResume() { super.onResume(); if (::status.isInitialized) refreshPermissionState() }
+    override fun onDestroy() {
+        // Terminal is process-scoped and retains its ConnectionTokenProvider.
+        // Cancel discovery, but do not close the API executor while Terminal may
+        // still request a fresh connection token after an Activity recreation.
+        controller?.close()
+        super.onDestroy()
+    }
+
+    private fun refreshPermissionState() {
+        if (!::status.isInitialized) return
+        status.text = buildString {
+            append("TS58 target · Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n")
+            append("Location permission: ${if (hasLocationPermission()) "granted" else "required"}\n")
+            append("Location services: ${if (isLocationEnabled()) "enabled" else "disabled"}\n")
+            append("Bluetooth: ${if (isBluetoothEnabled()) "enabled" else "disabled or unavailable"}\n\n")
+            append("Sandbox-only workflow. Payment confirmation is not a battery-release command.")
+        }
+    }
+
+    private fun isBluetoothEnabled(): Boolean = runCatching {
+        val manager = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        manager.adapter?.isEnabled == true
+    }.getOrDefault(false)
+
+    private fun isLocationEnabled(): Boolean = runCatching {
+        val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) manager.isLocationEnabled
+        else manager.isProviderEnabled(LocationManager.GPS_PROVIDER) || manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+    }.getOrDefault(false)
+
+    companion object { private const val REQUEST_LOCATION = 4102 }
+}
