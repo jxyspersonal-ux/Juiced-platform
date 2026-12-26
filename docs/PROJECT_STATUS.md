@@ -10,6 +10,7 @@
 - Vendor TERMS HTTPS POST client for query, sync and cable-rental operations.
 - Callback parser for JSON, form and raw device key:value payloads; plain-text success acknowledgement; heartbeat, rent and return correlation.
 - Durable station-command outbox and separate worker; command-row locking, one-shot attempts and per-station 12-second interval.
+- Kiosk polls the authenticated rental-status endpoint after card processing and displays ACTIVE only after webhook plus station confirmation.
 - PostgreSQL Docker Compose deployment, SQLite local testing, database migrations 0002–0004 and owner dashboard MVP.
 - Owner dashboard supports machine registration, rental creation, revenue/activity views, station query and guarded dispense requests.
 - Backend regression suite: 23 tests passed in GitHub Actions on the prior verified code checkpoint; newer auto-dispatch and idempotency changes are awaiting their next CI result.
