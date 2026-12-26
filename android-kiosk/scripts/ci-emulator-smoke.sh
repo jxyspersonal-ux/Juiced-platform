@@ -1,9 +1,5 @@
 #!/bin/sh
-# JUICED Android emulator smoke test.
-# Run as one script file: android-emulator-runner executes its "script"
-# commands line-by-line, so multiline shell constructs must not be embedded
-# directly in the action input.
-
+# JUICED Android emulator smoke test for the dedicated x86_64 emulator flavor.
 set -u
 
 DIAG_DIR="emulator-diagnostics"
@@ -20,7 +16,7 @@ finish_with_diagnostics() {
     adb -s "$SERIAL" shell getprop > "$DIAG_DIR/device-properties.txt" 2>&1 || :
     adb -s "$SERIAL" logcat -d -t 3000 > "$DIAG_DIR/logcat.txt" 2>&1 || :
   else
-    echo "Android instrumentation task completed successfully." > "$DIAG_DIR/result.txt"
+    echo "Android emulator-flavor instrumentation task completed successfully." > "$DIAG_DIR/result.txt"
     adb devices -l > "$DIAG_DIR/adb-devices.txt" 2>&1 || :
     adb -s "$SERIAL" logcat -d -t 1000 > "$DIAG_DIR/logcat.txt" 2>&1 || :
   fi
@@ -38,10 +34,8 @@ fi
 booted=""
 attempt=0
 while [ "$attempt" -lt 60 ]; do
-  booted="$(timeout 10 adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || :)"
-  if [ "$booted" = "1" ]; then
-    break
-  fi
+  booted="$(timeout 10 adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r" || :)"
+  if [ "$booted" = "1" ]; then break; fi
   attempt=$((attempt + 1))
   sleep 2
 done
@@ -51,29 +45,25 @@ if [ "$booted" != "1" ]; then
 fi
 
 adb devices -l
-api="$(adb -s "$SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')"
-abi="$(adb -s "$SERIAL" shell getprop ro.product.cpu.abi | tr -d '\r')"
+api="$(adb -s "$SERIAL" shell getprop ro.build.version.sdk | tr -d "\r")"
+abi="$(adb -s "$SERIAL" shell getprop ro.product.cpu.abi | tr -d "\r")"
 echo "Android API: $api"
 echo "Emulator ABI: $abi"
 if [ "$api" != "35" ]; then
   echo "::error::Expected Android API 35, received $api."
   exit 1
 fi
-case "$abi" in
-  x86_64|x86) ;;
-  *)
-    echo "::error::Unexpected emulator ABI: $abi."
-    exit 1
-    ;;
-esac
+if [ "$abi" != "x86_64" ]; then
+  echo "::error::Expected x86_64 emulator, received $abi."
+  exit 1
+fi
 
-adb -s "$SERIAL" shell pm path android
-echo "Running connected Android instrumentation tests."
-if gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info > "$TEST_LOG" 2>&1; then
+echo "Running emulator-flavor connected instrumentation tests."
+if gradle -p android-kiosk :app:connectedEmulatorDebugAndroidTest --no-daemon --stacktrace --info > "$TEST_LOG" 2>&1; then
   cat "$TEST_LOG"
 else
   status=$?
   cat "$TEST_LOG"
-  echo "::error::connectedDebugAndroidTest failed with exit code $status."
+  echo "::error::connectedEmulatorDebugAndroidTest failed with exit code $status."
   exit "$status"
 fi
