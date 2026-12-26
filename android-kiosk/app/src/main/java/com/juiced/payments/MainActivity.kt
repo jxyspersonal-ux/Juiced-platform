@@ -18,6 +18,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.juiced.payments.hardware.Ts58SerialDiagnostics
 import com.juiced.payments.net.JuicedApi
+import com.juiced.payments.security.DeviceCredentialStore
 import com.juiced.payments.stripe.JuicedTerminalController
 
 /** Sandbox-first payment companion. No release actuator is exposed in this application. */
@@ -28,11 +29,13 @@ class MainActivity : Activity() {
     private lateinit var locationId: EditText
     private lateinit var rentalId: EditText
     private lateinit var stationDid: EditText
+    private lateinit var credentialStore: DeviceCredentialStore
     private var juicedApi: JuicedApi? = null
     private var controller: JuicedTerminalController? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        credentialStore = DeviceCredentialStore(this)
         render()
         refreshPermissionState()
     }
@@ -70,7 +73,19 @@ class MainActivity : Activity() {
         content.addView(title, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
         content.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
         apiUrl = field("JUICED HTTPS API URL (e.g. https://your-server)")
-        deviceToken = field("Payment-device bearer token", true)
+        deviceToken = field("Station-specific bearer token", true)
+        credentialStore.load()?.let { deviceToken.setText(it) }
+        content.addView(Button(this).apply {
+            text = "CLEAR SAVED STATION CREDENTIAL"
+            setOnClickListener {
+                if (controller != null) show("Disconnect and restart the app before clearing the active station credential.")
+                else {
+                    credentialStore.clear()
+                    deviceToken.text.clear()
+                    show("Saved station credential cleared from this device.")
+                }
+            }
+        })
         locationId = field("Stripe TEST Terminal Location ID (tml_…)")
         rentalId = field("Existing JUICED rental ID")
         stationDid = field("TS58 station DID / device ID")
@@ -148,13 +163,31 @@ class MainActivity : Activity() {
         val location = locationId.text.toString().trim()
         try {
             if (controller != null) {
-                show("Stripe Terminal is already initialized. Restart the app to change the API URL or device token.")
+                show("Stripe Terminal is already initialized. Restart the app to change the API URL or station credential.")
                 return
             }
             val api = JuicedApi(base, token)
-            juicedApi = api
-            controller = JuicedTerminalController(applicationContext, api, location, ::show)
-            controller?.initialize()
+            show("Verifying this station's individual JUICED credential…")
+            api.verifyDevice { result ->
+                result.fold(
+                    onSuccess = { identity ->
+                        runCatching {
+                            credentialStore.save(token)
+                            juicedApi = api
+                            controller = JuicedTerminalController(applicationContext, api, location, ::show)
+                            controller?.initialize()
+                            show("Station verified: ${identity.optString("machine_id")} · Stripe Terminal initializing.")
+                        }.onFailure { error ->
+                            api.close()
+                            show("Secure credential storage failed: ${error.message}")
+                        }
+                    },
+                    onFailure = { error ->
+                        api.close()
+                        show("Station credential rejected: ${error.message}")
+                    }
+                )
+            }
         } catch (e: Exception) {
             show("Configuration error: ${e.message}")
         }
