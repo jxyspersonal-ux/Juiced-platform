@@ -3,7 +3,7 @@
 ## Verified in this update
 - Python backend modules compile successfully.
 - Dashboard and kiosk JavaScript pass Node syntax checks.
-- Full automated test suite: 53 tests passed.
+- Full automated test suite: 54 tests passed in the local validation run.
 - Demo seed pricing now matches the JUICED defaults: 15 min $3, 30 min $6, 1 hour $8, 24 hours $20. Existing saved prices are not overwritten.
 
 ## Changes made
