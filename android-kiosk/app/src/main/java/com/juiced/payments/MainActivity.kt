@@ -141,14 +141,14 @@ class MainActivity : Activity() {
                             val plans = response.optJSONArray("plans")
                             if (plans == null) "Price catalog response is missing plans."
                             else buildString {
-                                append("JUICED CUSTOMER RENTAL PRICES\\n\\n")
+                                append("JUICED CUSTOMER RENTAL PRICES\n\n")
                                 for (i in 0 until plans.length()) {
                                     val plan = plans.optJSONObject(i) ?: continue
                                     val label = plan.optString("label")
                                     val amount = plan.optInt("amount_minor", -1)
                                     val minutes = plan.optInt("duration_minutes", -1)
                                     val duration = if (minutes == 1440) "24 hours" else minutes.toString() + " minutes"
-                                    append(label + " · $" + (amount / 100) + "." + String.format("%02d", amount % 100) + " · " + duration + "\\n")
+                                    append(label + " · $" + (amount / 100) + "." + String.format("%02d", amount % 100) + " · " + duration + "\n")
                                 }
                             }
                         },
@@ -164,9 +164,9 @@ class MainActivity : Activity() {
                 // constructs an API client, or attempts an authenticated request.
                 val report = Ts58SerialDiagnostics.collect(this@MainActivity)
                 show(
-                    "LOCAL READ-ONLY TS58 DIAGNOSTIC (not uploaded)\\n" +
-                    "No payment-device token is needed for this check.\\n" +
-                    "No serial port was opened and no bytes were sent.\\n\\n" +
+                    "LOCAL READ-ONLY TS58 DIAGNOSTIC (not uploaded)\n" +
+                    "No payment-device token is needed for this check.\n" +
+                    "No serial port was opened and no bytes were sent.\n\n" +
                     report.toString(2)
                 )
             }
@@ -187,13 +187,13 @@ class MainActivity : Activity() {
                         val primary = Ts58ReadOnlyAccessProbe.probe("/dev/ttyS7")
                         val secondary = Ts58ReadOnlyAccessProbe.probe("/dev/ttyS1")
                         show(
-                            "READ-ONLY UART ACCESS CHECK\\n" +
-                            "No bytes were read or written.\\n" +
-                            "No UART settings were changed.\\n\\n" +
-                            "${primary.path}: ${if (primary.opened) "OPEN SUCCEEDED" else "OPEN FAILED"}\\n" +
-                            "${primary.detail}\\n\\n" +
-                            "${secondary.path}: ${if (secondary.opened) "OPEN SUCCEEDED" else "OPEN FAILED"}\\n" +
-                            "${secondary.detail}\\n\\n" +
+                            "READ-ONLY UART ACCESS CHECK\n" +
+                            "No bytes were read or written.\n" +
+                            "No UART settings were changed.\n\n" +
+                            "${primary.path}: ${if (primary.opened) "OPEN SUCCEEDED" else "OPEN FAILED"}\n" +
+                            "${primary.detail}\n\n" +
+                            "${secondary.path}: ${if (secondary.opened) "OPEN SUCCEEDED" else "OPEN FAILED"}\n" +
+                            "${secondary.detail}\n\n" +
                             "This checks OS open permission only; it does not prove the UART is unused or communicating."
                         )
                     }
@@ -396,8 +396,8 @@ class MainActivity : Activity() {
             append("Location permission: ${if (hasLocationPermission()) "granted" else "required"}\n")
             append("Location services: ${if (isLocationEnabled()) "enabled" else "disabled"}\n")
             append("Bluetooth: ${if (isBluetoothEnabled()) "enabled" else "disabled or unavailable"}\n\n")
-            append("Sandbox-only workflow. Payment confirmation is not a battery-release command.\\n")
-            if (recoveredCommandCount > 0) append("SAFETY HOLD: $recoveredCommandCount interrupted command(s) require physical reconciliation; they will not be replayed automatically.\\n")
+            append("Sandbox-only workflow. Payment confirmation is not a battery-release command.\n")
+            if (recoveredCommandCount > 0) append("SAFETY HOLD: $recoveredCommandCount interrupted command(s) require physical reconciliation; they will not be replayed automatically.\n")
             if (commandRecoveryError != null) append("CRITICAL SAFETY HOLD: command journal recovery failed. Command processing must remain disabled. $commandRecoveryError")
         }
     }
