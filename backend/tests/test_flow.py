@@ -492,6 +492,18 @@ class FlowTests(unittest.TestCase):
             s,_=req("/api/v1/payments/webhooks/dev",conflicting,{"X-JUICED-Signature":sig}); self.assertEqual(s,409,field)
         s,rental=req("/api/v1/rentals/"+rentals[1]["rental_id"]); self.assertEqual(s,200); self.assertEqual(rental["status"],"awaiting_payment")
 
+    def test_webhook_rejects_payment_reference_with_different_event_reference(self):
+        s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30}); self.assertEqual(s,201)
+        s,r=req("/api/v1/rentals",{"quote_id":q["quote_id"],"customer_ref":"event-reference-mismatch"},{"Idempotency-Key":"event-reference-mismatch-01"}); self.assertEqual(s,201)
+        original={"event_type":"payment.succeeded","rental_id":r["rental_id"],"payment_ref":"pay_event_mismatch","event_ref":"evt_original_reference","amount_minor":600,"currency":"USD"}
+        raw=json.dumps(original,separators=(",",":"),sort_keys=True).encode(); sig=hmac.new(b"test-secret",raw,hashlib.sha256).hexdigest()
+        s,_=req("/api/v1/payments/webhooks/dev",original,{"X-JUICED-Signature":sig}); self.assertEqual(s,200)
+        altered=dict(original); altered["event_ref"]="evt_different_reference"
+        raw=json.dumps(altered,separators=(",",":"),sort_keys=True).encode(); sig=hmac.new(b"test-secret",raw,hashlib.sha256).hexdigest()
+        s,_=req("/api/v1/payments/webhooks/dev",altered,{"X-JUICED-Signature":sig}); self.assertEqual(s,409)
+        with app.db() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM payments WHERE rental_id=?",(r["rental_id"],)).fetchone()[0],1)
+
     def test_unsupported_payment_failure_event_does_not_mutate_rental_and_success_can_retry(self):
         s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30}); self.assertEqual(s,201)
         s,r=req("/api/v1/rentals",{"quote_id":q["quote_id"],"customer_ref":"payment-failure-retry"},{"Idempotency-Key":"payment-failure-retry-01"}); self.assertEqual(s,201)
