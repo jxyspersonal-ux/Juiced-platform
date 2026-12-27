@@ -110,3 +110,16 @@ The Git repository is the source of truth for code and commit history. This hand
 - Backend run #396 / ID `52140492316` completed SUCCESS; backend tests, HTTP station API smoke test, container build, and Compose validation all succeeded.
 - PR #2 and PR #3 are both OPEN and DRAFT, not merged. PR #2 targets `work/backend-test-coverage`; PR #3 targets `main`. PR #3 currently reports `mergeable: false`. No merge or rebase was performed.
 - PR #2 description contains protocol details derived from prior APK analysis (including a serial frame and CRC description). Treat those details as investigative leads only; they do NOT replace supplier-approved raw TS58 captures for validating live inbound framing/checksum behavior.
+
+
+## Additional Android CI diagnosis and fix (2026-12-27)
+- Pull-request Android run #330 / ID `52140492308` completed FAILURE at the emulator instrumentation step. Native ABI build, TS58 protocol unit tests, and APK upload all passed.
+- Exact failing test: `JuicedRealBackendIntegrationTest.emulatorConnectsToDisposableRealJuicedApiOverHttps`. The emulator received `java.net.ConnectException: Failed to connect to /10.0.2.2:53893`. The other 20 instrumentation tests passed.
+- The disposable HTTPS API helper reported successful startup and provisioned an ephemeral station credential and rental. The workflow then invoked the helper on one script line and Gradle on a separate script line. The emulator-runner action executes/isolates script lines and cleans orphan processes; this separation is the likely reason the detached Uvicorn child was no longer reachable by the later instrumentation command. This is a log-supported diagnosis, but the fix is not considered confirmed until the next run passes.
+- Fix committed on `work/ts58-independent-hardware-probe`:
+  - `7da63ec63e9dffce94c25de0b5e9fdd982559c51` — consolidate disposable API startup and Gradle test execution into one shell invocation.
+  - `5f1e107e34f5e64a203c42cbc7b6eab215422d96` — persist the disposable API PID for cleanup.
+  - `41f735f8e3c2cbaa0786c193394a79d2bdaf59ab` — retrigger the workflow after both changes; this is the current tested head at the time of this note.
+- New Android workflow run #334 / ID `52141420838`, PR event, was queued for head `41f735f8e3c2cbaa0786c193394a79d2bdaf59ab`. At the time of this note it was still running the Android build; emulator result not yet available.
+- Current branch comparison against `main`: diverged, 316 commits ahead / 13 behind, 67 changed files. Do not merge/rebase blindly.
+- No physical TS58 access, serial reads/writes, battery release, live Stripe payment, or production deployment was performed.
