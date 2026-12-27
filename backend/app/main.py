@@ -435,7 +435,9 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
     raw_status=payload.get("STATUS")
     try: status=int(raw_status) if raw_status is not None else None
     except (ValueError,TypeError): status=None
-    event_key=hashlib.sha256(raw).hexdigest()
+    # Deduplicate by normalized callback meaning, not transport whitespace or JSON key order.
+    canonical_payload=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=False,default=str).encode("utf-8")
+    event_key=hashlib.sha256(canonical_payload).hexdigest()
     if db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key)):
         return PlainTextResponse("success")
     machine=db.scalar(select(Machine).where(Machine.station_did==did))
