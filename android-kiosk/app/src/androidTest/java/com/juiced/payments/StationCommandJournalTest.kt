@@ -205,4 +205,21 @@ class StationCommandJournalTest {
             // Expected: don't discard events whose delivery state cannot be trusted.
         }
     }
+
+    @Test fun unsupportedAndOversizedEventsAreRejected() {
+        val outbox = eventOutbox()
+        try {
+            outbox.enqueue(sampleEvent().put("event_type", "unknown_motor_state"))
+            fail("Expected unsupported event type to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: only server-supported event types enter the outbox.
+        }
+        try {
+            outbox.enqueue(sampleEvent("event-large-123").put("payload", JSONObject().put("blob", "x".repeat(17_000))))
+            fail("Expected oversized event to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: enforce the server's 16 KB request limit locally.
+        }
+        assertTrue(outbox.pending().isEmpty())
+    }
 }
