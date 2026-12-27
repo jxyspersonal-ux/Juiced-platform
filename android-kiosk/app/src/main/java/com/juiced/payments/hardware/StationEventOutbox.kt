@@ -20,13 +20,19 @@ class StationEventOutbox(context: Context) {
         val eventId = event.optString("event_id")
         require(eventId.length in 8..120) { "Event ID must contain 8 to 120 characters" }
         require(event.optString("station_did").length in 2..120) { "Event station DID is invalid" }
-        require(event.optString("event_type").length in 3..40) { "Event type is invalid" }
+        require(event.optString("event_type") in setOf("dispense_confirmed", "battery_returned", "dispense_failed", "heartbeat")) {
+            "Unsupported hardware event type"
+        }
         val encoded = event.toString()
+        require(encoded.toByteArray(Charsets.UTF_8).size <= 16_384) { "Hardware event exceeds the API 16 KB limit" }
         val key = PREFIX + eventId
         val existing = prefs.getString(key, null)
         if (existing != null) {
             check(existing == encoded) { "Event ID was reused with a different payload" }
             return PendingEvent(eventId, JSONObject(existing))
+        }
+        check(prefs.all.keys.count { it.startsWith(PREFIX) } < MAX_PENDING_EVENTS) {
+            "Hardware event outbox is full; reconcile delivery before accepting more events"
         }
         check(prefs.edit().putString(key, encoded).commit()) {
             "Could not durably persist hardware event"
@@ -60,5 +66,5 @@ class StationEventOutbox(context: Context) {
         check(prefs.edit().remove(key).commit()) { "Could not remove acknowledged hardware event" }
     }
 
-    companion object { private const val PREFIX = "event:" }
+    companion object { private const val PREFIX = "event:"; private const val MAX_PENDING_EVENTS = 500 }
 }
