@@ -19,9 +19,8 @@ RENTAL_PLANS = (
     RentalPlan("30_minutes", "30 minutes", 600, 30),
     RentalPlan("1_hour", "1 hour", 900, 60),
     RentalPlan("2_hours", "2 hours", 1500, 120),
-    # The customer-facing price is established; the exact all-day duration
-    # remains intentionally unset until the business defines its policy.
-    RentalPlan("all_day", "All day", 3000, None),
+    # All-day rental lets the customer keep the battery for 24 hours.
+    RentalPlan("all_day", "All day (24 hours)", 3000, 1440),
 )
 
 LOCATION_COMMISSION_RATE = Decimal("0.15")
