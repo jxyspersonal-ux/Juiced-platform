@@ -1,6 +1,5 @@
 package com.juiced.payments
 
-import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.juiced.payments.net.JuicedApi
 import okhttp3.mockwebserver.MockResponse
@@ -64,6 +63,72 @@ class JuicedApiHttpsIntegrationTest {
         } finally {
             HttpsURLConnection.setDefaultSSLSocketFactory(previousSocketFactory)
             HttpsURLConnection.setDefaultHostnameVerifier(previousHostnameVerifier)
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun retrievesRentalStatusAndSurfacesUnauthorizedResponse() {
+        val certificate = HeldCertificate.Builder()
+            .addSubjectAlternativeName("localhost")
+            .build()
+        val serverCertificates = HandshakeCertificates.Builder()
+            .heldCertificate(certificate)
+            .build()
+        val clientCertificates = HandshakeCertificates.Builder()
+            .addTrustedCertificate(certificate.certificate)
+            .build()
+        val previousSocketFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
+        val server = MockWebServer()
+        server.useHttps(serverCertificates.sslSocketFactory(), false)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"id":"rental-ci-000001","machine_id":"android-ci-station","status":"awaiting_payment","payment_status":"pending"}""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"detail":"Unauthorized"}""")
+        )
+        server.start()
+        val api = JuicedApi("https://localhost:${server.port}", "ci-station-token")
+        try {
+            HttpsURLConnection.setDefaultSSLSocketFactory(clientCertificates.sslSocketFactory())
+
+            val statusLatch = CountDownLatch(1)
+            val statusResult = AtomicReference<Result<JSONObject>>()
+            api.getRentalStatus("rental-ci-000001") {
+                statusResult.set(it)
+                statusLatch.countDown()
+            }
+            assertTrue("Rental status request should complete", statusLatch.await(10, TimeUnit.SECONDS))
+            assertEquals("awaiting_payment", statusResult.get().getOrThrow().getString("status"))
+
+            val statusRequest = server.takeRequest(5, TimeUnit.SECONDS)
+            assertEquals("GET", statusRequest?.method)
+            assertEquals("/api/v1/rentals/rental-ci-000001", statusRequest?.path)
+            assertEquals("Bearer ci-station-token", statusRequest?.getHeader("Authorization"))
+
+            val deniedLatch = CountDownLatch(1)
+            val deniedResult = AtomicReference<Result<JSONObject>>()
+            api.verifyDevice {
+                deniedResult.set(it)
+                deniedLatch.countDown()
+            }
+            assertTrue("Unauthorized response should complete", deniedLatch.await(10, TimeUnit.SECONDS))
+            val error = deniedResult.get().exceptionOrNull()
+            assertTrue("401 should be surfaced as JuicedApiException", error is com.juiced.payments.net.JuicedApiException)
+            assertEquals(401, (error as com.juiced.payments.net.JuicedApiException).statusCode)
+
+            val deniedRequest = server.takeRequest(5, TimeUnit.SECONDS)
+            assertEquals("/api/v1/device/identity", deniedRequest?.path)
+            assertEquals("Bearer ci-station-token", deniedRequest?.getHeader("Authorization"))
+        } finally {
+            api.close()
+            HttpsURLConnection.setDefaultSSLSocketFactory(previousSocketFactory)
             server.shutdown()
         }
     }
