@@ -328,12 +328,15 @@ def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine | Non
                 battery.slot_number=body.slot_number or battery.slot_number
                 battery.last_seen_at=utcnow()
         elif body.event_type == "dispense_failed":
-            if rental.payment_status != "succeeded":
-                raise HTTPException(409, "No successful payment exists for this rental")
+            if rental.payment_status != "succeeded" or not rental.dispense_requested_at:
+                raise HTTPException(409, "A confirmed payment and recorded dispense request are required")
+            if not command or command.status not in {"delivered","awaiting_station","uncertain"}:
+                raise HTTPException(409, "No matching local station command is awaiting a failure report")
+            if rental.dispense_confirmed:
+                raise HTTPException(409, "A confirmed dispense cannot be changed to failed")
             rental.status="dispense_exception"
-            if command:
-                command.status="uncertain"
-                command.result_message="Local station reported a dispense failure; reconcile before retrying."
+            command.status="uncertain"
+            command.result_message="Local station reported a dispense failure; reconcile before retrying."
     stored_payload={**body.payload,"event_id":body.event_id,"event_type":body.event_type}
     if body.battery_id:
         stored_payload["battery_id"]=body.battery_id
@@ -435,11 +438,19 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
     raw_status=payload.get("STATUS")
     try: status=int(raw_status) if raw_status is not None else None
     except (ValueError,TypeError): status=None
-    # Deduplicate by normalized callback meaning, not transport whitespace or JSON key order.
+    # Use a supplier event identifier when present. For callbacks without one,
+    # fingerprint state-changing events; heartbeat/login are periodic signals and
+    # must not be suppressed merely because two consecutive payloads are equal.
+    vendor_event_id=str(payload.get("EVENTID") or payload.get("EVENT_ID") or payload.get("MSGID") or "").strip()
     canonical_payload=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=False,default=str).encode("utf-8")
-    event_key=hashlib.sha256(canonical_payload).hexdigest()
-    if db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key)):
-        return PlainTextResponse("success")
+    if vendor_event_id:
+        event_key=hashlib.sha256((did + ":" + vendor_event_id).encode("utf-8")).hexdigest()
+    elif act in {"heartbeat","login"}:
+        event_key=secrets.token_hex(32)
+    else:
+        event_key=hashlib.sha256(canonical_payload).hexdigest()
+        if db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key)):
+            return PlainTextResponse("success")
     machine=db.scalar(select(Machine).where(Machine.station_did==did))
     rental=None
     battery_id=str(payload.get("ID") or "")
