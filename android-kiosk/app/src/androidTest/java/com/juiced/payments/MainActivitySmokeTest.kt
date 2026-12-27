@@ -27,6 +27,14 @@ class MainActivitySmokeTest {
                     "Read-only serial diagnostic action should be visible",
                     containsText(root, "RUN READ-ONLY TS58 SERIAL DIAGNOSTIC")
                 )
+                assertTrue(
+                    "Standalone station verification action should be visible",
+                    containsText(root, "VERIFY JUICED STATION CONNECTION")
+                )
+                assertTrue(
+                    "Deployed HTTPS backend should be preconfigured",
+                    containsText(root, "https://juiced-api-5pii.onrender.com")
+                )
             }
         }
     }
