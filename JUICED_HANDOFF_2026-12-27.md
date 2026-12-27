@@ -101,3 +101,12 @@ Never label a change verified based only on a queued workflow.
 
 ## Recovery principle
 The Git repository is the source of truth for code and commit history. This handoff is a continuity index, not a substitute for Git history, CI logs, release artifacts, or raw supplier captures. Keep a second independent copy of important release artifacts and approved raw fixtures in an access-controlled backup location when available.
+
+
+## Follow-up CI result update (2026-12-27)
+- Android push run #329 / ID `52140486622` completed SUCCESS. The emulator booted and instrumentation completed 21/21 tests successfully. This includes HTTPS enforcement, station identity/auth, disposable real-backend integration, diagnostic screen launch, durable command journal, idempotency, retry identity, fail-closed recovery, and event outbox tests. The workflow step `Run Android emulator smoke test` passed.
+- Run #329 full job log was inspected; XML instrumentation result reported 21 total, 21 passed, 0 failed. Build completed successfully.
+- Android pull-request run #330 / ID `52140492308` remained IN PROGRESS at last poll. Its build, TS58 protocol unit tests, and APK upload had passed; emulator smoke was still running. Do not assume its result matches #329 until it completes.
+- Backend run #396 / ID `52140492316` completed SUCCESS; backend tests, HTTP station API smoke test, container build, and Compose validation all succeeded.
+- PR #2 and PR #3 are both OPEN and DRAFT, not merged. PR #2 targets `work/backend-test-coverage`; PR #3 targets `main`. PR #3 currently reports `mergeable: false`. No merge or rebase was performed.
+- PR #2 description contains protocol details derived from prior APK analysis (including a serial frame and CRC description). Treat those details as investigative leads only; they do NOT replace supplier-approved raw TS58 captures for validating live inbound framing/checksum behavior.
