@@ -69,6 +69,8 @@ class MachineCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     location_name: str = Field(default="Unassigned", max_length=160)
     station_did: str | None = None
+    hardware_model: str | None = Field(default=None, max_length=80)
+    hardware_serial_number: str | None = Field(default=None, max_length=120)
 
 class DeviceCredentialCreate(BaseModel):
     label: str | None = Field(default=None, max_length=120)
@@ -109,8 +111,15 @@ def device_identity(device: Machine = Depends(require_station_device)):
 @app.post("/api/v1/admin/machines", dependencies=[Depends(require_admin)])
 def create_machine(body: MachineCreate, db: Session=Depends(get_db)):
     if db.get(Machine,body.id): raise HTTPException(409,"Machine already exists")
-    row=Machine(**body.model_dump()); db.add(row); db.commit()
-    return {"id":row.id,"name":row.name,"location_name":row.location_name,"station_did":row.station_did,"status":row.status}
+    data=body.model_dump()
+    serial=(data.get("hardware_serial_number") or "").strip().upper() or None
+    if serial and db.scalar(select(Machine).where(Machine.hardware_serial_number == serial)):
+        raise HTTPException(409,"Hardware serial number is already assigned to another machine")
+    data["hardware_serial_number"]=serial
+    data["hardware_model"]=(data.get("hardware_model") or "").strip() or None
+    row=Machine(**data); db.add(row); db.commit()
+    return {"id":row.id,"name":row.name,"location_name":row.location_name,"station_did":row.station_did,
+            "hardware_model":row.hardware_model,"hardware_serial_number":row.hardware_serial_number,"status":row.status}
 
 
 @app.post("/api/v1/admin/machines/{machine_id}/device-credentials", dependencies=[Depends(require_admin)])
@@ -194,7 +203,8 @@ def list_machines(db: Session=Depends(get_db)):
         age=(now-last).total_seconds() if last is not None else None
         status=("online" if age is not None and age <= timeout_seconds else "offline") if machine.station_did else "unconfigured"
         result.append({"id":machine.id,"name":machine.name,"location_name":machine.location_name,
-            "station_did":machine.station_did,"status":status,
+            "station_did":machine.station_did,"hardware_model":machine.hardware_model,
+            "hardware_serial_number":machine.hardware_serial_number,"status":status,
             "last_heartbeat_at":machine.last_heartbeat_at.isoformat() if machine.last_heartbeat_at else None,
             "heartbeat_age_seconds":max(0, int(age)) if age is not None else None})
     return result
