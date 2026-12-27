@@ -466,4 +466,60 @@ class FlowTests(unittest.TestCase):
         bank=next(x for x in b['items'] if x['serial_number']=='BANK-HEALTH-01')
         self.assertEqual(bank['battery_percent'],78); self.assertEqual(bank['battery_health_percent'],93); self.assertEqual(bank['health_status'],'good')
 
+
+    def test_webhook_exact_redelivery_is_deduplicated_without_duplicate_payment(self):
+        s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30}); self.assertEqual(s,201)
+        s,r=req("/api/v1/rentals",{"quote_id":q["quote_id"],"customer_ref":"webhook-redelivery"},{"Idempotency-Key":"webhook-redelivery-01"}); self.assertEqual(s,201)
+        event={"event_type":"payment.succeeded","rental_id":r["rental_id"],"payment_ref":"pay_redelivery_1","event_ref":"evt_redelivery_1","amount_minor":600,"currency":"USD"}
+        raw=json.dumps(event,separators=(",",":"),sort_keys=True).encode(); sig=hmac.new(b"test-secret",raw,hashlib.sha256).hexdigest()
+        headers={"X-JUICED-Signature":sig}
+        s,first=req("/api/v1/payments/webhooks/dev",event,headers); self.assertEqual(s,200); self.assertFalse(first["deduplicated"])
+        s,second=req("/api/v1/payments/webhooks/dev",event,headers); self.assertEqual(s,200); self.assertTrue(second["deduplicated"])
+        with app.db() as c: self.assertEqual(c.execute("SELECT COUNT(*) FROM payments WHERE rental_id=?",(r["rental_id"],)).fetchone()[0],1)
+
+    def test_webhook_rejects_event_or_payment_reference_reused_for_another_rental(self):
+        rentals=[]
+        for customer,key in (("collision-a","collision-rental-01"),("collision-b","collision-rental-02")):
+            s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30}); self.assertEqual(s,201)
+            s,r=req("/api/v1/rentals",{"quote_id":q["quote_id"],"customer_ref":customer},{"Idempotency-Key":key}); self.assertEqual(s,201); rentals.append(r)
+        first={"event_type":"payment.succeeded","rental_id":rentals[0]["rental_id"],"payment_ref":"pay_collision_shared","event_ref":"evt_collision_original","amount_minor":600,"currency":"USD"}
+        raw=json.dumps(first,separators=(",",":"),sort_keys=True).encode(); sig=hmac.new(b"test-secret",raw,hashlib.sha256).hexdigest()
+        s,_=req("/api/v1/payments/webhooks/dev",first,{"X-JUICED-Signature":sig}); self.assertEqual(s,200)
+        for field,value in (("event_ref","evt_collision_original"),("payment_ref","pay_collision_shared")):
+            conflicting={"event_type":"payment.succeeded","rental_id":rentals[1]["rental_id"],"payment_ref":"pay_collision_other","event_ref":"evt_collision_other","amount_minor":600,"currency":"USD"}
+            conflicting[field]=value
+            raw=json.dumps(conflicting,separators=(",",":"),sort_keys=True).encode(); sig=hmac.new(b"test-secret",raw,hashlib.sha256).hexdigest()
+            s,_=req("/api/v1/payments/webhooks/dev",conflicting,{"X-JUICED-Signature":sig}); self.assertEqual(s,409,field)
+        s,rental=req("/api/v1/rentals/"+rentals[1]["rental_id"]); self.assertEqual(s,200); self.assertEqual(rental["status"],"awaiting_payment")
+
+    def test_unsupported_payment_failure_event_does_not_mutate_rental_and_success_can_retry(self):
+        s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30}); self.assertEqual(s,201)
+        s,r=req("/api/v1/rentals",{"quote_id":q["quote_id"],"customer_ref":"payment-failure-retry"},{"Idempotency-Key":"payment-failure-retry-01"}); self.assertEqual(s,201)
+        failed={"event_type":"payment.failed","rental_id":r["rental_id"],"payment_ref":"pay_failure_retry","event_ref":"evt_failure_retry","amount_minor":600,"currency":"USD"}
+        raw=json.dumps(failed,separators=(",",":"),sort_keys=True).encode(); sig=hmac.new(b"test-secret",raw,hashlib.sha256).hexdigest()
+        s,_=req("/api/v1/payments/webhooks/dev",failed,{"X-JUICED-Signature":sig}); self.assertEqual(s,400)
+        s,rental=req("/api/v1/rentals/"+r["rental_id"]); self.assertEqual(s,200); self.assertEqual(rental["status"],"awaiting_payment")
+        with app.db() as c: self.assertEqual(c.execute("SELECT COUNT(*) FROM payments WHERE rental_id=?",(r["rental_id"],)).fetchone()[0],0)
+        succeeded={"event_type":"payment.succeeded","rental_id":r["rental_id"],"payment_ref":"pay_failure_retry","event_ref":"evt_success_retry","amount_minor":600,"currency":"USD"}
+        raw=json.dumps(succeeded,separators=(",",":"),sort_keys=True).encode(); sig=hmac.new(b"test-secret",raw,hashlib.sha256).hexdigest()
+        s,b=req("/api/v1/payments/webhooks/dev",succeeded,{"X-JUICED-Signature":sig}); self.assertEqual(s,200); self.assertEqual(b["rental_status"],"paid")
+
+    def test_webhook_processing_interruption_rolls_back_and_retry_succeeds(self):
+        s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30}); self.assertEqual(s,201)
+        s,r=req("/api/v1/rentals",{"quote_id":q["quote_id"],"customer_ref":"webhook-interruption"},{"Idempotency-Key":"webhook-interruption-01"}); self.assertEqual(s,201)
+        event={"event_type":"payment.succeeded","rental_id":r["rental_id"],"payment_ref":"pay_interruption_1","event_ref":"evt_interruption_1","amount_minor":600,"currency":"USD"}
+        raw=json.dumps(event,separators=(",",":"),sort_keys=True).encode(); sig=hmac.new(b"test-secret",raw,hashlib.sha256).hexdigest()
+        with app.db() as c:
+            c.execute("""CREATE TRIGGER fail_rental_paid_update BEFORE UPDATE OF status ON rentals
+                         WHEN NEW.id = OLD.id AND NEW.status = 'paid'
+                         BEGIN SELECT RAISE(ABORT, 'simulated interrupted payment processing'); END"""); c.commit()
+        s,_=req("/api/v1/payments/webhooks/dev",event,{"X-JUICED-Signature":sig}); self.assertEqual(s,500)
+        with app.db() as c:
+            rental=c.execute("SELECT status FROM rentals WHERE id=?",(r["rental_id"],)).fetchone()
+            count=c.execute("SELECT COUNT(*) FROM payments WHERE rental_id=?",(r["rental_id"],)).fetchone()[0]
+            self.assertEqual(rental["status"],"awaiting_payment"); self.assertEqual(count,0)
+            c.execute("DROP TRIGGER fail_rental_paid_update"); c.commit()
+        s,b=req("/api/v1/payments/webhooks/dev",event,{"X-JUICED-Signature":sig}); self.assertEqual(s,200); self.assertEqual(b["rental_status"],"paid")
+        with app.db() as c: self.assertEqual(c.execute("SELECT COUNT(*) FROM payments WHERE rental_id=?",(r["rental_id"],)).fetchone()[0],1)
+
 if __name__=="__main__": unittest.main()
