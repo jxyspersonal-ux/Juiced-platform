@@ -16,6 +16,8 @@ jobs:
   combined:
     name: Combined build and emulator test
     runs-on: ubuntu-24.04
+    env:
+      ANDROID_I_WANT_MY_TCG: "yes"
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -86,6 +88,8 @@ jobs:
     name: Split strategy - emulator instrumentation
     needs: split-build
     runs-on: ubuntu-24.04
+    env:
+      ANDROID_I_WANT_MY_TCG: "yes"
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
