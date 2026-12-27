@@ -20,6 +20,8 @@ import androidx.core.content.ContextCompat
 import com.juiced.payments.hardware.Ts58SerialDiagnostics
 import com.juiced.payments.hardware.Ts58ReadOnlyAccessProbe
 import com.juiced.payments.hardware.StationCommandJournal
+import com.juiced.payments.hardware.StationEventOutbox
+import com.juiced.payments.hardware.StationEventDelivery
 import com.juiced.payments.net.JuicedApi
 import com.juiced.payments.security.DeviceCredentialStore
 import com.juiced.payments.stripe.JuicedTerminalController
@@ -34,6 +36,7 @@ class MainActivity : Activity() {
     private lateinit var stationDid: EditText
     private lateinit var credentialStore: DeviceCredentialStore
     private lateinit var commandJournal: StationCommandJournal
+    private lateinit var eventOutbox: StationEventOutbox
     private var recoveredCommandCount = 0
     private var commandRecoveryError: String? = null
     private var juicedApi: JuicedApi? = null
@@ -43,6 +46,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         credentialStore = DeviceCredentialStore(this)
         commandJournal = StationCommandJournal(this)
+        eventOutbox = StationEventOutbox(this)
         runCatching { commandJournal.recoverInterruptedExecutions().size }
             .onSuccess { recoveredCommandCount = it }
             .onFailure { commandRecoveryError = it.message ?: "Unknown journal recovery error" }
@@ -89,6 +93,31 @@ class MainActivity : Activity() {
         content.addView(title, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 4 })
         content.addView(buildLabel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
         content.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
+        content.addView(Button(this).apply {
+            text = "RETRY QUEUED HARDWARE EVENTS"
+            setOnClickListener {
+                val api = juicedApi
+                if (api == null) {
+                    show("Verify this station's HTTPS identity before delivering queued events.")
+                    return@setOnClickListener
+                }
+                val pending = runCatching { eventOutbox.pending() }.getOrElse {
+                    show("CRITICAL EVENT OUTBOX HOLD: ${it.message}")
+                    return@setOnClickListener
+                }
+                if (pending.isEmpty()) {
+                    show("No queued hardware events.")
+                    return@setOnClickListener
+                }
+                show("Retrying event ${pending.first().eventId}; its original event ID and payload are retained.")
+                StationEventDelivery(eventOutbox, api).deliverNext { result ->
+                    show(result.fold(
+                        { "Event delivery acknowledged. Remaining queued: ${runCatching { eventOutbox.pending().size }.getOrDefault(-1)}" },
+                        { "Event remains safely queued for retry: ${it.message}" }
+                    ))
+                }
+            }
+        })
         apiUrl = field("JUICED HTTPS API URL").apply { setText(JuicedApi.DEFAULT_BASE_URL) }
         deviceToken = field("Station-specific bearer token", true)
         credentialStore.load()?.let { deviceToken.setText(it) }
