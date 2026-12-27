@@ -134,6 +134,71 @@ class JuicedApiHttpsIntegrationTest {
     }
 
     @Test
+    fun requestsSandboxTerminalAndRentalPaymentEndpointsWithoutCreatingLiveCharges() {
+        val certificate = HeldCertificate.Builder()
+            .addSubjectAlternativeName("localhost")
+            .build()
+        val serverCertificates = HandshakeCertificates.Builder()
+            .heldCertificate(certificate)
+            .build()
+        val clientCertificates = HandshakeCertificates.Builder()
+            .addTrustedCertificate(certificate.certificate)
+            .build()
+        val previousSocketFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
+        val server = MockWebServer()
+        server.useHttps(serverCertificates.sslSocketFactory(), false)
+        repeat(2) {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(503)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"detail":"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked."}""")
+            )
+        }
+        server.start()
+        val api = JuicedApi("https://localhost:${server.port}", "ci-station-token")
+        try {
+            HttpsURLConnection.setDefaultSSLSocketFactory(clientCertificates.sslSocketFactory())
+
+            val tokenLatch = CountDownLatch(1)
+            val tokenResult = AtomicReference<Result<String>>()
+            api.connectionToken {
+                tokenResult.set(it)
+                tokenLatch.countDown()
+            }
+            assertTrue("Terminal token request should complete", tokenLatch.await(10, TimeUnit.SECONDS))
+            val tokenError = tokenResult.get().exceptionOrNull()
+            assertTrue(tokenError is com.juiced.payments.net.JuicedApiException)
+            assertEquals(503, (tokenError as com.juiced.payments.net.JuicedApiException).statusCode)
+
+            val tokenRequest = server.takeRequest(5, TimeUnit.SECONDS)
+            assertEquals("POST", tokenRequest?.method)
+            assertEquals("/api/v1/terminal/connection-token", tokenRequest?.path)
+            assertEquals("Bearer ci-station-token", tokenRequest?.getHeader("Authorization"))
+
+            val paymentLatch = CountDownLatch(1)
+            val paymentResult = AtomicReference<Result<JSONObject>>()
+            api.createPaymentIntent("rental-ci-000001") {
+                paymentResult.set(it)
+                paymentLatch.countDown()
+            }
+            assertTrue("Rental PaymentIntent request should complete", paymentLatch.await(10, TimeUnit.SECONDS))
+            val paymentError = paymentResult.get().exceptionOrNull()
+            assertTrue(paymentError is com.juiced.payments.net.JuicedApiException)
+            assertEquals(503, (paymentError as com.juiced.payments.net.JuicedApiException).statusCode)
+
+            val paymentRequest = server.takeRequest(5, TimeUnit.SECONDS)
+            assertEquals("POST", paymentRequest?.method)
+            assertEquals("/api/v1/rentals/rental-ci-000001/payment-intent", paymentRequest?.path)
+            assertEquals("Bearer ci-station-token", paymentRequest?.getHeader("Authorization"))
+        } finally {
+            api.close()
+            HttpsURLConnection.setDefaultSSLSocketFactory(previousSocketFactory)
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun rejectsNonHttpsApiEndpointBeforeSendingCredentials() {
         val error = runCatching { JuicedApi("http://localhost:8080", "ci-station-token") }.exceptionOrNull()
         assertTrue("HTTP endpoint must be rejected", error is IllegalArgumentException)
