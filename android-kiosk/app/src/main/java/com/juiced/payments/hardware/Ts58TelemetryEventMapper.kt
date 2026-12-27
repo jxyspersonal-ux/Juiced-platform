@@ -62,7 +62,12 @@ class Ts58TelemetryEventMapper {
     private fun fieldsJson(fields: Map<String, String>): JSONObject =
         JSONObject().also { json -> fields.toSortedMap().forEach { (key, value) -> json.put(key, value) } }
 
-    private fun stableEventId(stationDid: String, payload: String): String {
+    private fun stableEventId(stationDid: String, payload: String, act: String): String {
+        // Heartbeats are observations, not content-addressed facts: each observation
+        // gets a fresh ID, then the outbox preserves it unchanged across retries.
+        if (act == "heartbeat") return "ts58-" + UUID.randomUUID().toString()
+        // Return telemetry is content-addressed so replaying the same controller frame
+        // cannot create a second battery-return event.
         val source = stationDid + ":" + payload.trim()
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(source.toByteArray(Charsets.UTF_8))
