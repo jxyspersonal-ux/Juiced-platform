@@ -159,3 +159,13 @@ Implementation gate:
 - JUICED currently has the CRC-16/MODBUS send-frame encoder and a fail-closed write driver, but no serial opener or validated serial receive decoder.
 - Do not enable command ID 0 / BW transmission. Although the vendor APK queues `BW,<epoch-seconds>,<opaque-order-token>,` under command ID 0, the token schema and physical slot effect remain unknown.
 - No payment, rental activation, or dispense event may be inferred from serial bytes alone. Keep the existing Stripe webhook + correlated station event state machine as the only activation authority.
+
+
+## JUICED receive-only UART transport implementation — 2026-12-27
+
+- Added `Ts58ReadOnlySerialTransport` for the vendor-configured primary path `/dev/ttyS7`.
+- Opens with `O_RDONLY | O_NOCTTY | O_NONBLOCK`; configures raw 115200 baud, 8 data bits, no parity, one stop bit; exposes only a bounded receive capture (maximum 512 bytes) and close. It has no write API and does not toggle modem-control lines or request root.
+- This implementation is not yet a verified live controller session. The successful prior open-only test established OS permission, not port ownership or controller identity. Do not run this receive transport while supplier service ownership is uncertain; receive-only access can still consume bytes from a shared UART.
+- The outbound envelope `{commandId@payload<crc>}`, CRC-16/MODBUS algorithm, and secret concatenation are recovered from vendor method bodies. However, incoming serial frame boundaries, checksum coverage/placement, encoding, and acknowledgement schema remain unverified. SocketService CRC parsing is a distinct socket path and is not reused as serial framing.
+- No receive decoder accepts or trusts frames yet. No hardware command allowlist is enabled; no serial write transport is connected. The BW command ID 0 remains blocked. Serial input alone cannot activate rentals or dispense batteries.
+- Next verification requires a supplier-approved quiet window and a harmless, independently observed controller status message. Captured bytes must be retained as raw evidence first; only then can exact framing/checksum handling be established without guessing.
