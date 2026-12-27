@@ -35,6 +35,17 @@ def client(monkeypatch):
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
 
+
+def station_device_headers(c, admin_headers, machine_id, label="CI station"):
+    provisioned = c.post(
+        f"/api/v1/admin/machines/{machine_id}/device-credentials",
+        headers=admin_headers,
+        json={"label": label},
+    )
+    assert provisioned.status_code == 200, provisioned.text
+    return {"Authorization": "Bearer " + provisioned.json()["token"]}
+
+
 def test_manual_reconciliation_confirms_uncertain_dispense_without_dispatch(client):
     c, sessions = client
     admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
@@ -233,20 +244,20 @@ def test_machine_and_rental_are_persisted(client):
     assert r.json()["device_order_id"]
     assert c.get("/api/v1/admin/rentals",headers=headers).json()[0]["id"] == "rental-0001"
     assert c.get("/api/v1/rentals/rental-0001").status_code == 401
-    device={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
+    device=station_device_headers(c, headers, "machine-1")
     assert c.get("/api/v1/rentals/rental-0001",headers=device).json()["status"] == "awaiting_payment"
 
 def test_retry_reuses_existing_payment_method_intent(client, monkeypatch):
     c, sessions = client
     admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
-    device={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
     c.post("/api/v1/admin/machines",headers=admin,json={
-        "id":"machine-payment-reuse","name":"Payment Reuse Test"
+        "id":"machine-payment-reuse","name":"Payment Reuse Test","station_did":"DID-PAYMENT-REUSE"
     })
     c.post("/api/v1/admin/rentals",headers=admin,json={
-        "id":"rental-payment-reuse","machine_id":"machine-payment-reuse",
+        "id":"rental-payment-reuse","machine_id":"machine-payment-reuse","station_did":"DID-PAYMENT-REUSE",
         "amount_minor":600,"duration_minutes":30
     })
+    device=station_device_headers(c, admin, "machine-payment-reuse")
     db=sessions()
     rental=db.get(Rental,"rental-payment-reuse")
     rental.payment_intent_id="pi_retryable"
@@ -274,14 +285,14 @@ def test_retry_reuses_existing_payment_method_intent(client, monkeypatch):
 def test_terminal_or_unexpected_payment_intent_cannot_be_recreated(client, monkeypatch, intent_status):
     c, sessions = client
     admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
-    device={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
     c.post("/api/v1/admin/machines",headers=admin,json={
-        "id":"machine-payment-retry","name":"Payment Retry Test"
+        "id":"machine-payment-retry","name":"Payment Retry Test","station_did":"DID-PAYMENT-RETRY"
     })
     c.post("/api/v1/admin/rentals",headers=admin,json={
-        "id":"rental-payment-retry","machine_id":"machine-payment-retry",
+        "id":"rental-payment-retry","machine_id":"machine-payment-retry","station_did":"DID-PAYMENT-RETRY",
         "amount_minor":600,"duration_minutes":30
     })
+    device=station_device_headers(c, admin, "machine-payment-retry")
     db=sessions()
     rental=db.get(Rental,"rental-payment-retry")
     rental.payment_intent_id="pi_existing_terminal"
@@ -485,7 +496,9 @@ def test_serial_diagnostics_are_authenticated_read_only_and_idempotent(client):
         }
     }
     assert c.post("/api/v1/device/hardware/serial-diagnostics",json=payload).status_code == 401
-    headers={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={"id":"machine-serial-diagnostics","name":"Serial Diagnostics","station_did":"TS58-TEST-01"})
+    headers=station_device_headers(c, admin, "machine-serial-diagnostics")
     first=c.post("/api/v1/device/hardware/serial-diagnostics",headers=headers,json=payload)
     assert first.status_code == 200
     assert first.json()["hardware_commands_sent"] is False
@@ -507,7 +520,10 @@ def test_serial_diagnostics_are_authenticated_read_only_and_idempotent(client):
 def test_serial_diagnostics_reject_any_active_probe_mode(client):
     c, _ = client
     payload={"station_did":"TS58-TEST-01","diagnostic":{"probeMode":"serial_write_enabled"}}
-    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"},json=payload)
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={"id":"machine-serial-active","name":"machine-serial-active","station_did":"TS58-TEST-01"})
+    device=station_device_headers(c, admin, "machine-serial-active")
+    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers=device,json=payload)
     assert response.status_code == 400
 
 def test_serial_diagnostics_reject_unexpected_device_paths(client):
@@ -516,7 +532,10 @@ def test_serial_diagnostics_reject_unexpected_device_paths(client):
         "probeMode":"metadata_only_no_open_no_write",
         "candidates":[{"path":"/dev/ttyUSB0","exists":True}]
     }}
-    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"},json=payload)
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={"id":"machine-serial-path","name":"machine-serial-path","station_did":"TS58-TEST-01"})
+    device=station_device_headers(c, admin, "machine-serial-path")
+    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers=device,json=payload)
     assert response.status_code == 400
 
 
@@ -526,7 +545,10 @@ def test_serial_diagnostics_reject_oversized_payload(client):
         "probeMode":"metadata_only_no_open_no_write",
         "padding":"x" * 17_000
     }}
-    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"},json=payload)
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={"id":"machine-serial-size","name":"machine-serial-size","station_did":"TS58-TEST-01"})
+    device=station_device_headers(c, admin, "machine-serial-size")
+    response=c.post("/api/v1/device/hardware/serial-diagnostics",headers=device,json=payload)
     assert response.status_code == 413
 
 
@@ -535,7 +557,6 @@ def test_local_hardware_events_reconcile_stripe_dispense_and_return(client, monk
     monkeypatch.setattr(dispatch_module, "SessionLocal", sessions)
     monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
     admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
-    device={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
     c.post("/api/v1/admin/machines",headers=admin,json={
         "id":"machine-local","name":"TS58 Local","station_did":"DID-LOCAL"
     })
@@ -543,6 +564,7 @@ def test_local_hardware_events_reconcile_stripe_dispense_and_return(client, monk
         "id":"rental-local-01","machine_id":"machine-local","station_did":"DID-LOCAL",
         "slot_number":2,"amount_minor":600,"duration_minutes":30
     })
+    device=station_device_headers(c, admin, "machine-local")
     db=sessions()
     rental=db.get(Rental,"rental-local-01")
     rental.payment_intent_id="pi_local_01"
@@ -617,8 +639,10 @@ def test_local_hardware_events_reconcile_stripe_dispense_and_return(client, monk
 def test_local_hardware_commands_are_disabled_by_default(client, monkeypatch):
     c, _ = client
     monkeypatch.delenv("JUICED_LOCAL_HARDWARE_ENABLED", raising=False)
-    response=c.get("/api/v1/device/hardware/commands?station_did=DID-LOCAL",
-        headers={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"})
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={"id":"machine-local-disabled","name":"Local Disabled","station_did":"DID-LOCAL"})
+    device=station_device_headers(c, admin, "machine-local-disabled")
+    response=c.get("/api/v1/device/hardware/commands?station_did=DID-LOCAL",headers=device)
     assert response.status_code == 503
 
 
@@ -763,7 +787,6 @@ def test_local_dispense_failure_requires_matching_delivered_command(client, monk
     c, sessions = client
     monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
     admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
-    device={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
     c.post("/api/v1/admin/machines",headers=admin,json={
         "id":"machine-failed-event","name":"Failure Event","station_did":"DID-FAILED-EVENT"
     })
@@ -772,6 +795,7 @@ def test_local_dispense_failure_requires_matching_delivered_command(client, monk
         "station_did":"DID-FAILED-EVENT","slot_number":1,
         "amount_minor":600,"duration_minutes":30
     })
+    device=station_device_headers(c, admin, "machine-failed-event")
     db=sessions()
     rental=db.get(Rental,"rental-failed-event")
     rental.payment_status="succeeded"
