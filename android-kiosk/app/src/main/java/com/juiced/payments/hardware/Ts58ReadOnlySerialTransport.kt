@@ -6,8 +6,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Receive-only TS58 UART transport. Native termios is used because Android's
  * public android.system API does not expose termios configuration.
  *
- * Opens /dev/ttyS7 O_RDONLY|O_NOCTTY|O_NONBLOCK, configures raw 115200 8-N-1,
- * and exposes bounded receive only. No serial write JNI method exists.
+ * Opens /dev/ttyS7 O_RDONLY|O_NOCTTY|O_NONBLOCK, temporarily configures raw
+ * 115200 8-N-1, and restores the original termios settings on close.
+ * This still consumes received bytes; use only during a supplier-approved quiet window.
+ * No serial write JNI method exists.
  */
 class Ts58ReadOnlySerialTransport private constructor(private var nativeHandle: Long) : AutoCloseable {
     private val closed = AtomicBoolean(false)
@@ -25,8 +27,9 @@ class Ts58ReadOnlySerialTransport private constructor(private var nativeHandle: 
     @Synchronized
     override fun close() {
         if (closed.compareAndSet(false, true)) {
-            nativeClose(nativeHandle)
+            val handle = nativeHandle
             nativeHandle = 0L
+            nativeClose(handle)
         }
     }
 
