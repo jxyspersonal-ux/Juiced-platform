@@ -2,6 +2,7 @@ package com.juiced.payments
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -99,6 +100,35 @@ class MainActivity : Activity() {
                     "No serial port was opened and no bytes were sent.\\n\\n" +
                     report.toString(2)
                 )
+            }
+        })
+        content.addView(Button(this).apply {
+            text = "CHECK UART READ-ONLY ACCESS (SUPPLIER SERVICE MUST BE STOPPED)"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Confirm supplier service is stopped")
+                    .setMessage(
+                        "This check opens and immediately closes /dev/ttyS7 and /dev/ttyS1 " +
+                        "in read-only mode. It sends and receives no bytes and does not configure the UART. " +
+                        "Do not continue unless the supplier controller/service has been safely stopped. " +
+                        "An open result does not prove the port is unused or identify the connected controller."
+                    )
+                    .setNegativeButton("CANCEL", null)
+                    .setPositiveButton("I CONFIRM — RUN CHECK") { _, _ ->
+                        val primary = Ts58ReadOnlyAccessProbe.probe("/dev/ttyS7")
+                        val secondary = Ts58ReadOnlyAccessProbe.probe("/dev/ttyS1")
+                        show(
+                            "READ-ONLY UART ACCESS CHECK\\n" +
+                            "No bytes were read or written.\\n" +
+                            "No UART settings were changed.\\n\\n" +
+                            "${primary.path}: ${if (primary.opened) "OPEN SUCCEEDED" else "OPEN FAILED"}\\n" +
+                            "${primary.detail}\\n\\n" +
+                            "${secondary.path}: ${if (secondary.opened) "OPEN SUCCEEDED" else "OPEN FAILED"}\\n" +
+                            "${secondary.detail}\\n\\n" +
+                            "This checks OS open permission only; it does not prove the UART is unused or communicating."
+                        )
+                    }
+                    .show()
             }
         })
         content.addView(Button(this).apply {
