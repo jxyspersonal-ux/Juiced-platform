@@ -35,6 +35,125 @@ def client(monkeypatch):
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
 
+def test_manual_reconciliation_confirms_uncertain_dispense_without_dispatch(client):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-reconcile-yes","name":"Reconcile Yes","station_did":"DID-RECON-YES"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-reconcile-yes","machine_id":"machine-reconcile-yes",
+        "station_did":"DID-RECON-YES","slot_number":2,"amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-reconcile-yes")
+    rental.payment_status="succeeded"
+    rental.dispense_requested_at=utcnow()
+    db.add(DeviceCommand(
+        id="command-reconcile-yes",rental_id=rental.id,machine_id=rental.machine_id,
+        station_did=rental.station_did,operation="release_slot",
+        params={"slot_number":2,"cable_type":3,"rental_id":rental.id},status="uncertain"
+    ))
+    db.commit()
+    db.close()
+    response=c.post("/api/v1/admin/hardware/commands/command-reconcile-yes/reconcile",
+        headers=admin,json={
+            "station_did":"DID-RECON-YES","event_id":"reconcile-event-yes-1",
+            "decision":"confirm_dispense","evidence_type":"manual_inspection",
+            "evidence_reference":"inspection-photo-2026-01","slot_number":2,
+            "battery_id":"BAT-RECON-YES","notes":"Battery physically removed and matched to slot."
+        })
+    assert response.status_code == 200
+    assert response.json()["hardware_commands_sent"] is False
+    assert response.json()["command_status"] == "completed"
+    assert response.json()["rental"]["dispense_confirmed"] is True
+    assert response.json()["rental"]["status"] == "active"
+    duplicate=c.post("/api/v1/admin/hardware/commands/command-reconcile-yes/reconcile",
+        headers=admin,json={
+            "station_did":"DID-RECON-YES","event_id":"reconcile-event-yes-1",
+            "decision":"confirm_dispense","evidence_type":"manual_inspection",
+            "evidence_reference":"inspection-photo-2026-01","slot_number":2,
+            "battery_id":"BAT-RECON-YES"
+        })
+    assert duplicate.status_code == 200
+    assert duplicate.json()["duplicate"] is True
+    db=sessions()
+    assert db.get(DeviceCommand,"command-reconcile-yes").status == "completed"
+    assert db.get(Rental,"rental-reconcile-yes").dispense_confirmed is True
+    db.close()
+
+
+def test_manual_reconciliation_no_dispense_never_replays_command(client):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-reconcile-no","name":"Reconcile No","station_did":"DID-RECON-NO"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-reconcile-no","machine_id":"machine-reconcile-no",
+        "station_did":"DID-RECON-NO","amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-reconcile-no")
+    rental.payment_status="succeeded"
+    rental.dispense_requested_at=utcnow()
+    db.add(DeviceCommand(
+        id="command-reconcile-no",rental_id=rental.id,machine_id=rental.machine_id,
+        station_did=rental.station_did,operation="release_slot",
+        params={"slot_number":1,"cable_type":3,"rental_id":rental.id},status="uncertain"
+    ))
+    db.commit()
+    db.close()
+    response=c.post("/api/v1/admin/hardware/commands/command-reconcile-no/reconcile",
+        headers=admin,json={
+            "station_did":"DID-RECON-NO","event_id":"reconcile-event-no-1",
+            "decision":"confirm_no_dispense","evidence_type":"manual_inspection",
+            "evidence_reference":"inspection-log-42","notes":"No battery left the machine."
+        })
+    assert response.status_code == 200
+    assert response.json()["hardware_commands_sent"] is False
+    assert response.json()["command_status"] == "reconciled_no_dispense"
+    assert response.json()["rental"]["status"] == "dispense_exception"
+    assert response.json()["rental"]["dispense_confirmed"] is False
+    db=sessions()
+    assert db.get(DeviceCommand,"command-reconcile-no").status == "reconciled_no_dispense"
+    assert db.get(Rental,"rental-reconcile-no").dispense_confirmed is False
+    db.close()
+
+
+def test_manual_reconciliation_rejects_missing_slot_for_dispense_confirmation(client):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-reconcile-slot","name":"Reconcile Slot","station_did":"DID-RECON-SLOT"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-reconcile-slot","machine_id":"machine-reconcile-slot",
+        "station_did":"DID-RECON-SLOT","amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-reconcile-slot")
+    rental.payment_status="succeeded"
+    rental.dispense_requested_at=utcnow()
+    db.add(DeviceCommand(
+        id="command-reconcile-slot",rental_id=rental.id,machine_id=rental.machine_id,
+        station_did=rental.station_did,operation="release_slot",params={},status="uncertain"
+    ))
+    db.commit()
+    db.close()
+    response=c.post("/api/v1/admin/hardware/commands/command-reconcile-slot/reconcile",
+        headers=admin,json={
+            "station_did":"DID-RECON-SLOT","event_id":"reconcile-event-slot-1",
+            "decision":"confirm_dispense","evidence_type":"manual_inspection",
+            "evidence_reference":"inspection-log-43"
+        })
+    assert response.status_code == 400
+    db=sessions()
+    assert db.get(DeviceCommand,"command-reconcile-slot").status == "uncertain"
+    assert db.get(Rental,"rental-reconcile-slot").dispense_confirmed is False
+    db.close()
+
+
 def test_admin_routes_require_admin_token(client, monkeypatch):
     c, _ = client
     assert c.get("/api/v1/admin/summary").status_code == 401
