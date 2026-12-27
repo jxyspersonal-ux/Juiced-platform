@@ -247,3 +247,23 @@ def test_simulated_station_completes_sandbox_payment_dispense_and_return(isolate
     assert final["status"] == "returned"
     battery = c.get("/api/v1/admin/batteries", headers=admin).json()[0]
     assert battery["status"] == "available"
+
+
+def test_hardware_event_payload_is_bounded(isolated_client):
+    c, sessions = isolated_client
+    issued = create_station(c, "machine-payload-limit", "DID-PAYLOAD-LIMIT")
+    device = {"Authorization": "Bearer " + issued["token"]}
+
+    response = c.post("/api/v1/device/hardware/events", headers=device, json={
+        "station_did": "DID-PAYLOAD-LIMIT",
+        "event_id": "oversized-heartbeat-0001",
+        "event_type": "heartbeat",
+        "payload": {"diagnostic_blob": "x" * 17_000},
+    })
+    assert response.status_code == 413
+    db = sessions()
+    try:
+        from app.models import DeviceEvent
+        assert db.query(DeviceEvent).count() == 0
+    finally:
+        db.close()
