@@ -15,11 +15,13 @@ Each fixture must retain:
 - Physical device port and serial settings used for the approved capture.
 - Capture method and operator notes.
 - Supplier approval reference identifying the approved read-only capture window.
+- Capture start and end timestamps in ISO-8601 UTC.
+- Explicit serial settings: baud, data bits, parity, and stop bits (currently only the vendor-observed 115200 8-N-1 profile is accepted by the fixture model).
 - Every raw read chunk as exact hexadecimal bytes, without trimming, decoding, delimiter removal, or normalization.
-- An ISO-8601 UTC timestamp for every read chunk, in monotonic order.
+- An ISO-8601 UTC timestamp for every read chunk, in monotonic order and within the declared capture window.
 - A SHA-256 digest over the exact concatenated raw bytes.
 
-The test-support model is in `Ts58CaptureFixture.kt`. It rejects malformed hex, invalid timestamps, missing approval provenance, non-monotonic chunk timestamps, and a mismatched raw-byte digest. Original chunk boundaries remain available to replay.
+The test-support model is in `Ts58CaptureFixture.kt`. It rejects malformed hex, invalid timestamps, missing approval provenance, unsupported or incomplete serial settings, chunk timestamps outside the declared capture window, non-monotonic chunk timestamps, and a mismatched raw-byte digest. Original chunk boundaries remain available to replay.
 
 Do not commit station secrets, payment tokens, customer data, or other credentials in a fixture. Redact only by creating a separately identified derivative fixture; never overwrite the original evidence. Keep restricted raw captures in approved private storage if repository policy does not permit committing them.
 
