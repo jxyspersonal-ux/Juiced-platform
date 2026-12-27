@@ -83,6 +83,51 @@ class JuicedApi(
         ) { result -> callback(result.map { it.body }) }
     }
 
+    fun getHardwareReconciliationQueue(adminToken: String, callback: (Result<org.json.JSONArray>) -> Unit) {
+        require(adminToken.length >= 24) { "A valid admin token is required" }
+        request("/api/v1/admin/hardware/reconciliation-queue", "GET", JSONObject(), authToken = adminToken) { result ->
+            callback(result.mapCatching { response ->
+                org.json.JSONArray(response.body.toString())
+            })
+        }
+    }
+
+    fun reconcileUncertainHardwareCommand(
+        adminToken: String,
+        commandId: String,
+        stationDid: String,
+        eventId: String,
+        decision: String,
+        evidenceReference: String,
+        slotNumber: Int?,
+        batteryId: String?,
+        notes: String?,
+        callback: (Result<JSONObject>) -> Unit
+    ) {
+        require(adminToken.length >= 24) { "A valid admin token is required" }
+        require(commandId.isNotBlank() && commandId.length <= 80) { "Invalid command ID" }
+        require(stationDid.length in 2..120) { "Invalid station DID" }
+        require(eventId.length in 8..120) { "Invalid reconciliation event ID" }
+        require(decision in setOf("confirm_dispense", "confirm_no_dispense")) { "Invalid reconciliation decision" }
+        require(evidenceReference.length in 3..160) { "A recorded inspection reference is required" }
+        val payload = JSONObject()
+            .put("station_did", stationDid)
+            .put("event_id", eventId)
+            .put("decision", decision)
+            .put("evidence_type", "manual_inspection")
+            .put("evidence_reference", evidenceReference)
+        slotNumber?.let { payload.put("slot_number", it) }
+        batteryId?.let { payload.put("battery_id", it) }
+        notes?.let { payload.put("notes", it) }
+        val encodedId = URLEncoder.encode(commandId, "UTF-8")
+        request(
+            "/api/v1/admin/hardware/commands/$encodedId/reconcile",
+            "POST",
+            payload,
+            authToken = adminToken
+        ) { result -> callback(result.map { it.body }) }
+    }
+
     fun getRentalStatus(rentalId: String, callback: (Result<JSONObject>) -> Unit) {
         require(rentalId.matches(Regex("[A-Za-z0-9-]{8,80}"))) { "Invalid rental ID" }
         request("/api/v1/rentals/$rentalId", "GET", JSONObject()) { result ->
@@ -94,6 +139,7 @@ class JuicedApi(
         path: String,
         method: String,
         payload: JSONObject,
+        authToken: String = deviceToken,
         callback: (Result<ApiResult>) -> Unit
     ) {
         executor.execute {
@@ -103,7 +149,7 @@ class JuicedApi(
                     connection.requestMethod = method
                     connection.connectTimeout = 10_000
                     connection.readTimeout = 15_000
-                    connection.setRequestProperty("Authorization", "Bearer $deviceToken")
+                    connection.setRequestProperty("Authorization", "Bearer $authToken")
                     connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     connection.setRequestProperty("Accept", "application/json")
                     connection.doOutput = method != "GET"
