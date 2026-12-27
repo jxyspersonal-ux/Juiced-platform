@@ -11,7 +11,7 @@ def test_rental_catalog_has_the_four_agreed_customer_prices():
         ("2_hours", 1500),
         ("all_day", 3000),
     ]
-    assert [p["duration_minutes"] for p in plans] == [30, 60, 120, None]
+    assert [p["duration_minutes"] for p in plans] == [30, 60, 120, 1440]
 
 
 def test_location_commission_is_15_percent_of_actual_post_fee_net():
