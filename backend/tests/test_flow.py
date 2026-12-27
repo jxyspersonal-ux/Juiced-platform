@@ -534,4 +534,54 @@ class FlowTests(unittest.TestCase):
         s,b=req("/api/v1/payments/webhooks/dev",event,{"X-JUICED-Signature":sig}); self.assertEqual(s,200); self.assertEqual(b["rental_status"],"paid")
         with app.db() as c: self.assertEqual(c.execute("SELECT COUNT(*) FROM payments WHERE rental_id=?",(r["rental_id"],)).fetchone()[0],1)
 
+
+    def test_stripe_terminal_routes_require_device_token(self):
+        old=os.environ.pop("JUICED_PAYMENT_DEVICE_TOKEN",None)
+        try:
+            s,_=req("/api/v1/terminal/connection-token",{})
+            self.assertEqual(s,503)
+            os.environ["JUICED_PAYMENT_DEVICE_TOKEN"]="d"*40
+            s,_=req("/api/v1/terminal/connection-token",{},{"Authorization":"Bearer wrong"})
+            self.assertEqual(s,401)
+        finally:
+            if old is None: os.environ.pop("JUICED_PAYMENT_DEVICE_TOKEN",None)
+            else: os.environ["JUICED_PAYMENT_DEVICE_TOKEN"]=old
+
+    def test_stripe_payment_intent_is_server_created_and_rental_bound(self):
+        from unittest.mock import patch
+        old=os.environ.get("JUICED_PAYMENT_DEVICE_TOKEN")
+        os.environ["JUICED_PAYMENT_DEVICE_TOKEN"]="d"*40
+        try:
+            s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30}); self.assertEqual(s,201)
+            s,r=req("/api/v1/rentals",{"quote_id":q["quote_id"],"customer_ref":"stripe-test"},{ "Idempotency-Key":"stripe-test-rental-01" }); self.assertEqual(s,201)
+            fake={"id":"pi_test_123","client_secret":"pi_test_123_secret_demo","amount":600,"currency":"usd","status":"requires_payment_method"}
+            with patch("stripe_gateway.create_payment_intent",return_value=fake) as create:
+                s,b=req("/api/v1/rentals/"+r["rental_id"]+"/payment-intent",{},{"Authorization":"Bearer "+"d"*40})
+            self.assertEqual(s,200); self.assertEqual(b["payment_intent_id"],"pi_test_123")
+            self.assertEqual(b["amount_minor"],600); self.assertEqual(b["currency"],"USD")
+            create.assert_called_once_with(r["rental_id"],600,"USD")
+            with app.db() as c:
+                saved=c.execute("SELECT provider_ref,status,amount_minor,currency FROM stripe_payment_intents WHERE rental_id=?",(r["rental_id"],)).fetchone()
+                self.assertEqual(saved["provider_ref"],"pi_test_123")
+                self.assertEqual(saved["status"],"requires_payment_method")
+        finally:
+            if old is None: os.environ.pop("JUICED_PAYMENT_DEVICE_TOKEN",None)
+            else: os.environ["JUICED_PAYMENT_DEVICE_TOKEN"]=old
+
+    def test_stripe_webhook_verification_reconciles_success_once(self):
+        from unittest.mock import patch
+        s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30}); self.assertEqual(s,201)
+        s,r=req("/api/v1/rentals",{"quote_id":q["quote_id"],"customer_ref":"stripe-webhook-test"},{"Idempotency-Key":"stripe-webhook-test-01"}); self.assertEqual(s,201)
+        with app.db() as c:
+            c.execute("INSERT INTO stripe_payment_intents VALUES(?,?,?,?,?,?,?,?)",(str(__import__("uuid").uuid4()),r["rental_id"],"pi_webhook_test","requires_payment_method",600,"USD",app.now(),app.now())); c.commit()
+        event={"id":"evt_webhook_test","type":"payment_intent.succeeded","data":{"object":{"id":"pi_webhook_test","amount":600,"amount_received":600,"currency":"usd","status":"succeeded","metadata":{"juiced_rental_id":r["rental_id"]}}}}
+        with patch("stripe_gateway.verify_webhook",return_value=event):
+            s,b=req("/api/v1/payments/webhooks/stripe",{"ignored":"parsed but raw body is verified by Stripe SDK"},{"Stripe-Signature":"t=1,v1=test"})
+            self.assertEqual(s,200); self.assertEqual(b["rental_status"],"paid")
+            s,b=req("/api/v1/payments/webhooks/stripe",{"ignored":"second delivery"},{"Stripe-Signature":"t=1,v1=test"})
+            self.assertEqual(s,200); self.assertTrue(b["deduplicated"])
+        with app.db() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM payments WHERE rental_id=?",(r["rental_id"],)).fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT status FROM rentals WHERE id=?",(r["rental_id"],)).fetchone()["status"],"paid")
+
 if __name__=="__main__": unittest.main()
