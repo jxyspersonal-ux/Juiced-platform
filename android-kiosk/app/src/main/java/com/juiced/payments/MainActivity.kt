@@ -59,9 +59,15 @@ class MainActivity : Activity() {
             content.addView(this, LinearLayout.LayoutParams(-1, 54).apply { bottomMargin = 8 })
         }
         val title = TextView(this).apply {
-            text = "JUICED PAYMENTS · SANDBOX"
+            text = "JUICED TS58 DIAGNOSTICS"
             textSize = 25f
             setTextColor(0xFF7CFF00.toInt())
+            gravity = Gravity.CENTER
+        }
+        val buildLabel = TextView(this).apply {
+            text = "DIAGNOSTIC BUILD · " + BuildConfig.VERSION_NAME
+            textSize = 13f
+            setTextColor(0xFFB7D6B7.toInt())
             gravity = Gravity.CENTER
         }
         status = TextView(this).apply {
@@ -70,24 +76,12 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, 14, 0, 14)
         }
-        content.addView(title, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
+        content.addView(title, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 4 })
+        content.addView(buildLabel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
         content.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
         apiUrl = field("JUICED HTTPS API URL (e.g. https://your-server)")
         deviceToken = field("Station-specific bearer token", true)
         credentialStore.load()?.let { deviceToken.setText(it) }
-        content.addView(Button(this).apply {
-            text = "CLEAR SAVED STATION CREDENTIAL"
-            setOnClickListener {
-                if (controller != null) show("Disconnect and restart the app before clearing the active station credential.")
-                else {
-                    credentialStore.clear()
-                    deviceToken.text.clear()
-                    show("Saved station credential cleared from this device.")
-                }
-            }
-        })
-        locationId = field("Stripe TEST Terminal Location ID (tml_…)")
-        rentalId = field("Existing JUICED rental ID")
         stationDid = field("TS58 station DID / device ID")
         content.addView(Button(this).apply {
             text = "RUN READ-ONLY TS58 SERIAL DIAGNOSTIC"
@@ -111,6 +105,30 @@ class MainActivity : Activity() {
                 }
             }
         })
+        content.addView(Button(this).apply {
+            text = "CLEAR SAVED STATION CREDENTIAL"
+            setOnClickListener {
+                if (controller != null) show("Disconnect and restart the app before clearing the active station credential.")
+                else {
+                    credentialStore.clear()
+                    deviceToken.text.clear()
+                    show("Saved station credential cleared from this device.")
+                }
+            }
+        })
+        content.addView(Button(this).apply {
+            text = "CLEAR SAVED STATION CREDENTIAL"
+            setOnClickListener {
+                if (controller != null) show("Disconnect and restart the app before clearing the active station credential.")
+                else {
+                    credentialStore.clear()
+                    deviceToken.text.clear()
+                    show("Saved station credential cleared from this device.")
+                }
+            }
+        })
+        locationId = field("Stripe TEST Terminal Location ID (tml_…)")
+        rentalId = field("Existing JUICED rental ID")
         content.addView(Button(this).apply {
             text = "ENABLE LOCATION PERMISSION"
             setOnClickListener { requestReaderPermission() }
