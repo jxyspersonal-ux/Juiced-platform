@@ -63,6 +63,7 @@ def test_station_credentials_are_isolated_and_reject_spoofing(isolated_client, m
     assert foreign.status_code == 404
 
     monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
+    monkeypatch.setenv("JUICED_HARDWARE_RELEASE_ENABLED", "true")
     spoof_poll = c.get("/api/v1/device/hardware/commands?station_did=DID-B", headers=auth_a)
     assert spoof_poll.status_code == 403
 
