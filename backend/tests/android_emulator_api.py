@@ -67,4 +67,5 @@ with open(os.environ["GITHUB_ENV"], "a") as out:
     out.write(env_lines)
 # Also expose values to a later command in the same emulator-runner step.
 Path(os.environ["RUNNER_TEMP"], "juiced-android-api.env").write_text(env_lines)
+Path(os.environ["RUNNER_TEMP"], "juiced-android-api.pid").write_text(str(proc.pid))
 print("Started disposable HTTPS JUICED API; provisioned one temporary station credential and rental.")
