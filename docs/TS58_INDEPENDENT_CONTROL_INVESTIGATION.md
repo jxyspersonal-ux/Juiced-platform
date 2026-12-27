@@ -126,3 +126,36 @@ SocketService.handleReciveData splits the incoming message on commas and passes 
 ## Separate socket and serial receive paths
 
 SeriesService registers TaskSeries1's serial receive callback and forwards received data into MqttCenter.seriesData, where BW-family responses are handled and queued orders are completed. SocketService.handleReciveData is a separate socket-message parser with its own CRC validation and command dispatch. Its message slicing must not be assumed to be the serial receive framing. The JUICED codec currently implements only the send frame recovered directly from PublicStatic.sendCmdS/DirectSendCmdS; serial receive framing still needs to be validated against actual TS58 traffic.
+
+
+## Physical TS58 evidence update — 2026-12-27
+
+The owner supplied the JUICED local diagnostic output from the actual ZC-H133M / Allwinner TS58 (Android 10, SDK 29, ABIs armeabi-v7a and armeabi). It reports:
+
+- `/dev/ttyS7`: exists, app-visible read/write metadata true, length 0.
+- `/dev/ttyS1`: exists, app-visible read/write metadata true, length 0.
+- `/dev` exists and is readable.
+- `libserial_port.so` is not bundled in the JUICED APK.
+
+Interpretation:
+- The vendor APK's decompiled `SeriesService.cmdconnect1` configuration explicitly selects `/dev/ttyS7` at 115200 baud. This makes ttyS7 the primary vendor-configured UART candidate for this model/application.
+- The diagnostic's `canRead`/`canWrite` values are Android File metadata checks only. They do not prove that an open() succeeds, that the UART is connected to the battery controller, or that data can be received.
+- ttyS1 remains a secondary candidate because it appears in vendor APK artifacts, but there is no equivalent evidence that SeriesService uses it as its primary port.
+- The app screen confirms the local metadata-only test does not need a payment-device token. It does not test serial I/O.
+
+## Controlled read-only serial test gate
+
+Do not probe ttyS7 while the supplier's SeriesService is running: two readers can contend for the same UART and consume or disrupt the vendor process's response stream. The first physical I/O test must be scheduled with the supplier service stopped or with supplier confirmation that the port is released.
+
+Test sequence, in order:
+1. Confirm the vendor app/service is stopped and the station is idle; do not trigger a rental, unlock, dispense, reboot, or firmware action.
+2. Attempt an exclusive, nonblocking, read-only open of `/dev/ttyS7` (`O_RDONLY | O_NOCTTY | O_NONBLOCK`). Do not request write access, toggle modem-control lines, transmit bytes, or change permissions.
+3. If the open fails, record errno and stop; do not try alternate paths as root or alter SELinux/device-node permissions.
+4. If the open succeeds, configure receive-only raw mode at the vendor-observed 115200 baud without transmitting, then poll for a short bounded interval and capture only received bytes with timestamps and a strict byte cap.
+5. Close the descriptor immediately. Repeat on ttyS1 only as a separately authorized comparison after ttyS7 is closed.
+6. A quiet port is an inconclusive result, not a failed port. A valid frame must pass the recovered CRC/framing checks and be correlated with an independently observed, harmless station status change before assigning the UART to the battery controller.
+
+Implementation gate:
+- JUICED currently has the CRC-16/MODBUS send-frame encoder and a fail-closed write driver, but no serial opener or validated serial receive decoder.
+- Do not enable command ID 0 / BW transmission. Although the vendor APK queues `BW,<epoch-seconds>,<opaque-order-token>,` under command ID 0, the token schema and physical slot effect remain unknown.
+- No payment, rental activation, or dispense event may be inferred from serial bytes alone. Keep the existing Stripe webhook + correlated station event state machine as the only activation authority.
