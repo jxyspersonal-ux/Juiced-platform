@@ -1,1 +1,2 @@
-# Standard library only; Python 3.10+
+# Runtime dependencies for server-side Stripe Terminal integration
+stripe>=11.0.0,<15.0.0
