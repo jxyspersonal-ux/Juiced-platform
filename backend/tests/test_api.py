@@ -558,6 +558,7 @@ def test_local_hardware_events_reconcile_stripe_dispense_and_return(client, monk
     monkeypatch.setattr(dispatch_module, "SessionLocal", sessions)
     monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
     monkeypatch.setenv("JUICED_HARDWARE_RELEASE_ENABLED", "true")
+    monkeypatch.setenv("JUICED_HARDWARE_RELEASE_ENABLED", "true")
     admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
     c.post("/api/v1/admin/machines",headers=admin,json={
         "id":"machine-local","name":"TS58 Local","station_did":"DID-LOCAL"
@@ -636,6 +637,38 @@ def test_local_hardware_events_reconcile_stripe_dispense_and_return(client, monk
     })
     assert returned.status_code == 200
     assert returned.json()["rental"]["status"] == "returned"
+
+
+def test_hardware_release_master_gate_blocks_command_creation_and_station_poll(client, monkeypatch):
+    c, sessions = client
+    monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
+    monkeypatch.delenv("JUICED_HARDWARE_RELEASE_ENABLED", raising=False)
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-release-locked","name":"Release Locked","station_did":"DID-RELEASE-LOCKED"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-release-locked","machine_id":"machine-release-locked",
+        "station_did":"DID-RELEASE-LOCKED","slot_number":2,
+        "amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-release-locked")
+    rental.payment_status="succeeded"
+    db.commit()
+    db.close()
+
+    requested=c.post("/api/v1/admin/rentals/rental-release-locked/dispense",headers=admin,json={})
+    assert requested.status_code == 200
+    assert requested.json()["queued"] is False
+    assert "master safety gate" in requested.json()["message"]
+
+    db=sessions()
+    assert db.query(DeviceCommand).filter_by(rental_id="rental-release-locked").count() == 0
+    db.close()
+    device=station_device_headers(c,admin,"machine-release-locked")
+    poll=c.get("/api/v1/device/hardware/commands?station_did=DID-RELEASE-LOCKED",headers=device)
+    assert poll.status_code == 503
 
 
 def test_local_hardware_commands_are_disabled_by_default(client, monkeypatch):
@@ -788,6 +821,7 @@ def test_vendor_heartbeat_repeats_are_not_suppressed_by_payload_fingerprint(clie
 def test_local_dispense_failure_requires_matching_delivered_command(client, monkeypatch):
     c, sessions = client
     monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
+    monkeypatch.setenv("JUICED_HARDWARE_RELEASE_ENABLED", "true")
     admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
     c.post("/api/v1/admin/machines",headers=admin,json={
         "id":"machine-failed-event","name":"Failure Event","station_did":"DID-FAILED-EVENT"
