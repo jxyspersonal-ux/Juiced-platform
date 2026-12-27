@@ -72,6 +72,26 @@ class SerialFrameDecoderTest {
         assertTrue(result.bufferedBytes <= 8)
     }
 
+
+    @Test
+    fun oversizedRecoveryPreservesStartDelimiterSplitAcrossReads() {
+        val decoder = SerialFrameDecoder(
+            SerialFrameProfile(
+                startDelimiter = byteArrayOf('<'.code.toByte(), '<'.code.toByte()),
+                endDelimiter = byteArrayOf('>'.code.toByte(), '>'.code.toByte()),
+                maxFrameBytes = 8,
+                integrityVerifier = SerialFrameIntegrityVerifier { it.isNotEmpty() }
+            )
+        )
+        val oversized = decoder.accept("<<123456<".toByteArray(US_ASCII))
+        assertTrue(oversized.rejectedFrames >= 1)
+        assertEquals(1, oversized.bufferedBytes)
+
+        val recovered = decoder.accept("<OK>>".toByteArray(US_ASCII))
+        assertEquals(listOf("OK"), recovered.verifiedFrames.map { String(it, US_ASCII) })
+        assertEquals(0, recovered.bufferedBytes)
+    }
+
     @Test
     fun incompleteFrameCanBeExplicitlyReset() {
         val decoder = SerialFrameDecoder(profile())
