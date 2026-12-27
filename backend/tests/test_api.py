@@ -534,3 +534,25 @@ def test_vendor_failure_callback_without_matching_dispense_request_does_not_muta
     assert state["dispense_requested_at"] is None
     assert state["dispense_confirmed"] is False
 
+def test_vendor_callback_idempotency_ignores_json_key_order_and_whitespace(client):
+    c, sessions = client
+    headers = {"Authorization": "Bearer test-vendor-callback", "Content-Type": "application/json"}
+    first = c.post(
+        "/api/v1/vendor/callback",
+        headers=headers,
+        content=b'{"ACT":"heartbeat","DIDINFO":"DID-IDEMPOTENT","STATUS":1}',
+    )
+    second = c.post(
+        "/api/v1/vendor/callback",
+        headers=headers,
+        content=b'{ "STATUS": 1, "DIDINFO": "DID-IDEMPOTENT", "ACT": "heartbeat" }',
+    )
+    assert first.status_code == 200 and first.text == "success"
+    assert second.status_code == 200 and second.text == "success"
+
+    from app.models import DeviceEvent
+    db = sessions()
+    rows = db.query(DeviceEvent).filter_by(station_did="DID-IDEMPOTENT").all()
+    assert len(rows) == 1
+    db.close()
+
