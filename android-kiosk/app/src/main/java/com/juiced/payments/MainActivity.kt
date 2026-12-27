@@ -19,6 +19,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.juiced.payments.hardware.Ts58SerialDiagnostics
 import com.juiced.payments.hardware.Ts58ReadOnlyAccessProbe
+import com.juiced.payments.hardware.StationCommandJournal
 import com.juiced.payments.net.JuicedApi
 import com.juiced.payments.security.DeviceCredentialStore
 import com.juiced.payments.stripe.JuicedTerminalController
@@ -32,12 +33,16 @@ class MainActivity : Activity() {
     private lateinit var rentalId: EditText
     private lateinit var stationDid: EditText
     private lateinit var credentialStore: DeviceCredentialStore
+    private lateinit var commandJournal: StationCommandJournal
+    private var recoveredCommandCount = 0
     private var juicedApi: JuicedApi? = null
     private var controller: JuicedTerminalController? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         credentialStore = DeviceCredentialStore(this)
+        commandJournal = StationCommandJournal(this)
+        recoveredCommandCount = runCatching { commandJournal.recoverInterruptedExecutions().size }.getOrDefault(0)
         render()
         refreshPermissionState()
     }
@@ -328,7 +333,8 @@ class MainActivity : Activity() {
             append("Location permission: ${if (hasLocationPermission()) "granted" else "required"}\n")
             append("Location services: ${if (isLocationEnabled()) "enabled" else "disabled"}\n")
             append("Bluetooth: ${if (isBluetoothEnabled()) "enabled" else "disabled or unavailable"}\n\n")
-            append("Sandbox-only workflow. Payment confirmation is not a battery-release command.")
+            append("Sandbox-only workflow. Payment confirmation is not a battery-release command.\\n")
+            if (recoveredCommandCount > 0) append("SAFETY HOLD: $recoveredCommandCount interrupted command(s) require physical reconciliation; they will not be replayed automatically.")
         }
     }
 
