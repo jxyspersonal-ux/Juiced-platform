@@ -19,7 +19,12 @@ class Ts58CaptureFixtureTest {
                 baudRate = 115200,
                 captureMethod = "supplier-approved-read-only-capture",
                 supplierApprovalReference = "SUPPLIER-APPROVAL-REFERENCE",
-                operatorNotes = "Synthetic unit-test bytes only; not a TS58 capture"
+                operatorNotes = "Synthetic unit-test bytes only; not a TS58 capture",
+                captureStartedAtUtc = "2026-12-27T15:00:00Z",
+                captureEndedAtUtc = "2026-12-27T15:00:02Z",
+                dataBits = 8,
+                parity = "none",
+                stopBits = 1
             ),
             chunks = chunks,
             expectedRawSha256 = Ts58CaptureFixture.sha256(raw)
@@ -55,7 +60,7 @@ class Ts58CaptureFixtureTest {
         val chunk = Ts58CaptureChunk("2026-12-27T15:00:00Z", "4142")
         assertThrows(IllegalArgumentException::class.java) {
             Ts58CaptureFixture(
-                Ts58CaptureProvenance("id", "model", "fw", "port", 115200, "read-only", "approval", "notes"),
+                Ts58CaptureProvenance("id", "model", "fw", "port", 115200, "read-only", "approval", "notes", "2026-12-27T15:00:00Z", "2026-12-27T15:00:02Z", 8, "none", 1),
                 listOf(chunk),
                 "0".repeat(64)
             )
@@ -78,7 +83,7 @@ class Ts58CaptureFixtureTest {
         val raw = chunks.flatMap { it.bytes().asIterable() }.toByteArray()
         assertThrows(IllegalArgumentException::class.java) {
             Ts58CaptureFixture(
-                Ts58CaptureProvenance("id", "model", "fw", "port", 115200, "read-only", "approval", "notes"),
+                Ts58CaptureProvenance("id", "model", "fw", "port", 115200, "read-only", "approval", "notes", "2026-12-27T15:00:00Z", "2026-12-27T15:00:02Z", 8, "none", 1),
                 chunks,
                 Ts58CaptureFixture.sha256(raw)
             )
