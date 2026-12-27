@@ -923,7 +923,7 @@ def test_customer_rental_uses_server_plan_and_station_identity(client):
     assert data["amount_minor"] == 3000
     assert data["duration_minutes"] == 1440
     assert data["status"] == "awaiting_payment"
-    assert data["payment_status"] == "pending"
+    assert data["payment_status"] == "unpaid"
     db=sessions()
     saved=db.get(Rental,"rental-customer-a-001")
     assert saved.machine_id == "machine-customer-a"
