@@ -77,7 +77,7 @@ class Ts58TelemetryParserTest {
         val first = mapper.mapVerifiedPayload("DID-1", "ACT:heartbeat;STATUS:0;CSQ:21;", { null })
         val second = mapper.mapVerifiedPayload("DID-1", "ACT:heartbeat;STATUS:0;CSQ:21;", { null })
         assertEquals("heartbeat", first.event?.getString("event_type"))
-        assertEquals(first.event?.getString("event_id"), second.event?.getString("event_id"))
+        assertNotEquals(first.event?.getString("event_id"), second.event?.getString("event_id"))
         assertEquals("DID-1", first.event?.getString("station_did"))
     }
 
@@ -92,6 +92,15 @@ class Ts58TelemetryParserTest {
         assertEquals("rental-12345678", mapped.event?.getString("rental_id"))
         assertEquals("BAT-123", mapped.event?.getString("battery_id"))
         assertEquals(4, mapped.event?.getInt("slot_number"))
+    }
+
+    @Test
+    fun replayedReturnTelemetryProducesSameEventIdentity() {
+        val mapper = Ts58TelemetryEventMapper()
+        val payload = "ACT:return_back;ID:BAT-123;SLOT:4;"
+        val first = mapper.mapVerifiedPayload("DID-1", payload) { "rental-12345678" }
+        val second = mapper.mapVerifiedPayload("DID-1", payload) { "rental-12345678" }
+        assertEquals(first.event?.getString("event_id"), second.event?.getString("event_id"))
     }
 
     @Test
