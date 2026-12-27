@@ -17,13 +17,8 @@ permissions:
 
 jobs:
   build:
-    # Pin the runner image rather than inheriting a newly released ubuntu-latest image.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # Android Emulator 37+ requires explicit opt-in when hosted runners lack KVM.
-    # Job-level env ensures the variable is inherited by the emulator process spawned by the action.
-    env:
-      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -52,22 +47,20 @@ jobs:
             exit 1
           }
 
-      - name: Diagnose hosted-runner emulator acceleration
+      # Hosted Ubuntu runners provide KVM but the runner user is not in the kvm
+      # group. Grant access for this ephemeral job so QEMU uses hardware
+      # virtualization instead of the extremely slow and unstable TCG fallback.
+      - name: Enable KVM for Android emulator
         shell: bash
         run: |
-          echo "Runner: $(uname -a)"
-          echo "User: $(id)"
-          if [ -e /dev/kvm ]; then
-            ls -l /dev/kvm
-            if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
-              echo "KVM device is accessible."
-            else
-              echo "::notice::KVM exists but is not accessible; emulator will use software acceleration."
-            fi
-          else
-            echo "::notice::No /dev/kvm device; emulator will use software acceleration."
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::KVM is unavailable on this runner; refusing a slow, unstable software-emulation run."
+            exit 1
           fi
-          df -h "$RUNNER_TEMP" "$ANDROID_HOME" || true
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          ls -l /dev/kvm
+          echo "KVM is accessible to the emulator process."
 
       - name: Verify TS58 native ABI and build debug APK
         run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon
@@ -97,20 +90,31 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save
           disable-animations: true
-          # GitHub-hosted Ubuntu runners do not expose /dev/kvm to the runner user.
-          # Force QEMU software acceleration; ANDROID_I_WANT_MY_TCG above opts the
-          # Android Emulator into its supported TCG path instead of exiting on KVM.
-          disable-linux-hw-accel: true
-          emulator-boot-timeout: 900
+          # KVM is enabled explicitly in the preceding step; do not force TCG.
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 600
           script: |
-            set -eux
+            set -eu
             adb wait-for-device
-            test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
-            # The boot property can become 1 before Android's package manager is ready.
-            timeout 300 sh -c 'until adb shell pm list packages >/dev/null 2>&1; do sleep 5; done'
+            if ! timeout 180 sh -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 3; done'; then
+              echo "::error::Android did not complete boot within 180 seconds."
+              adb devices -l || true
+              adb logcat -d -b all -t 3000 || true
+              exit 1
+            fi
+
+            # sys.boot_completed may precede system-service readiness. Probe the
+            # package service until it answers, then verify it can resolve Android.
+            if ! timeout 180 sh -c 'until adb shell cmd package list packages >/dev/null 2>&1; do sleep 3; done'; then
+              echo "::error::Android Package Manager did not become ready within 180 seconds."
+              adb shell getprop || true
+              adb logcat -d -b all -t 5000 || true
+              exit 1
+            fi
             adb devices -l
-            adb shell getprop ro.product.cpu.abi
+            test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = "x86_64"
             adb shell pm path android
+
             # Start the disposable API in this same Actions step. The runner
             # reaps orphan processes between steps, which previously killed Uvicorn.
             python backend/tests/android_emulator_api.py
