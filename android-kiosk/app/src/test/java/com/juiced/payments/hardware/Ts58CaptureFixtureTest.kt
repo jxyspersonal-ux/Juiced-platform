@@ -87,7 +87,7 @@ class Ts58CaptureFixtureTest {
 
     @Test
     fun outboundChecksumVerifierAcceptsOnlyRecoveredVendorEnvelope() {
-        val body = "7@ABCad13".toByteArray(StandardCharsets.StandardCharsets.US_ASCII)
+        val body = "7@ABCad13".toByteArray(StandardCharsets.US_ASCII)
         assertTrue(Ts58OutboundChecksumFixtureVerifier.verifyBody(body, "secret"))
         assertFalse(Ts58OutboundChecksumFixtureVerifier.verifyBody("7@ABC0000".toByteArray(), "secret"))
         assertFalse(Ts58OutboundChecksumFixtureVerifier.verifyBody(body, ""))
