@@ -584,4 +584,23 @@ class FlowTests(unittest.TestCase):
             self.assertEqual(c.execute("SELECT COUNT(*) FROM payments WHERE rental_id=?",(r["rental_id"],)).fetchone()[0],1)
             self.assertEqual(c.execute("SELECT status FROM rentals WHERE id=?",(r["rental_id"],)).fetchone()["status"],"paid")
 
+
+    def test_stripe_failed_payment_never_marks_rental_paid_and_live_event_is_rejected(self):
+        from unittest.mock import patch
+        s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30}); self.assertEqual(s,201)
+        s,r=req("/api/v1/rentals",{"quote_id":q["quote_id"],"customer_ref":"stripe-failure-test"},{"Idempotency-Key":"stripe-failure-test-01"}); self.assertEqual(s,201)
+        with app.db() as c:
+            c.execute("INSERT INTO stripe_payment_intents VALUES(?,?,?,?,?,?,?,?)",(str(__import__("uuid").uuid4()),r["rental_id"],"pi_failure_test","requires_payment_method",600,"USD",app.now(),app.now())); c.commit()
+        failed={"id":"evt_failure_test","livemode":False,"type":"payment_intent.payment_failed","data":{"object":{"id":"pi_failure_test","amount":600,"currency":"usd","status":"requires_payment_method","metadata":{"juiced_rental_id":r["rental_id"]}}}}
+        with patch("stripe_gateway.verify_webhook",return_value=failed):
+            s,b=req("/api/v1/payments/webhooks/stripe",{"event":"failure"},{"Stripe-Signature":"t=1,v1=test"})
+            self.assertEqual(s,200); self.assertEqual(b["rental_status"],"awaiting_payment")
+        with app.db() as c:
+            self.assertEqual(c.execute("SELECT status FROM rentals WHERE id=?",(r["rental_id"],)).fetchone()["status"],"awaiting_payment")
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM payments WHERE rental_id=?",(r["rental_id"],)).fetchone()[0],0)
+        live=dict(failed); live["livemode"]=True
+        with patch("stripe_gateway.verify_webhook",return_value=live):
+            s,_=req("/api/v1/payments/webhooks/stripe",{"event":"live"},{"Stripe-Signature":"t=1,v1=test"})
+            self.assertEqual(s,400)
+
 if __name__=="__main__": unittest.main()
