@@ -534,7 +534,7 @@ def test_vendor_failure_callback_without_matching_dispense_request_does_not_muta
     assert state["dispense_requested_at"] is None
     assert state["dispense_confirmed"] is False
 
-def test_vendor_callback_idempotency_ignores_json_key_order_and_whitespace(client):
+def test_vendor_heartbeat_repeats_are_not_suppressed_by_payload_fingerprint(client):
     c, sessions = client
     headers = {"Authorization": "Bearer test-vendor-callback", "Content-Type": "application/json"}
     first = c.post(
@@ -553,6 +553,33 @@ def test_vendor_callback_idempotency_ignores_json_key_order_and_whitespace(clien
     from app.models import DeviceEvent
     db = sessions()
     rows = db.query(DeviceEvent).filter_by(station_did="DID-IDEMPOTENT").all()
-    assert len(rows) == 1
+    assert len(rows) == 2
     db.close()
 
+def test_local_dispense_failure_requires_matching_delivered_command(client, monkeypatch):
+    c, sessions = client
+    monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    device={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-failed-event","name":"Failure Event","station_did":"DID-FAILED-EVENT"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-failed-event","machine_id":"machine-failed-event",
+        "station_did":"DID-FAILED-EVENT","slot_number":1,
+        "amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-failed-event")
+    rental.payment_status="succeeded"
+    db.commit()
+    db.close()
+
+    rejected=c.post("/api/v1/device/hardware/events",headers=device,json={
+        "station_did":"DID-FAILED-EVENT","event_id":"failed-unsolicited-0001",
+        "event_type":"dispense_failed","rental_id":"rental-failed-event"
+    })
+    assert rejected.status_code == 409
+    state=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
+    assert state["status"] == "awaiting_payment"
+\n
