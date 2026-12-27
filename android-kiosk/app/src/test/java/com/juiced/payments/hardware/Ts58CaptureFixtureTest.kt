@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import java.nio.charset.US_ASCII
+import java.nio.charset.StandardCharsets
 
 class Ts58CaptureFixtureTest {
     private fun fixture(chunks: List<Ts58CaptureChunk>): Ts58CaptureFixture {
@@ -38,7 +38,7 @@ class Ts58CaptureFixtureTest {
             byteArrayOf('['.code.toByte()),
             byteArrayOf(']'.code.toByte()),
             32,
-            SerialFrameIntegrityVerifier { String(it, US_ASCII).startsWith("OK:") }
+            SerialFrameIntegrityVerifier { String(it, StandardCharsets.US_ASCII).startsWith("OK:") }
         )
 
         val replay = Ts58CaptureFixtureReplay.replay(captured, profile)
@@ -46,7 +46,7 @@ class Ts58CaptureFixtureTest {
         assertEquals("5b4f4b3a3132335d", captured.rawHex())
         assertEquals(captured.rawHex(), replay.chunks.joinToString("") { it.rawHex.lowercase() })
         assertEquals(listOf("2026-12-27T15:00:00Z", "2026-12-27T15:00:01Z"), replay.chunks.map { it.capturedAtUtc })
-        assertEquals(listOf("OK:123"), replay.verifiedFrames.map { String(it, US_ASCII) })
+        assertEquals(listOf("OK:123"), replay.verifiedFrames.map { String(it, StandardCharsets.US_ASCII) })
         assertEquals(captured.expectedRawSha256, replay.rawSha256)
     }
 
@@ -87,7 +87,7 @@ class Ts58CaptureFixtureTest {
 
     @Test
     fun outboundChecksumVerifierAcceptsOnlyRecoveredVendorEnvelope() {
-        val body = "7@ABCad13".toByteArray(StandardCharsets.US_ASCII)
+        val body = "7@ABCad13".toByteArray(StandardCharsets.StandardCharsets.US_ASCII)
         assertTrue(Ts58OutboundChecksumFixtureVerifier.verifyBody(body, "secret"))
         assertFalse(Ts58OutboundChecksumFixtureVerifier.verifyBody("7@ABC0000".toByteArray(), "secret"))
         assertFalse(Ts58OutboundChecksumFixtureVerifier.verifyBody(body, ""))
