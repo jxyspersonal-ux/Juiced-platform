@@ -28,7 +28,7 @@ async def security_headers(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store"
     return response
 Base.metadata.create_all(bind=engine)
-stripe.api_key = os.getenv("STRIPE_SECRET_KEY", "")
+stripe.api_key = os.getenv("STRIPE_SECRET_KEY") or os.getenv("JUICED_STRIPE_SECRET_KEY", "")
 vendor = VendorTermsClient()
 
 
@@ -493,7 +493,7 @@ def reconcile_uncertain_hardware_command(command_id: str, body: HardwareReconcil
 @app.post("/api/v1/terminal/connection-token")
 def terminal_connection_token(device: Machine=Depends(require_station_device)):
     if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
-    location=os.getenv("STRIPE_TERMINAL_LOCATION_ID")
+    location=os.getenv("STRIPE_TERMINAL_LOCATION_ID") or os.getenv("JUICED_STRIPE_TERMINAL_LOCATION_ID")
     if not location: raise HTTPException(503,"Stripe Terminal Location is not configured")
     try:
         token=stripe.terminal.ConnectionToken.create(location=location)
@@ -532,9 +532,10 @@ def create_payment_intent(rental_id: str, device: Machine=Depends(require_statio
     rental.payment_intent_id=pi.id; db.commit()
     return {"client_secret":pi.client_secret,"amount_minor":rental.amount_minor,"currency":rental.currency,"payment_intent_id":pi.id}
 
+@app.post("/api/v1/payments/webhooks/stripe")
 @app.post("/api/v1/stripe/webhook")
 async def stripe_webhook(request: Request, background_tasks: BackgroundTasks, db: Session=Depends(get_db), stripe_signature: str | None=Header(default=None)):
-    secret=os.getenv("STRIPE_WEBHOOK_SECRET")
+    secret=os.getenv("STRIPE_WEBHOOK_SECRET") or os.getenv("JUICED_STRIPE_WEBHOOK_SECRET")
     if not secret: raise HTTPException(503,"Stripe webhook signing secret is not configured")
     try: event=stripe.Webhook.construct_event(await request.body(),stripe_signature,secret)
     except Exception: raise HTTPException(400,"Invalid Stripe webhook signature")
