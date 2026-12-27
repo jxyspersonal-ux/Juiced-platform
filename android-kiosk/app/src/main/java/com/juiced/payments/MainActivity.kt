@@ -14,6 +14,8 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import android.widget.TextView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -25,6 +27,7 @@ import com.juiced.payments.hardware.StationEventDelivery
 import com.juiced.payments.net.JuicedApi
 import com.juiced.payments.security.DeviceCredentialStore
 import com.juiced.payments.stripe.JuicedTerminalController
+import java.util.UUID
 
 /** Sandbox-first payment companion. No release actuator is exposed in this application. */
 class MainActivity : Activity() {
@@ -34,6 +37,8 @@ class MainActivity : Activity() {
     private lateinit var locationId: EditText
     private lateinit var rentalId: EditText
     private lateinit var stationDid: EditText
+    private lateinit var customerPlanSelector: Spinner
+    private val customerPlanIds = mutableListOf<String>()
     private lateinit var credentialStore: DeviceCredentialStore
     private lateinit var commandJournal: StationCommandJournal
     private lateinit var eventOutbox: StationEventOutbox
@@ -140,20 +145,59 @@ class MainActivity : Activity() {
                         { response ->
                             val plans = response.optJSONArray("plans")
                             if (plans == null) "Price catalog response is missing plans."
-                            else buildString {
-                                append("JUICED CUSTOMER RENTAL PRICES\n\n")
+                            else {
+                                val labels = mutableListOf<String>()
+                                customerPlanIds.clear()
                                 for (i in 0 until plans.length()) {
                                     val plan = plans.optJSONObject(i) ?: continue
+                                    val planId = plan.optString("plan_id")
                                     val label = plan.optString("label")
                                     val amount = plan.optInt("amount_minor", -1)
                                     val minutes = plan.optInt("duration_minutes", -1)
-                                    val duration = if (minutes == 1440) "24 hours" else minutes.toString() + " minutes"
-                                    append(label + " · $" + (amount / 100) + "." + String.format("%02d", amount % 100) + " · " + duration + "\n")
+                                    if (planId.isBlank() || amount < 0 || minutes <= 0) continue
+                                    customerPlanIds.add(planId)
+                                    val duration = if (minutes == 1440) "24 hours" else "$minutes minutes"
+                                    labels.add("$label · $${amount / 100}.${String.format("%02d", amount % 100)} · $duration")
                                 }
+                                customerPlanSelector.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, labels).also {
+                                    it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                                }
+                                if (labels.isEmpty()) "The server returned no usable rental plans."
+                                else "Loaded ${labels.size} server-priced plans. Select one and create a customer rental."
                             }
                         },
                         { error -> "Unable to load customer prices: " + error.message }
                     ))
+                }
+            }
+        })
+
+        customerPlanSelector = Spinner(this)
+        content.addView(customerPlanSelector, LinearLayout.LayoutParams(-1, 54).apply { bottomMargin = 8 })
+        content.addView(Button(this).apply {
+            text = "CREATE CUSTOMER RENTAL"
+            setOnClickListener {
+                val api = juicedApi
+                if (api == null) {
+                    show("Verify this station's HTTPS identity before creating a rental.")
+                    return@setOnClickListener
+                }
+                val planId = customerPlanIds.getOrNull(customerPlanSelector.selectedItemPosition)
+                if (planId == null) {
+                    show("Load the current rental catalog and select a plan first.")
+                    return@setOnClickListener
+                }
+                val newRentalId = UUID.randomUUID().toString().replace("-", "")
+                show("Creating rental from the server's selected plan…")
+                api.createCustomerRental(newRentalId, planId, null) { result ->
+                    result.fold(
+                        onSuccess = { rental ->
+                            rentalId.setText(rental.optString("id"))
+                            val amount = rental.optInt("amount_minor", -1)
+                            show("Rental created: ${rental.optString("id")} · ${amount / 100}.${String.format("%02d", amount % 100)}. Initialize Stripe Terminal, find the reader, then run sandbox payment.")
+                        },
+                        onFailure = { error -> show("Rental creation failed: ${error.message}") }
+                    )
                 }
             }
         })
