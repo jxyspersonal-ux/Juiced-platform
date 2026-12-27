@@ -395,6 +395,30 @@ def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine | Non
     return {"received":True,"duplicate":False,"event_type":body.event_type,
             "rental":serialize_rental(rental) if rental else None}
 
+@app.get("/api/v1/admin/hardware/reconciliation-queue", dependencies=[Depends(require_admin)])
+def list_hardware_reconciliation_queue(limit: int=100, db: Session=Depends(get_db)):
+    rows=db.scalars(
+        select(DeviceCommand)
+        .where(DeviceCommand.status.in_({"uncertain","delivered","awaiting_station"}))
+        .order_by(DeviceCommand.updated_at.desc())
+        .limit(min(max(limit,1),500))
+    ).all()
+    result=[]
+    for command in rows:
+        rental=db.get(Rental, command.rental_id)
+        result.append({
+            "command_id":command.id,"station_did":command.station_did,
+            "machine_id":command.machine_id,"operation":command.operation,
+            "status":command.status,"attempts":command.attempts,
+            "created_at":command.created_at.isoformat() if command.created_at else None,
+            "updated_at":command.updated_at.isoformat() if command.updated_at else None,
+            "result_message":command.result_message,
+            "rental":serialize_rental(rental) if rental else None,
+            "automatic_retry":False
+        })
+    return result
+
+
 @app.post("/api/v1/admin/hardware/commands/{command_id}/reconcile", dependencies=[Depends(require_admin)])
 def reconcile_uncertain_hardware_command(command_id: str, body: HardwareReconciliationCreate, db: Session=Depends(get_db)):
     """
@@ -417,9 +441,15 @@ def reconcile_uncertain_hardware_command(command_id: str, body: HardwareReconcil
     if rental.payment_status != "succeeded" or not rental.dispense_requested_at:
         raise HTTPException(409, "A successful payment and recorded dispense request are required")
     event_key=hashlib.sha256((body.station_did + ":reconcile:" + body.event_id).encode("utf-8")).hexdigest()
+    audit_payload={
+        "command_id":command.id,"rental_id":rental.id,"decision":body.decision,
+        "evidence_type":body.evidence_type,"evidence_reference":body.evidence_reference,
+        "slot_number":body.slot_number,"battery_id":body.battery_id,"notes":body.notes,
+        "automatic_retry":False
+    }
     existing=db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key))
     if existing:
-        if existing.payload.get("command_id") != command_id or existing.payload.get("decision") != body.decision:
+        if existing.payload != audit_payload:
             raise HTTPException(409, "Reconciliation event ID was reused with different evidence")
         return {"reconciled":True,"duplicate":True,"decision":body.decision,"command_status":command.status}
     if body.decision == "confirm_dispense":
@@ -446,12 +476,6 @@ def reconcile_uncertain_hardware_command(command_id: str, body: HardwareReconcil
         command.status="reconciled_no_dispense"
         command.result_message="Operator confirmed no physical dispense; automatic replay remains prohibited."
         rental.status="dispense_exception"
-    audit_payload={
-        "command_id":command.id,"rental_id":rental.id,"decision":body.decision,
-        "evidence_type":body.evidence_type,"evidence_reference":body.evidence_reference,
-        "slot_number":body.slot_number,"battery_id":body.battery_id,"notes":body.notes,
-        "automatic_retry":False
-    }
     db.add(DeviceEvent(
         event_key=event_key,station_did=body.station_did,rental_id=rental.id,
         event_type="hardware_command_reconciliation",payload=audit_payload
