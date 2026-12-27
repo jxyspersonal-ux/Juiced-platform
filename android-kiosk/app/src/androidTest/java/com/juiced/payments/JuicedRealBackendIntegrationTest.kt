@@ -25,7 +25,12 @@ class JuicedRealBackendIntegrationTest {
         val args = InstrumentationRegistry.getArguments()
         val base = requireNotNull(args.getString("juicedApiBaseUrl")) { "Missing JUICED API base URL" }
         val token = requireNotNull(args.getString("juicedDeviceToken")) { "Missing temporary station credential" }
-        val certBytes = Base64.decode(requireNotNull(args.getString("juicedApiCertB64")), Base64.DEFAULT)
+        val certB64 = requireNotNull(args.getString("juicedApiCertB64")) { "Missing JUICED API TLS certificate" }
+        assertTrue("JUICED API base URL must not be blank", base.isNotBlank())
+        assertTrue("Temporary station credential must not be blank", token.isNotBlank())
+        assertTrue("JUICED API TLS certificate must not be blank", certB64.isNotBlank())
+        val certBytes = Base64.decode(certB64, Base64.DEFAULT)
+        assertTrue("JUICED API TLS certificate decoded to zero bytes", certBytes.isNotEmpty())
         val cert = CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(certBytes))
         val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null); setCertificateEntry("juiced-ci", cert) }
         val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
