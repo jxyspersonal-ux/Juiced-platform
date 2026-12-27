@@ -582,7 +582,8 @@ def test_local_dispense_failure_requires_matching_delivered_command(client, monk
     assert rejected.status_code == 409
     state=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
     assert state["status"] == "awaiting_payment"
-\n
+
+
 
 def test_vendor_callback_event_id_is_deduplicated(client):
     c, sessions = client
@@ -596,4 +597,4 @@ def test_vendor_callback_event_id_is_deduplicated(client):
     rows=db.query(DeviceEvent).filter_by(station_did="DID-EVENT-ID").all()
     assert len(rows) == 1
     db.close()
-\n
+
