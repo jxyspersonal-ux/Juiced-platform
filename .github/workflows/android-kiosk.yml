@@ -107,7 +107,7 @@ jobs:
             adb devices -l
             test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = "x86_64"
             adb shell pm path android
-            # Start the disposable API in this same Actions step. The runner
-            # reaps orphan processes between steps, which previously killed Uvicorn.
-            python backend/tests/android_emulator_api.py
-            bash -c 'set -euo pipefail; set -a; . "$RUNNER_TEMP/juiced-android-api.env"; set +a; test -n "$JUICED_CI_API_BASE"; test -n "$JUICED_CI_DEVICE_TOKEN"; test -n "$JUICED_CI_CERT_B64"; echo "Disposable API configuration loaded (certificate bytes: ${#JUICED_CI_CERT_B64})."; gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info "-Pandroid.testInstrumentationRunnerArguments.juicedApiBaseUrl=$JUICED_CI_API_BASE" "-Pandroid.testInstrumentationRunnerArguments.juicedDeviceToken=$JUICED_CI_DEVICE_TOKEN" "-Pandroid.testInstrumentationRunnerArguments.juicedApiCertB64=$JUICED_CI_CERT_B64"'
+            # Keep API startup and Gradle instrumentation inside one shell command.
+            # This action isolates script lines and cleans orphan processes after each;
+            # starting Uvicorn on a separate line silently killed the API before tests.
+            bash -c 'set -euo pipefail; python backend/tests/android_emulator_api.py; pid=$(cat "$RUNNER_TEMP/juiced-android-api.pid"); trap "kill $pid 2>/dev/null || true" EXIT; set -a; . "$RUNNER_TEMP/juiced-android-api.env"; set +a; test -n "$JUICED_CI_API_BASE"; test -n "$JUICED_CI_DEVICE_TOKEN"; test -n "$JUICED_CI_CERT_B64"; echo "Disposable API configuration loaded (certificate bytes: ${#JUICED_CI_CERT_B64})."; gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info "-Pandroid.testInstrumentationRunnerArguments.juicedApiBaseUrl=$JUICED_CI_API_BASE" "-Pandroid.testInstrumentationRunnerArguments.juicedDeviceToken=$JUICED_CI_DEVICE_TOKEN" "-Pandroid.testInstrumentationRunnerArguments.juicedApiCertB64=$JUICED_CI_CERT_B64"'
