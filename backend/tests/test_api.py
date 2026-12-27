@@ -861,3 +861,17 @@ def test_vendor_callback_event_id_is_deduplicated(client):
     assert len(rows) == 1
     db.close()
 
+
+
+def test_public_rental_plan_catalog_exposes_all_four_prices_and_durations(client):
+    c, _ = client
+    response = c.get("/api/v1/rental-plans")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["currency"] == "usd"
+    assert [(p["plan_id"], p["amount_minor"], p["duration_minutes"]) for p in payload["plans"]] == [
+        ("30_minutes", 600, 30),
+        ("1_hour", 900, 60),
+        ("2_hours", 1500, 120),
+        ("all_day", 3000, 1440),
+    ]
