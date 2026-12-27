@@ -300,3 +300,31 @@ def test_legacy_shared_token_cannot_access_station_scoped_routes(isolated_client
     # The provisioned station credential continues to work.
     station_headers = {"Authorization": "Bearer " + issued["token"]}
     assert c.get("/api/v1/device/identity", headers=station_headers).status_code == 200
+
+
+def test_terminal_connection_token_accepts_legacy_staging_env_names(isolated_client, monkeypatch):
+    c, _ = isolated_client
+    issued = create_station(c, "machine-terminal-alias", "DID-TERMINAL-ALIAS")
+    monkeypatch.setenv("JUICED_STRIPE_SECRET_KEY", "sk_test_" + "x" * 32)
+    monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+    monkeypatch.setenv("JUICED_STRIPE_TERMINAL_LOCATION_ID", "tml_test_location")
+    monkeypatch.delenv("STRIPE_TERMINAL_LOCATION_ID", raising=False)
+    monkeypatch.setattr(main_module.stripe.terminal.ConnectionToken, "create",
+        lambda **kwargs: SimpleNamespace(secret="pst_test_connection_secret"))
+    response = c.post("/api/v1/terminal/connection-token",
+        headers={"Authorization": "Bearer " + issued["token"]})
+    assert response.status_code == 200
+    assert response.json() == {"secret": "pst_test_connection_secret"}
+    assert c.post("/api/v1/terminal/connection-token").status_code == 401
+
+
+def test_legacy_staging_webhook_path_accepts_legacy_secret_env_name(isolated_client, monkeypatch):
+    c, _ = isolated_client
+    monkeypatch.setenv("JUICED_STRIPE_WEBHOOK_SECRET", "whsec_" + "x" * 32)
+    monkeypatch.delenv("STRIPE_WEBHOOK_SECRET", raising=False)
+    response = c.post("/api/v1/payments/webhooks/stripe", content=b"{}",
+        headers={"Stripe-Signature": "invalid"})
+    # 400 proves the compatibility route and JUICED_ secret alias were reached;
+    # 404 would mean the configured Stripe destination still targets a missing route,
+    # while 503 would mean the signing-secret alias was not read.
+    assert response.status_code == 400
