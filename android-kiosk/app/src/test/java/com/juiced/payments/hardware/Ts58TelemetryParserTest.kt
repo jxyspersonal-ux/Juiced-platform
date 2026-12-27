@@ -77,7 +77,7 @@ class Ts58TelemetryParserTest {
         val first = mapper.mapVerifiedPayload("DID-1", "ACT:heartbeat;STATUS:0;CSQ:21;", { null })
         val second = mapper.mapVerifiedPayload("DID-1", "ACT:heartbeat;STATUS:0;CSQ:21;", { null })
         assertEquals("heartbeat", first.event?.getString("event_type"))
-        assertNotEquals(first.event?.getString("event_id"), second.event?.getString("event_id"))
+        assertTrue(first.event?.getString("event_id") != second.event?.getString("event_id"))
         assertEquals("DID-1", first.event?.getString("station_did"))
     }
 
