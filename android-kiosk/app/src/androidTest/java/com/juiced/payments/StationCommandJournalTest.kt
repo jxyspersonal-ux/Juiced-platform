@@ -61,4 +61,30 @@ class StationCommandJournalTest {
         assertEquals(StationCommandJournal.State.CONFIRMED, journal.get("cmd-4")?.state)
         assertFalse(journal.claimForExecution("cmd-4"))
     }
+
+    @Test fun corruptedJournalStateFailsClosed() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.getSharedPreferences("juiced_station_command_journal_v1", 0).edit()
+            .putString("command:cmd-corrupt", """{"commandId":"cmd-corrupt","payloadHash":"$hash","state":"UNKNOWN_STATE"}""")
+            .commit()
+        try {
+            StationCommandJournal(context).recoverInterruptedExecutions()
+            fail("Expected corrupt journal state to fail closed")
+        } catch (_: IllegalStateException) {
+            // Expected: do not accept commands when recovery cannot validate its journal.
+        }
+    }
+
+    @Test fun mismatchedJournalIdentityFailsClosed() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.getSharedPreferences("juiced_station_command_journal_v1", 0).edit()
+            .putString("command:cmd-key", """{"commandId":"cmd-other","payloadHash":"$hash","state":"RECEIVED"}""")
+            .commit()
+        try {
+            StationCommandJournal(context).recoverInterruptedExecutions()
+            fail("Expected journal key mismatch to fail closed")
+        } catch (_: IllegalStateException) {
+            // Expected: key and embedded command identity must agree.
+        }
+    }
 }
