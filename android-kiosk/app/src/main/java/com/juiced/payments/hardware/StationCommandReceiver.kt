@@ -1,6 +1,5 @@
 package com.juiced.payments.hardware
 
-import com.juiced.payments.net.JuicedApi
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -12,7 +11,7 @@ import java.security.MessageDigest
  */
 class StationCommandReceiver(
     private val journal: StationCommandJournal,
-    private val api: JuicedApi
+    private val acknowledge: (String, String, (Result<JSONObject>) -> Unit) -> Unit
 ) {
     fun persistAndAcknowledge(
         command: JSONObject,
@@ -24,7 +23,7 @@ class StationCommandReceiver(
         val hash = sha256(canonical(command))
         journal.recordReceived(commandId, hash)
         // ACK is deliberately after the synchronous durable journal commit.
-        api.acknowledgeLocalHardwareCommand(commandId, stationDid, callback)
+        acknowledge(commandId, stationDid, callback)
     }
 
     private fun sha256(value: String): String =
