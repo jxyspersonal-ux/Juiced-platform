@@ -27,9 +27,40 @@ class Ts58ProtocolCodecTest {
     }
 
     @Test
+    fun authenticatedFrameRejectsMissingSecret() {
+        assertThrows(IllegalArgumentException::class.java) {
+            Ts58ProtocolCodec.authenticatedFrame(7, "ABC", "")
+        }
+    }
+
+    @Test
+    fun authenticatedFrameRejectsNegativeCommandId() {
+        assertThrows(IllegalArgumentException::class.java) {
+            Ts58ProtocolCodec.authenticatedFrame(-1, "ABC", "secret")
+        }
+    }
+
+    @Test
+    fun batteryWorkflowPayloadRejectsBlankOpaqueToken() {
+        assertThrows(IllegalArgumentException::class.java) {
+            Ts58ProtocolCodec.batteryWorkflowPayload(1730000000L, "  ")
+        }
+    }
+
+    @Test
     fun driverRefusesUnverifiedCommandIdsBeforeWriting() {
         var writes = 0
         val driver = Ts58HardwareDriver(Ts58SerialTransport { writes++ }, { "secret" })
+        assertThrows(IllegalStateException::class.java) {
+            driver.sendAuthenticated(7, "ABC")
+        }
+        assertEquals(0, writes)
+    }
+
+    @Test
+    fun driverRefusesMissingStationSecretBeforeWriting() {
+        var writes = 0
+        val driver = Ts58HardwareDriver(Ts58SerialTransport { writes++ }, { null }, setOf(7))
         assertThrows(IllegalStateException::class.java) {
             driver.sendAuthenticated(7, "ABC")
         }
