@@ -11,11 +11,22 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MainActivitySmokeTest {
     @Test
-    fun launchesSandboxPaymentScreen() {
+    fun launchesTs58DiagnosticScreen() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val root = activity.findViewById<ViewGroup>(android.R.id.content)
-                assertTrue("JUICED sandbox title should be visible", containsText(root, "JUICED PAYMENTS"))
+                assertTrue(
+                    "JUICED TS58 diagnostic title should be visible",
+                    containsText(root, "JUICED TS58 DIAGNOSTICS")
+                )
+                assertTrue(
+                    "Diagnostic build identifier should be visible",
+                    containsText(root, "0.1.1-diagnostic")
+                )
+                assertTrue(
+                    "Read-only serial diagnostic action should be visible",
+                    containsText(root, "RUN READ-ONLY TS58 SERIAL DIAGNOSTIC")
+                )
             }
         }
     }
