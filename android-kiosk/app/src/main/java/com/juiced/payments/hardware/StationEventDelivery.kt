@@ -18,10 +18,11 @@ class StationEventDelivery(
             return
         }
         api.reportHardwareEvent(next.payload) { result ->
-            result.onSuccess {
+            val finalized = result.mapCatching {
                 outbox.markDelivered(next.eventId)
+                it
             }
-            callback(result)
+            callback(finalized)
         }
     }
 }
