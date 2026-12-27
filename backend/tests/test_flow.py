@@ -574,7 +574,7 @@ class FlowTests(unittest.TestCase):
         s,r=req("/api/v1/rentals",{"quote_id":q["quote_id"],"customer_ref":"stripe-webhook-test"},{"Idempotency-Key":"stripe-webhook-test-01"}); self.assertEqual(s,201)
         with app.db() as c:
             c.execute("INSERT INTO stripe_payment_intents VALUES(?,?,?,?,?,?,?,?)",(str(__import__("uuid").uuid4()),r["rental_id"],"pi_webhook_test","requires_payment_method",600,"USD",app.now(),app.now())); c.commit()
-        event={"id":"evt_webhook_test","type":"payment_intent.succeeded","data":{"object":{"id":"pi_webhook_test","amount":600,"amount_received":600,"currency":"usd","status":"succeeded","metadata":{"juiced_rental_id":r["rental_id"]}}}}
+        event={"id":"evt_webhook_test","livemode":False,"type":"payment_intent.succeeded","data":{"object":{"id":"pi_webhook_test","amount":600,"amount_received":600,"currency":"usd","status":"succeeded","metadata":{"juiced_rental_id":r["rental_id"]}}}}
         with patch("stripe_gateway.verify_webhook",return_value=event):
             s,b=req("/api/v1/payments/webhooks/stripe",{"ignored":"parsed but raw body is verified by Stripe SDK"},{"Stripe-Signature":"t=1,v1=test"})
             self.assertEqual(s,200); self.assertEqual(b["rental_status"],"paid")
