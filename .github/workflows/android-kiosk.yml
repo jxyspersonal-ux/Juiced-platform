@@ -103,6 +103,8 @@ jobs:
             set -eux
             adb wait-for-device
             test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+            # The boot property can become 1 before Android's package manager is ready.
+            timeout 300 sh -c 'until adb shell pm list packages >/dev/null 2>&1; do sleep 5; done'
             adb devices -l
             adb shell getprop ro.product.cpu.abi
             adb shell pm path android
