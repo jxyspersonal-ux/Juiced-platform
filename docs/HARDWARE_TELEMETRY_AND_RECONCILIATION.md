@@ -38,3 +38,19 @@ A `confirm_no_dispense` decision sets the command to `reconciled_no_dispense` an
 - Physical hardware validation.
 
 Until those are complete, do not enable local hardware dispatch or add an actuator call to the telemetry pipeline.
+
+
+## Testable serial-frame verification layer
+
+`SerialFrameDecoder` is an incremental, bounded framing component. It supports caller-supplied start/end delimiters and a caller-supplied integrity verifier, preserves partial frames across reads, separates concatenated frames, rejects integrity failures and oversized frames, and can be reset after a transport interruption.
+
+There is intentionally **no production TS58 receive profile**. The current evidence describes parts of the supplier's transmit path; it does not establish the receive delimiter rules, checksum coverage/order, whether a receive checksum includes a secret, or the telemetry acknowledgement envelope. The decoder's unit tests use synthetic delimiters and a synthetic verifier strictly to validate buffering, boundary handling, bounded recovery, and verifier invocation. Those fixtures are not claims about TS58 firmware.
+
+Before a TS58 profile can be added, capture supplier-approved receive bytes from the target controller and obtain confirmation of:
+- start/end framing and escaping rules;
+- maximum frame size and whether multiple frames can be coalesced;
+- checksum algorithm, byte/character representation, covered byte range, and any secret inclusion;
+- response/acknowledgement semantics for each telemetry action;
+- whether the UART is shared with or owned by the supplier service.
+
+Only then should a TS58-specific verifier and golden byte fixtures be added, followed by hardware-in-loop validation. The decoder is not wired to UART or telemetry ingestion and cannot enable actuator dispatch.
