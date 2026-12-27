@@ -383,7 +383,29 @@ def test_local_hardware_events_reconcile_stripe_dispense_and_return(client, monk
 
     polled=c.get("/api/v1/device/hardware/commands?station_did=DID-LOCAL",headers=device)
     assert polled.status_code == 200
-    assert polled.json()["commands"][0]["operation"] == "release_slot"
+    command_payload=polled.json()["commands"][0]
+    assert command_payload["operation"] == "release_slot"
+
+    # A lost poll response is recovered by polling again: the same command ID
+    # and payload are replayed rather than consumed or replaced.
+    replay=c.get("/api/v1/device/hardware/commands?station_did=DID-LOCAL",headers=device)
+    assert replay.status_code == 200
+    assert replay.json()["commands"][0] == command_payload
+
+    # Station acknowledges only after durably recording command_id locally.
+    ack_url=f"/api/v1/device/hardware/commands/{command_payload['command_id']}/ack?station_did=DID-LOCAL"
+    acknowledged=c.post(ack_url,headers=device)
+    assert acknowledged.status_code == 200
+    assert acknowledged.json()["physical_dispense_confirmed"] is False
+    duplicate_ack=c.post(ack_url,headers=device)
+    assert duplicate_ack.status_code == 200
+    assert duplicate_ack.json()["duplicate"] is True
+
+    # A lost acknowledgement response is also recoverable: the same command
+    # remains visible until the physical result is reported.
+    after_ack=c.get("/api/v1/device/hardware/commands?station_did=DID-LOCAL",headers=device)
+    assert after_ack.status_code == 200
+    assert after_ack.json()["commands"][0] == command_payload
 
     dispense=c.post("/api/v1/device/hardware/events",headers=device,json={
         "station_did":"DID-LOCAL","event_id":"device-dispense-0001",
