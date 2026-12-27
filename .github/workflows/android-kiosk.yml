@@ -111,3 +111,17 @@ jobs:
             # This action isolates script lines and cleans orphan processes after each;
             # starting Uvicorn on a separate line can kill the API before tests.
             bash -c 'set -euo pipefail; python backend/tests/android_emulator_api.py; pid=$(cat "$RUNNER_TEMP/juiced-android-api.pid"); trap "kill $pid 2>/dev/null || true" EXIT; set -a; . "$RUNNER_TEMP/juiced-android-api.env"; set +a; test -n "$JUICED_CI_API_BASE"; test -n "$JUICED_CI_DEVICE_TOKEN"; test -n "$JUICED_CI_CERT_B64"; echo "Disposable API configuration loaded (certificate bytes: ${#JUICED_CI_CERT_B64})."; echo "::add-mask::$JUICED_CI_DEVICE_TOKEN"; echo "::add-mask::$JUICED_CI_CERT_B64"; gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info "-Pandroid.testInstrumentationRunnerArguments.juicedApiBaseUrl=$JUICED_CI_API_BASE" "-Pandroid.testInstrumentationRunnerArguments.juicedDeviceToken=$JUICED_CI_DEVICE_TOKEN" "-Pandroid.testInstrumentationRunnerArguments.juicedApiCertB64=$JUICED_CI_CERT_B64"'
+
+      # Always retain raw JUnit XML and the human-readable Android test report,
+      # including on failure, so emulator regressions can be diagnosed precisely.
+      - name: Upload Android instrumentation test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: juiced-android-instrumentation-reports
+          path: |
+            android-kiosk/app/build/outputs/androidTest-results/connected/**/*.xml
+            android-kiosk/app/build/reports/androidTests/connected/**
+            android-kiosk/app/build/outputs/connected_android_test_additional_output/**
+          if-no-files-found: warn
+          retention-days: 14
