@@ -416,7 +416,7 @@ def list_hardware_reconciliation_queue(limit: int=100, db: Session=Depends(get_d
             "rental":serialize_rental(rental) if rental else None,
             "automatic_retry":False
         })
-    return result
+    return {"items":result,"automatic_retry":False}
 
 
 @app.post("/api/v1/admin/hardware/commands/{command_id}/reconcile", dependencies=[Depends(require_admin)])
