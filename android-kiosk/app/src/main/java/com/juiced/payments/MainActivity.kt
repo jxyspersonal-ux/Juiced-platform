@@ -90,31 +90,37 @@ class MainActivity : Activity() {
         content.addView(Button(this).apply {
             text = "RUN READ-ONLY TS58 SERIAL DIAGNOSTIC"
             setOnClickListener {
-                // Local metadata collection must remain available before station
-                // provisioning. This step never opens a serial port or sends bytes.
+                // This button is deliberately local-only. It never reads credentials,
+                // constructs an API client, or attempts an authenticated request.
+                val report = Ts58SerialDiagnostics.collect(this@MainActivity)
+                show(
+                    "LOCAL READ-ONLY TS58 DIAGNOSTIC (not uploaded)\\n" +
+                    "No payment-device token is needed for this check.\\n" +
+                    "No serial port was opened and no bytes were sent.\\n\\n" +
+                    report.toString(2)
+                )
+            }
+        })
+        content.addView(Button(this).apply {
+            text = "UPLOAD DIAGNOSTIC (REQUIRES STATION TOKEN)"
+            setOnClickListener {
                 val did = stationDid.text.toString().trim()
                 val token = deviceToken.text.toString().trim()
-                val report = Ts58SerialDiagnostics.collect(this@MainActivity)
                 if (token.isBlank() || did.isBlank()) {
-                    show(
-                        "LOCAL READ-ONLY TS58 DIAGNOSTIC (not uploaded)\\n" +
-                        "No payment-device token is needed for this local check.\\n" +
-                        "Enter the station DID and provision a token later to upload it.\\n\\n" +
-                        report.toString(2)
-                    )
+                    show("Station DID and station-specific token are required only for upload.")
                     return@setOnClickListener
                 }
-                val api = juicedApi ?: runCatching {
-                    JuicedApi(apiUrl.text.toString().trim(), token).also { juicedApi = it }
-                }.getOrElse {
+                val report = Ts58SerialDiagnostics.collect(this@MainActivity)
+                val api = runCatching { JuicedApi(apiUrl.text.toString().trim(), token) }.getOrElse {
                     show("API configuration error: ${it.message}")
                     return@setOnClickListener
                 }
                 api.uploadSerialDiagnostics(did, report) { result ->
                     show(result.fold(
-                        { "Read-only serial diagnostic uploaded. No serial port was opened and no bytes were sent." },
+                        { "Read-only diagnostic uploaded successfully." },
                         { "Diagnostic upload failed: ${it.message}" }
                     ))
+                    api.close()
                 }
             }
         })
