@@ -50,6 +50,8 @@ class Machine(Base):
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
     station_did: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+    hardware_model: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    hardware_serial_number: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
     location_name: Mapped[str] = mapped_column(String(160), default="Unassigned")
     status: Mapped[str] = mapped_column(String(40), default="unconfigured")
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
