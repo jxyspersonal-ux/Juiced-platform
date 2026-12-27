@@ -1,5 +1,7 @@
 package com.juiced.payments.hardware
 
+import java.nio.charset.StandardCharsets
+
 /**
  * Parses the documented semicolon-delimited TS58 serial telemetry payload
  * AFTER transport framing has been removed by a separately verified layer.
@@ -9,6 +11,8 @@ package com.juiced.payments.hardware
  */
 object Ts58TelemetryParser {
     private val supportedActs = setOf("heartbeat", "return_back", "return_key")
+    const val MAX_PAYLOAD_BYTES = 512
+    const val MAX_FIELDS = 32
 
     data class Message(val act: String, val fields: Map<String, String>) {
         fun intOrNull(name: String): Int? = fields[name]?.toIntOrNull()
@@ -16,9 +20,14 @@ object Ts58TelemetryParser {
 
     fun parse(payload: String): Message {
         require(payload.isNotBlank()) { "Serial telemetry payload is empty" }
+        require(payload.toByteArray(StandardCharsets.UTF_8).size <= MAX_PAYLOAD_BYTES) {
+            "Serial telemetry payload exceeds $MAX_PAYLOAD_BYTES bytes"
+        }
         val normalized = payload.trim().removeSuffix("\r\n").removeSuffix("\r").removeSuffix("\n")
+        val segments = normalized.split(';').filter { it.isNotBlank() }
+        require(segments.size <= MAX_FIELDS) { "Serial telemetry contains more than $MAX_FIELDS fields" }
         val fields = linkedMapOf<String, String>()
-        normalized.split(';').forEach { segment ->
+        segments.forEach { segment ->
             val part = segment.trim()
             if (part.isNotEmpty()) {
                 val separator = part.indexOf(':')
