@@ -785,6 +785,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise APIError(400,"Stripe webhook signature verification failed")
                 event_type=event.get("type")
                 event_id=event.get("id")
+                if event.get("livemode") is not False:
+                    raise APIError(400,"Only Stripe test-mode webhook events are accepted")
                 obj=event.get("data",{}).get("object",{})
                 metadata=obj.get("metadata") or {}
                 rid=metadata.get("juiced_rental_id")
@@ -805,7 +807,7 @@ class Handler(BaseHTTPRequestHandler):
                         audit(c,"payment_provider","stripe","payment_intent.failed","rental",rid,{"event_ref":event_id,"payment_intent_id":payment_intent_id})
                         c.commit()
                         return self.send_json(200,{"received":True,"rental_status":r["status"],"payment_status":"failed"})
-                    received=obj.get("amount_received",obj.get("amount",-1))
+                    received=obj.get("amount_received",-1)
                     if int(received) != r["amount_minor"] or obj.get("status") != "succeeded":
                         raise APIError(409,"Stripe has not confirmed the full rental amount")
                     event_match=c.execute("SELECT * FROM payments WHERE event_ref=?",(event_id,)).fetchone()
