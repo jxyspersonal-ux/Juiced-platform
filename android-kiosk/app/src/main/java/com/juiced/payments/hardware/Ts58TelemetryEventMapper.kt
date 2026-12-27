@@ -2,6 +2,7 @@ package com.juiced.payments.hardware
 
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.util.UUID
 
 /**
  * Converts only parsed, already-framed telemetry into API event records.
@@ -18,7 +19,7 @@ class Ts58TelemetryEventMapper {
     ): Mapping {
         require(stationDid.length in 2..120) { "Invalid station DID" }
         val message = Ts58TelemetryParser.parse(payload)
-        val eventId = stableEventId(stationDid, payload)
+        val eventId = stableEventId(stationDid, payload, message.act)
         return when (message.act) {
             "heartbeat" -> Mapping(
                 JSONObject()
