@@ -54,7 +54,7 @@ el("copyCredential").onclick=async()=>{
  try{await navigator.clipboard.writeText(value);el("message").textContent="Station credential copied to clipboard."}
  catch(e){el("message").textContent="Clipboard access unavailable; select and copy the token manually."}
 };
-const v=summary.vendor;el("vendor").textContent="Configured: "+v.configured+"; HTTPS: "+v.https+"; enabled: "+v.enabled+"; request format verified: "+v.request_format_verified+"; live command allowed: "+v.live_commands_allowed+". "+(v.blocked_reason||"");
+const v=summary.vendor;const releaseEnabled=summary.hardware_release_enabled===true;el("vendor").textContent="Hardware release safety gate: "+(releaseEnabled?"ENABLED":"LOCKED (default)")+". Vendor configured: "+v.configured+"; HTTPS: "+v.https+"; enabled: "+v.enabled+"; request format verified: "+v.request_format_verified+"; live command allowed: "+v.live_commands_allowed+". "+(v.blocked_reason||"");
 el("message").textContent="Dashboard data refreshed.";
 }catch(e){el("message").textContent=e.message}}
 el("machineForm").onsubmit=async e=>{e.preventDefault();try{const f=new FormData(e.target);await post("/api/v1/admin/machines",{id:f.get("id"),name:f.get("name"),location_name:f.get("location_name")||"Unassigned",station_did:f.get("station_did")||null});el("message").textContent="Machine registered.";e.target.reset();refresh()}catch(err){el("message").textContent=err.message}};
