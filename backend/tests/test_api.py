@@ -904,3 +904,66 @@ def test_admin_rental_creation_uses_server_side_plan_price_and_duration(client):
         "plan_id": "30_minutes", "amount_minor": 1
     })
     assert mismatch.status_code == 422
+
+
+def test_customer_rental_uses_server_plan_and_station_identity(client):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-customer-a","name":"Customer Station A","station_did":"DID-CUSTOMER-A"
+    })
+    device=station_device_headers(c,admin,"machine-customer-a")
+    response=c.post("/api/v1/device/rentals",headers=device,json={
+        "id":"rental-customer-a-001","plan_id":"all_day","slot_number":4,"cable_type":2
+    })
+    assert response.status_code == 200, response.text
+    data=response.json()
+    assert data["machine_id"] == "machine-customer-a"
+    assert data["station_did"] == "DID-CUSTOMER-A"
+    assert data["amount_minor"] == 3000
+    assert data["duration_minutes"] == 1440
+    assert data["status"] == "awaiting_payment"
+    assert data["payment_status"] == "pending"
+    db=sessions()
+    saved=db.get(Rental,"rental-customer-a-001")
+    assert saved.machine_id == "machine-customer-a"
+    assert saved.amount_minor == 3000
+    db.close()
+
+
+def test_customer_rental_rejects_unknown_plan_and_customer_price_fields(client):
+    c, _ = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-customer-b","name":"Customer Station B","station_did":"DID-CUSTOMER-B"
+    })
+    device=station_device_headers(c,admin,"machine-customer-b")
+    unknown=c.post("/api/v1/device/rentals",headers=device,json={
+        "id":"rental-customer-b-001","plan_id":"custom_99"
+    })
+    assert unknown.status_code == 422
+    tampered=c.post("/api/v1/device/rentals",headers=device,json={
+        "id":"rental-customer-b-002","plan_id":"30_minutes","amount_minor":1,"duration_minutes":999
+    })
+    assert tampered.status_code == 422
+
+
+def test_customer_rental_requires_station_credential_and_cannot_cross_station(client):
+    c, _ = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-customer-c","name":"Customer Station C","station_did":"DID-CUSTOMER-C"
+    })
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-customer-d","name":"Customer Station D","station_did":"DID-CUSTOMER-D"
+    })
+    station_c=station_device_headers(c,admin,"machine-customer-c")
+    station_d=station_device_headers(c,admin,"machine-customer-d")
+    payload={"id":"rental-customer-c-001","plan_id":"1_hour"}
+    assert c.post("/api/v1/device/rentals",json=payload).status_code == 401
+    created=c.post("/api/v1/device/rentals",headers=station_c,json=payload)
+    assert created.status_code == 200
+    assert created.json()["machine_id"] == "machine-customer-c"
+    # The rental status endpoint is scoped to the authenticated station.
+    cross=c.get("/api/v1/rentals/rental-customer-c-001",headers=station_d)
+    assert cross.status_code == 404
