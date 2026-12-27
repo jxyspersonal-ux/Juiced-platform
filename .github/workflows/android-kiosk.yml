@@ -12,6 +12,12 @@ on:
       - ".github/workflows/android-kiosk.yml"
   workflow_dispatch:
 
+# Keep one emulator job per branch. Superseded pushes cancel stale runs
+# instead of competing for the same hosted KVM/emulator capacity.
+concurrency:
+  group: android-kiosk-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
