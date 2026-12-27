@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.juiced.payments.hardware.StationCommandJournal
 import com.juiced.payments.hardware.StationCommandReceiver
+import com.juiced.payments.hardware.StationEventOutbox
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -138,5 +139,70 @@ class StationCommandJournalTest {
         }
         assertEquals(0, acknowledgments)
         assertNull(journal.get("cmd-unsafe"))
+    }
+
+    private fun eventOutbox(): StationEventOutbox {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.getSharedPreferences("juiced_station_event_outbox_v1", 0).edit().clear().commit()
+        return StationEventOutbox(context)
+    }
+
+    private fun sampleEvent(id: String = "event-12345678") = JSONObject()
+        .put("station_did", "station-1")
+        .put("event_id", id)
+        .put("event_type", "dispense_confirmed")
+        .put("rental_id", "rental-12345678")
+        .put("slot_number", 2)
+        .put("payload", JSONObject().put("sensor", "verified"))
+
+    @Test fun eventOutboxPersistsStableIdentityAcrossRestart() {
+        val outbox = eventOutbox()
+        val event = sampleEvent()
+        outbox.enqueue(event)
+        val restarted = StationEventOutbox(
+            InstrumentationRegistry.getInstrumentation().targetContext
+        )
+        val pending = restarted.pending()
+        assertEquals(1, pending.size)
+        assertEquals("event-12345678", pending.single().eventId)
+        assertEquals(event.toString(), pending.single().payload.toString())
+    }
+
+    @Test fun eventIdCannotBeReusedForDifferentPayload() {
+        val outbox = eventOutbox()
+        outbox.enqueue(sampleEvent())
+        try {
+            outbox.enqueue(sampleEvent().put("slot_number", 3))
+            fail("Expected event ID payload conflict")
+        } catch (_: IllegalStateException) {
+            // Expected: retries must preserve the original event body.
+        }
+    }
+
+    @Test fun eventRemainsQueuedUntilServerAcknowledgment() {
+        val outbox = eventOutbox()
+        val event = sampleEvent()
+        outbox.enqueue(event)
+        // A simulated timeout does not call markDelivered, so retry is byte-for-byte stable.
+        val retry = outbox.pending().single()
+        assertEquals(event.toString(), retry.payload.toString())
+        assertEquals("event-12345678", retry.eventId)
+        outbox.markDelivered(retry.eventId)
+        assertTrue(outbox.pending().isEmpty())
+        outbox.markDelivered(retry.eventId) // idempotent acknowledgment handling
+        assertTrue(outbox.pending().isEmpty())
+    }
+
+    @Test fun corruptEventOutboxFailsClosed() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.getSharedPreferences("juiced_station_event_outbox_v1", 0).edit()
+            .putString("event:event-corrupt1", "not-json")
+            .commit()
+        try {
+            StationEventOutbox(context).pending()
+            fail("Expected corrupted outbox to fail closed")
+        } catch (_: IllegalStateException) {
+            // Expected: don't discard events whose delivery state cannot be trusted.
+        }
     }
 }
