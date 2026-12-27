@@ -7,9 +7,30 @@ Checkpoint branch: backup/handoff-2026-12-27
 ## Purpose
 This file preserves the current engineering state, decisions, constraints, and next actions so work can resume without relying on chat history.
 
-## Latest reported change
-The user reports a read-only UART reporting correction in commit `20ef105`: a full receive buffer is now reported as `mayHaveMoreData`, not as definitely truncated. This is semantically correct because a full buffer only indicates that additional bytes may remain unread; it does not prove truncation. The user reports that the updated Android workflow has been queued.
-Verification caveat: the GitHub repository search available during this checkpoint did not return commit `20ef105` or a `mayHaveMoreData` match. Do not claim this commit or its CI results are verified until the commit is located in the repository and the workflow run is inspected.
+## Verified latest change
+Commit `20ef10578094e8e88eee8dee7631a8bd0bc28238` is present in this repository on branch `work/ts58-independent-hardware-probe`.
+- Commit: https://github.com/jxyspersonal-ux/Juiced-platform/commit/20ef10578094e8e88eee8dee7631a8bd0bc28238
+- Message: `fix(hardware): clarify bounded UART read completeness`
+- File: `android-kiosk/app/src/main/java/com/juiced/payments/hardware/Ts58ReadOnlySerialTransport.kt`
+- Change: `Capture(val bytes: ByteArray, val truncated: Boolean)` becomes `Capture(val bytes: ByteArray, val mayHaveMoreData: Boolean)`.
+- The implementation sets the flag when `result.size == maxBytes` and documents that a full buffer may mean more bytes remain; one nonblocking read cannot prove truncation.
+- Review conclusion: naming is more accurate and avoids claiming data loss without evidence.
+
+## CI verification for commit 20ef105
+Observed from GitHub Actions on 2026-12-27:
+- Backend tests run #396, run ID `52140492316`, pull_request event: COMPLETED / SUCCESS.
+- Its job completed all steps successfully, including backend tests, real HTTP station API smoke test, backend container image build, and Docker Compose validation.
+- Android kiosk build run #329, run ID `52140486622`, push event: IN PROGRESS at last poll.
+- Android kiosk build run #330, run ID `52140492308`, pull_request event: IN PROGRESS at last poll.
+- In both Android runs, completed successfully: Java/Gradle setup, Android SDK verification, KVM setup, TS58 native ABI/debug APK build, TS58 protocol unit tests, debug APK upload, and integration dependency installation.
+- In both Android runs, `Run Android emulator smoke test` was still IN PROGRESS at last poll. Therefore Android workflow is NOT YET VERIFIED end-to-end.
+- APK artifact from run #329: `juiced-android-kiosk-debug`, artifact ID `17988371939`, size 15,935,156 bytes, SHA-256 `eb61bb7421aa9c01279a121491deeff3b7df99662a3625aba959e901ee1c162a`, expires 2027-01-26.
+- APK artifact from run #330: `juiced-android-kiosk-debug`, artifact ID `17988760607`, size 15,935,157 bytes, SHA-256 `8478b4c2289f7ad3b005a19dae3920b5d2b41aa5dad73d5ed3abf0bbf1d05404`, expires 2027-01-26.
+- Workflow job-log download returned a transient/not-found error while the job was still running; retry after completion if diagnostics are needed.
+- No combined commit status entries were returned by the status endpoint; use workflow run/job conclusions as the current CI evidence.
+
+## Branch integration caution
+A compare of `main` against `work/ts58-independent-hardware-probe` reported `diverged`, with the work branch 313 commits ahead and 13 commits behind, merge base `f5d4ac2169b4ba3a1485e6a14229f50d285d265c`. Do NOT merge or rebase this branch blindly. The difference is broad and needs a deliberate review/reconciliation plan before any integration. Keep changes isolated until reviewed.
 
 ## Last repository state observed
 The latest commit returned by the repository's recent-commit search on 2026-12-27 was:
@@ -28,13 +49,14 @@ JUICED is a multi-location power-bank rental platform combining Android kiosk so
 Engineering priority is a reliable software foundation and auditable rental/payment lifecycle before enabling physical dispensing.
 
 ## Current engineering priorities
-1. Locate and verify reported commit `20ef105` in the intended repository/branch.
-2. Inspect the queued Android workflow: build, protocol/unit tests, instrumentation/JUnit reports, emulator smoke test, and APK artifact. Record exact run IDs, outcomes, failing test names, and artifact identifiers.
-3. Validate the receive-only TS58 capture and replay path using supplier-approved raw byte captures.
-4. Preserve raw bytes, timestamps, capture metadata, fixture provenance, and integrity hashes; replay immutable fixtures through the decoder and validate deterministically.
-5. Keep inbound framing, response boundaries, and checksum rules marked UNVERIFIED until grounded in supplier-approved captures or authoritative protocol documentation.
-6. Continue backend/API, Android kiosk, dashboard/kiosk UI, and Stripe sandbox validation without enabling live operations.
-7. Resolve secure station-bound credential provisioning (station bearer token and device identifier) through the approved provisioning flow; never commit credentials.
+1. Re-poll Android runs #329 and #330 for final conclusions; inspect emulator smoke logs and JUnit/instrumentation reports.
+2. Preserve both APK artifacts and record which build is the intended release candidate; do not install on physical TS58 until release gates and explicit approval.
+3. Review why the TS58 work branch is 313 commits ahead / 13 behind main; prepare a safe, reviewed integration plan without blind merge/rebase.
+4. Validate the receive-only TS58 capture and replay path using supplier-approved raw byte captures.
+5. Preserve raw bytes, timestamps, capture metadata, fixture provenance, and integrity hashes; replay immutable fixtures through the decoder and validate deterministically.
+6. Keep inbound framing, response boundaries, and checksum rules marked UNVERIFIED until grounded in supplier-approved captures or authoritative protocol documentation.
+7. Continue backend/API, Android kiosk, dashboard/kiosk UI, and Stripe sandbox validation without enabling live operations.
+8. Resolve secure station-bound credential provisioning (station bearer token and device identifier) through the approved provisioning flow; never commit credentials.
 
 ## Hard safety and scope constraints
 - Hardware writes and dispatch remain DISABLED.
@@ -70,9 +92,10 @@ For every engineering change, record:
 Never label a change verified based only on a queued workflow.
 
 ## Immediate resume checklist
-- Fetch repository branches and locate `20ef105`; confirm whether it belongs to this repository and whether it is reachable from the current branch.
-- Inspect the workflow run triggered by that commit and capture exact build/test/emulator outcomes.
-- If the commit cannot be found, ask for the correct repository/branch or commit URL rather than guessing.
+- Poll Android workflow runs `52140486622` and `52140492308` until completion.
+- Inspect exact emulator failure logs if either run fails; do not infer a cause from status alone.
+- Verify JUnit/instrumentation XML report contents and artifact presence.
+- Review branch divergence before any merge/rebase.
 - Review the receive-only capture/replay implementation and tests; keep protocol decoding conservative until approved raw fixtures are available.
 - Update this handoff after each material milestone, preserving earlier checkpoints rather than silently overwriting evidence.
 
