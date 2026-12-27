@@ -59,8 +59,14 @@ class SerialFrameDecoder(private val profile: SerialFrameProfile) {
                 if (start >= 0) {
                     repeat(start) { buffer.removeAt(0) }
                 } else {
-                    noise += buffer.size
-                    buffer.clear()
+                    // Preserve a possible partial start delimiter at the tail so
+                    // a delimiter split across the next read can still resync.
+                    val keep = longestSuffixMatchingPrefix(buffer, profile.startDelimiter)
+                    val discard = buffer.size - keep
+                    if (discard > 0) {
+                        repeat(discard) { buffer.removeAt(0) }
+                        noise += discard
+                    }
                 }
                 rejected++
                 continue
