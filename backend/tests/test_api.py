@@ -530,7 +530,7 @@ def test_vendor_failure_callback_without_matching_dispense_request_does_not_muta
     )
     assert response.status_code == 200
     state = c.get("/api/v1/admin/rentals", headers=admin).json()[0]
-    assert state["status"] == "created"
+    assert state["status"] == "awaiting_payment"
     assert state["dispense_requested_at"] is None
     assert state["dispense_confirmed"] is False
 
