@@ -271,6 +271,8 @@ def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine | Non
         raise HTTPException(403, "Station identity does not match device credential")
     if body.event_type not in allowed:
         raise HTTPException(400, "Unsupported hardware event type")
+    if len(json.dumps(body.model_dump(), separators=(",", ":")).encode("utf-8")) > 16_384:
+        raise HTTPException(413, "Hardware event exceeds 16 KB")
     machine=db.scalar(select(Machine).where(Machine.station_did==body.station_did))
     if not machine:
         raise HTTPException(404, "Station is not registered")
