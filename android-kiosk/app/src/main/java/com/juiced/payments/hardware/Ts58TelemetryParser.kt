@@ -10,16 +10,13 @@ package com.juiced.payments.hardware
 object Ts58TelemetryParser {
     private val supportedActs = setOf("heartbeat", "return_back", "return_key")
 
-    data class Message(
-        val act: String,
-        val fields: Map<String, String>
-    ) {
+    data class Message(val act: String, val fields: Map<String, String>) {
         fun intOrNull(name: String): Int? = fields[name]?.toIntOrNull()
     }
 
     fun parse(payload: String): Message {
         require(payload.isNotBlank()) { "Serial telemetry payload is empty" }
-        val normalized = payload.trim().removeSuffix("\\r").removeSuffix("\\n")
+        val normalized = payload.trim().removeSuffix("\r\n").removeSuffix("\r").removeSuffix("\n")
         val fields = linkedMapOf<String, String>()
         normalized.split(';').forEach { segment ->
             val part = segment.trim()
