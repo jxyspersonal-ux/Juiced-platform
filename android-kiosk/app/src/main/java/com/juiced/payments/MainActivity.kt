@@ -79,10 +79,14 @@ class MainActivity : Activity() {
         content.addView(title, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 4 })
         content.addView(buildLabel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
         content.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
-        apiUrl = field("JUICED HTTPS API URL (e.g. https://your-server)")
+        apiUrl = field("JUICED HTTPS API URL").apply { setText(JuicedApi.DEFAULT_BASE_URL) }
         deviceToken = field("Station-specific bearer token", true)
         credentialStore.load()?.let { deviceToken.setText(it) }
         stationDid = field("TS58 station DID / device ID")
+        content.addView(Button(this).apply {
+            text = "VERIFY JUICED STATION CONNECTION"
+            setOnClickListener { verifyStationConnection() }
+        })
         content.addView(Button(this).apply {
             text = "RUN READ-ONLY TS58 SERIAL DIAGNOSTIC"
             setOnClickListener {
@@ -153,6 +157,47 @@ class MainActivity : Activity() {
             setOnClickListener { controller?.disconnect() ?: show("No Terminal session initialized.") }
         })
         setContentView(ScrollView(this).apply { addView(content) })
+    }
+
+    private fun verifyStationConnection() {
+        val base = apiUrl.text.toString().trim()
+        val token = deviceToken.text.toString().trim()
+        if (token.isBlank()) {
+            show("Enter this machine's station-specific credential first.")
+            return
+        }
+        val api = runCatching { JuicedApi(base, token) }.getOrElse {
+            show("API configuration error: ${it.message}")
+            return
+        }
+        show("Connecting securely to JUICED and verifying station identity…")
+        api.verifyDevice { result ->
+            result.fold(
+                onSuccess = { identity ->
+                    val verifiedDid = identity.optString("station_did")
+                    val enteredDid = stationDid.text.toString().trim()
+                    if (verifiedDid.isBlank() || (enteredDid.isNotBlank() && enteredDid != verifiedDid)) {
+                        api.close()
+                        show("Station identity mismatch. Check the station DID before continuing.")
+                    } else {
+                        runCatching {
+                            credentialStore.save(token)
+                            if (juicedApi !== api) juicedApi?.close()
+                            juicedApi = api
+                            if (enteredDid.isBlank()) stationDid.setText(verifiedDid)
+                            show("HTTPS connection successful. Station verified: ${identity.optString("machine_id")} · ${verifiedDid}")
+                        }.onFailure {
+                            api.close()
+                            show("Secure credential storage failed: ${it.message}")
+                        }
+                    }
+                },
+                onFailure = {
+                    api.close()
+                    show("JUICED station verification failed: ${it.message}")
+                }
+            )
+        }
     }
 
     private fun initializeTerminal() {
