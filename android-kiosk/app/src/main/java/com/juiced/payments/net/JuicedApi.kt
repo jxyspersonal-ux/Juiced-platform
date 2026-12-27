@@ -87,7 +87,8 @@ class JuicedApi(
         require(adminToken.length >= 24) { "A valid admin token is required" }
         request("/api/v1/admin/hardware/reconciliation-queue", "GET", JSONObject(), authToken = adminToken) { result ->
             callback(result.mapCatching { response ->
-                org.json.JSONArray(response.body.toString())
+                response.body.optJSONArray("items")
+                    ?: error("JUICED reconciliation queue response is missing items")
             })
         }
     }
