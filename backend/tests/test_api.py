@@ -501,3 +501,36 @@ def test_vendor_callback_rejects_oversized_request_body(client):
         },
     )
     assert response.status_code == 413
+
+def test_vendor_failure_callback_without_matching_dispense_request_does_not_mutate_rental(client):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-failure-callback",
+        "name": "Failure Callback Correlation",
+        "station_did": "DID-FAILURE-CALLBACK",
+    })
+    rental = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-failure-callback",
+        "machine_id": "machine-failure-callback",
+        "station_did": "DID-FAILURE-CALLBACK",
+        "amount_minor": 600,
+        "duration_minutes": 30,
+    }).json()
+
+    response = c.post(
+        "/api/v1/vendor/callback",
+        headers={"Authorization": "Bearer test-vendor-callback"},
+        json={
+            "ACT": "rent_confirm",
+            "DIDINFO": "DID-FAILURE-CALLBACK",
+            "ORDERID": rental["device_order_id"],
+            "STATUS": 3,
+        },
+    )
+    assert response.status_code == 200
+    state = c.get("/api/v1/admin/rentals", headers=admin).json()[0]
+    assert state["status"] == "created"
+    assert state["dispense_requested_at"] is None
+    assert state["dispense_confirmed"] is False
+
