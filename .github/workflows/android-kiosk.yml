@@ -87,10 +87,6 @@ jobs:
       - name: Install disposable backend integration dependencies
         run: python -m pip install -r backend/requirements.txt
 
-      - name: Start real HTTPS JUICED API with disposable SQLite station
-        run: |
-          python backend/tests/android_emulator_api.py
-
       - name: Run Android emulator smoke test
         timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
@@ -115,4 +111,8 @@ jobs:
             adb devices -l
             adb shell getprop ro.product.cpu.abi
             adb shell pm path android
+            # Start the disposable API in this same Actions step. The runner
+            # reaps orphan processes between steps, which previously killed Uvicorn.
+            python backend/tests/android_emulator_api.py
+            source "$RUNNER_TEMP/juiced-android-api.env"
             gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info -Pandroid.testInstrumentationRunnerArguments.juicedApiBaseUrl="$JUICED_CI_API_BASE" -Pandroid.testInstrumentationRunnerArguments.juicedDeviceToken="$JUICED_CI_DEVICE_TOKEN" -Pandroid.testInstrumentationRunnerArguments.juicedApiCertB64="$JUICED_CI_CERT_B64"
