@@ -70,7 +70,7 @@ class Ts58CaptureFixtureTest {
     @Test
     fun fixtureRejectsMissingSupplierApprovalProvenance() {
         assertThrows(IllegalArgumentException::class.java) {
-            Ts58CaptureProvenance("id", "model", "fw", "port", 115200, "read-only", " ", "notes")
+            Ts58CaptureProvenance("id", "model", "fw", "port", 115200, "read-only", " ", "notes", "2026-12-27T15:00:00Z", "2026-12-27T15:00:02Z", 8, "none", 1)
         }
     }
 
