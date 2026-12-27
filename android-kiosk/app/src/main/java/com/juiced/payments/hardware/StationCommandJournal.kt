@@ -65,12 +65,20 @@ class StationCommandJournal(context: Context) {
             val json = runCatching { JSONObject(value as String) }.getOrElse {
                 error("Command journal is corrupted; station command processing must remain disabled")
             }
-            if (json.optString("state") != State.EXECUTING.name) continue
-            val entry = Entry(
-                json.optString("commandId"),
-                json.optString("payloadHash"),
-                State.OUTCOME_UNKNOWN
-            )
+            val commandId = json.optString("commandId")
+            val payloadHash = json.optString("payloadHash")
+            val stateName = json.optString("state")
+            val state = runCatching { State.valueOf(stateName) }.getOrElse {
+                error("Command journal contains an unknown state; station command processing must remain disabled")
+            }
+            check(commandId.isNotBlank() && commandId.length <= 128 && key == PREFIX + commandId) {
+                "Command journal identity is inconsistent; station command processing must remain disabled"
+            }
+            check(payloadHash.matches(Regex("[a-fA-F0-9]{64}"))) {
+                "Command journal payload hash is invalid; station command processing must remain disabled"
+            }
+            if (state != State.EXECUTING) continue
+            val entry = Entry(commandId, payloadHash.lowercase(), State.OUTCOME_UNKNOWN)
             persist(entry)
             recovered += entry
         }
