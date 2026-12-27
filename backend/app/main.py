@@ -449,8 +449,10 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
         event_key=secrets.token_hex(32)
     else:
         event_key=hashlib.sha256(canonical_payload).hexdigest()
-        if db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key)):
-            return PlainTextResponse("success")
+    if (vendor_event_id or act not in {"heartbeat","login"}) and db.scalar(
+        select(DeviceEvent).where(DeviceEvent.event_key==event_key)
+    ):
+        return PlainTextResponse("success")
     machine=db.scalar(select(Machine).where(Machine.station_did==did))
     rental=None
     battery_id=str(payload.get("ID") or "")
