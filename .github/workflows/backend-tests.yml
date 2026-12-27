@@ -29,11 +29,11 @@ jobs:
           python-version: "3.12"
 
       - name: Install test runner
-        run: python -m pip install --upgrade pytest
+        run: python -m pip install --upgrade pytest -r backend/requirements.txt
 
       - name: Compile backend modules
         working-directory: backend
-        run: python -m py_compile app.py hardware_adapter.py rental_lifecycle.py rental_policy.py smart_bank.py seed_demo.py tests/test_flow.py tests/test_smart_bank.py
+        run: python -m py_compile app.py stripe_gateway.py hardware_adapter.py rental_lifecycle.py rental_policy.py smart_bank.py seed_demo.py tests/test_flow.py tests/test_stripe_gateway.py tests/test_smart_bank.py
 
       - name: Run backend tests
         working-directory: backend
