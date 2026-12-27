@@ -15,8 +15,8 @@ android {
         minSdk = 26
         targetSdk = 29
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        versionCode = 2
+        versionName = "0.1.1-diagnostic"
         ndk { abiFilters += setOf("armeabi-v7a") }
     }
 
