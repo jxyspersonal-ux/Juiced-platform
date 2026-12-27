@@ -14,13 +14,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 class Ts58ReadOnlySerialTransport private constructor(private var nativeHandle: Long) : AutoCloseable {
     private val closed = AtomicBoolean(false)
 
-    data class Capture(val bytes: ByteArray, val truncated: Boolean)
+    data class Capture(val bytes: ByteArray, val mayHaveMoreData: Boolean)
 
     @Synchronized
     fun captureAvailable(maxBytes: Int = DEFAULT_MAX_CAPTURE_BYTES): Capture {
         check(!closed.get()) { "UART transport is closed" }
         require(maxBytes in 1..DEFAULT_MAX_CAPTURE_BYTES) { "Capture limit must be 1..$DEFAULT_MAX_CAPTURE_BYTES" }
         val result = nativeRead(nativeHandle, maxBytes)
+        // A full buffer may mean more bytes remain; a single nonblocking read cannot prove truncation.
         return Capture(result, result.size == maxBytes)
     }
 
