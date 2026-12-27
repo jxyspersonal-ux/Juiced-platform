@@ -66,6 +66,12 @@ class RentalCreate(BaseModel):
     slot_number: int | None = Field(default=None, ge=1, le=1000)
     cable_type: int = Field(default=3, ge=1, le=3)
 
+class CustomerRentalCreate(BaseModel):
+    id: str = Field(min_length=8, max_length=80)
+    plan_id: str = Field(min_length=3, max_length=40)
+    slot_number: int | None = Field(default=None, ge=1, le=1000)
+    cable_type: int = Field(default=3, ge=1, le=3)
+
 class MachineCreate(BaseModel):
     id: str = Field(min_length=2, max_length=80)
     name: str = Field(min_length=1, max_length=120)
@@ -160,6 +166,36 @@ def revoke_device_credential(credential_id: str, db: Session=Depends(get_db)):
         db.commit()
     return {"credential_id": credential.id, "revoked": True,
             "revoked_at": credential.revoked_at.isoformat()}
+
+@app.post("/api/v1/device/rentals")
+def create_customer_rental(
+    body: CustomerRentalCreate,
+    device: Machine=Depends(require_station_device),
+    db: Session=Depends(get_db),
+):
+    """Create a customer rental from the server catalog, scoped to the authenticated station."""
+    if device is None:
+        raise HTTPException(401, "A station-specific device credential is required")
+    plan = next((item for item in RENTAL_PLANS if item.plan_id == body.plan_id), None)
+    if plan is None:
+        raise HTTPException(422, "Unknown rental plan")
+    if db.get(Rental, body.id):
+        raise HTTPException(409, "Rental already exists")
+    row = Rental(
+        id=body.id,
+        machine_id=device.id,
+        station_did=device.station_did,
+        slot_number=body.slot_number,
+        cable_type=body.cable_type,
+        amount_minor=plan.amount_minor,
+        duration_minutes=plan.duration_minutes,
+        device_order_id=str(int(secrets.token_hex(5), 16)),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return serialize_rental(row)
+
 
 @app.post("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
 def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
