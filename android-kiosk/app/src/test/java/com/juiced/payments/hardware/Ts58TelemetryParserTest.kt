@@ -8,7 +8,7 @@ class Ts58TelemetryParserTest {
     @Test
     fun parsesDocumentedHeartbeatFieldsAndPreservesUnknownValues() {
         val message = Ts58TelemetryParser.parse(
-            "ACT:heartbeat;STATUS:0;APN:5;SLOTSTATUS:0F-0F;USABLE_BATTERY:3;TOTAL:8;CSQ:21;\\r\\n"
+            "ACT:heartbeat;STATUS:0;APN:5;SLOTSTATUS:0F-0F;USABLE_BATTERY:3;TOTAL:8;CSQ:21;\r\n"
         )
         assertEquals("heartbeat", message.act)
         assertEquals(0, message.intOrNull("STATUS"))
