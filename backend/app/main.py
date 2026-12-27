@@ -9,7 +9,7 @@ from sqlalchemy import select, func
 import stripe
 from .database import Base, engine, get_db
 from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, DeviceCredential, utcnow
-from .security import require_admin, require_device, require_station_device
+from .security import require_admin, require_station_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
 from .dispatch import queue_dispense_command, process_device_command
