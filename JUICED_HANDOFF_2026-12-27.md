@@ -123,3 +123,15 @@ The Git repository is the source of truth for code and commit history. This hand
 - New Android workflow run #334 / ID `52141420838`, PR event, was queued for head `41f735f8e3c2cbaa0786c193394a79d2bdaf59ab`. At the time of this note it was still running the Android build; emulator result not yet available.
 - Current branch comparison against `main`: diverged, 316 commits ahead / 13 behind, 67 changed files. Do not merge/rebase blindly.
 - No physical TS58 access, serial reads/writes, battery release, live Stripe payment, or production deployment was performed.
+
+
+## Artifact preservation update (2026-12-27)
+- Downloaded Android workflow #334 artifact ID `17989311009` before its Actions retention expiry and uploaded the ZIP to ChatGPT Library:
+  `/JUICED/Builds/juiced-android-kiosk-debug-41f735f8.zip`
+- Verified the archived ZIP by materializing it from Library and recomputing SHA-256. ZIP digest matches GitHub artifact digest exactly:
+  `78a424f4e2369277e0433cb2e4443e6f09141021bb124e37d2e4a1986144bc`
+- Extracted APK filename: `app-debug.apk`; size `16,467,486` bytes; SHA-256:
+  `d80207e3b50c383a67d1b56525b3cd7e03e4ce8680fccae62f8a5c29414fe9e5`
+- Uploaded matching manifest to:
+  `/JUICED/Builds/juiced-android-kiosk-build-manifest-41f735f8.txt`
+- This is a debug APK archive from commit `41f735f8e3c2cbaa0786c193394a79d2bdaf59ab`. Build, TS58 protocol unit tests, and artifact upload passed. Emulator smoke test in run #334 was still in progress at the time of this note; the APK is not yet fully release-verified.
