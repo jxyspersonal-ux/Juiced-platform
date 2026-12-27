@@ -3,8 +3,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdint.h>
-#include <string>
 #include <vector>
 
 static speed_t baud_constant(jint baud) {
@@ -48,7 +48,16 @@ Java_com_juiced_payments_hardware_Ts58ReadOnlySerialTransport_nativeRead(
     std::vector<jbyte> buffer(static_cast<size_t>(maxBytes));
     ssize_t n = read(fd, buffer.data(), buffer.size());
     if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) n = 0;
-    if (n < 0) n = 0;
+    if (n < 0) {
+        const int read_error = errno;
+        jclass io_exception = env->FindClass("java/io/IOException");
+        if (io_exception != nullptr) {
+            char message[96];
+            snprintf(message, sizeof(message), "TS58 UART read failed (errno=%d)", read_error);
+            env->ThrowNew(io_exception, message);
+        }
+        return nullptr;
+    }
     jbyteArray out = env->NewByteArray(static_cast<jsize>(n));
     if (n > 0) env->SetByteArrayRegion(out, 0, static_cast<jsize>(n), buffer.data());
     return out;
