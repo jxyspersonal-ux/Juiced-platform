@@ -71,6 +71,18 @@ class JuicedApi(
         }
     }
 
+    fun acknowledgeLocalHardwareCommand(commandId: String, stationDid: String, callback: (Result<JSONObject>) -> Unit) {
+        require(commandId.isNotBlank() && commandId.length <= 128) { "Invalid command ID" }
+        require(stationDid.length in 2..120) { "Invalid station DID" }
+        val encodedId = URLEncoder.encode(commandId, "UTF-8")
+        val encodedDid = URLEncoder.encode(stationDid, "UTF-8")
+        request(
+            "/api/v1/device/hardware/commands/$encodedId/ack?station_did=$encodedDid",
+            "POST",
+            JSONObject()
+        ) { result -> callback(result.map { it.body }) }
+    }
+
     fun getRentalStatus(rentalId: String, callback: (Result<JSONObject>) -> Unit) {
         require(rentalId.matches(Regex("[A-Za-z0-9-]{8,80}"))) { "Invalid rental ID" }
         request("/api/v1/rentals/$rentalId", "GET", JSONObject()) { result ->
