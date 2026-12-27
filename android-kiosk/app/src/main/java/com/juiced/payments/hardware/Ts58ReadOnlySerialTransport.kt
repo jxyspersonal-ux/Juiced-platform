@@ -40,8 +40,11 @@ class Ts58ReadOnlySerialTransport private constructor(private var nativeHandle: 
 
         init { System.loadLibrary("juiced_ts58_uart") }
 
-        fun openPrimaryReceiveOnly(): Ts58ReadOnlySerialTransport =
-            Ts58ReadOnlySerialTransport(nativeOpen(PRIMARY_PATH, BAUD_RATE))
+        fun openPrimaryReceiveOnly(): Ts58ReadOnlySerialTransport {
+            val handle = nativeOpen(PRIMARY_PATH, BAUD_RATE)
+            check(handle > 0L) { "Could not open/configure $PRIMARY_PATH at $BAUD_RATE baud" }
+            return Ts58ReadOnlySerialTransport(handle)
+        }
 
         @JvmStatic private external fun nativeOpen(path: String, baud: Int): Long
         @JvmStatic private external fun nativeRead(handle: Long, maxBytes: Int): ByteArray
