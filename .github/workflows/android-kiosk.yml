@@ -90,31 +90,17 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save
           disable-animations: true
-          # KVM is enabled explicitly in the preceding step; do not force TCG.
           disable-linux-hw-accel: false
           emulator-boot-timeout: 600
           script: |
             set -eu
             adb wait-for-device
-            if ! timeout 180 sh -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 3; done'; then
-              echo "::error::Android did not complete boot within 180 seconds."
-              adb devices -l || true
-              adb logcat -d -b all -t 3000 || true
-              exit 1
-            fi
-
-            # sys.boot_completed may precede system-service readiness. Probe the
-            # package service until it answers, then verify it can resolve Android.
-            if ! timeout 180 sh -c 'until adb shell cmd package list packages >/dev/null 2>&1; do sleep 3; done'; then
-              echo "::error::Android Package Manager did not become ready within 180 seconds."
-              adb shell getprop || true
-              adb logcat -d -b all -t 5000 || true
-              exit 1
-            fi
+            # Keep readiness logic in one command: this action invokes script
+            # lines independently, so multiline shell if/then blocks are unsafe.
+            python -c 'import subprocess,time,sys; checks=[(["adb","shell","getprop","sys.boot_completed"],lambda s:s.strip()=="1","Android boot"),(["adb","shell","cmd","package","list","packages"],lambda s:"package:" in s,"Package Manager")]; exec("for cmd,ok,label in checks:\n deadline=time.monotonic()+180\n while time.monotonic()<deadline:\n  p=subprocess.run(cmd,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)\n  if p.returncode==0 and ok(p.stdout): print(label+\" ready\"); break\n  time.sleep(3)\n else:\n  print(label+\" failed readiness check\",file=sys.stderr); subprocess.run([\"adb\",\"devices\",\"-l\"]); subprocess.run([\"adb\",\"logcat\",\"-d\",\"-b\",\"all\",\"-t\",\"4000\"]); sys.exit(1)")'
             adb devices -l
             test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = "x86_64"
             adb shell pm path android
-
             # Start the disposable API in this same Actions step. The runner
             # reaps orphan processes between steps, which previously killed Uvicorn.
             python backend/tests/android_emulator_api.py
