@@ -3,6 +3,8 @@ package com.juiced.payments
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.juiced.payments.hardware.StationCommandJournal
+import com.juiced.payments.hardware.StationCommandReceiver
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,5 +88,36 @@ class StationCommandJournalTest {
         } catch (_: IllegalStateException) {
             // Expected: key and embedded command identity must agree.
         }
+    }
+
+    @Test fun lostAcknowledgmentResponseCanRetryWithoutLosingCommandIdentity() {
+        val journal = journal()
+        var acknowledgments = 0
+        val receiver = StationCommandReceiver(journal) { commandId, stationDid, callback ->
+            acknowledgments += 1
+            assertEquals("cmd-retry", commandId)
+            assertEquals("station-1", stationDid)
+            assertEquals(StationCommandJournal.State.RECEIVED, journal.get(commandId)?.state)
+            if (acknowledgments == 1) {
+                callback(Result.failure(IllegalStateException("simulated lost HTTP response")))
+            } else {
+                callback(Result.success(JSONObject().put("acknowledged", true).put("duplicate", true)))
+            }
+        }
+        val command = JSONObject()
+            .put("command_id", "cmd-retry")
+            .put("rental_id", "rental-12345678")
+            .put("operation", "release")
+            .put("params", JSONObject().put("slot", 2))
+        var firstFailed = false
+        receiver.persistAndAcknowledge(command, "station-1") { firstFailed = it.isFailure }
+        assertTrue(firstFailed)
+        assertEquals(StationCommandJournal.State.RECEIVED, journal.get("cmd-retry")?.state)
+
+        var secondSucceeded = false
+        receiver.persistAndAcknowledge(command, "station-1") { secondSucceeded = it.isSuccess }
+        assertTrue(secondSucceeded)
+        assertEquals(2, acknowledgments)
+        assertEquals(StationCommandJournal.State.RECEIVED, journal.get("cmd-retry")?.state)
     }
 }
