@@ -15,6 +15,10 @@ components:
       type: http
       scheme: bearer
       bearerFormat: opaque
+    PaymentDeviceBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
   schemas:
     Error:
       type: object
@@ -112,17 +116,32 @@ paths:
       responses:
         '200': { description: Rental status }
         '404': { description: Rental not found }
+  /api/v1/terminal/connection-token:
+    post:
+      security: [{ PaymentDeviceBearer: [] }]
+      summary: Create a Stripe Terminal connection token
+      description: Test-mode only; token is scoped to the configured test Terminal Location.
+      responses:
+        '200': { description: Short-lived connection token }
+        '401': { description: Invalid payment-device bearer token }
+        '503': { description: Test-mode Stripe configuration is missing }
   /api/v1/rentals/{rental_id}/payment-intent:
     post:
-      summary: Payment integration placeholder
-      description: Returns 501 until a server-side Stripe Terminal adapter is configured.
+      security: [{ PaymentDeviceBearer: [] }]
+      summary: Create or reuse the rental's Stripe Terminal PaymentIntent
+      description: Test-mode only; server-created card_present intent with rental-bound idempotency.
       parameters:
         - in: path
           name: rental_id
           required: true
           schema: { type: string }
       responses:
-        '501': { description: Payment provider adapter not configured }
+        '200': { description: Stripe PaymentIntent client secret and rental amount }
+        '401': { description: Invalid payment-device bearer token }
+        '404': { description: Rental not found }
+        '409': { description: Rental is not awaiting payment or intent conflicts }
+        '503': { description: Test-mode Stripe configuration is missing }
+        '502': { description: Stripe API request failed }
   /api/v1/rentals/{rental_id}/return:
     post:
       summary: Return placeholder
@@ -134,6 +153,19 @@ paths:
           schema: { type: string }
       responses:
         '409': { description: Hardware return confirmation unavailable }
+  /api/v1/payments/webhooks/stripe:
+    post:
+      summary: Receive and verify Stripe Terminal webhook events
+      description: Verifies Stripe-Signature against raw request bytes and accepts test-mode PaymentIntent events only.
+      parameters:
+        - in: header
+          name: Stripe-Signature
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Event received, reconciled, or safely ignored }
+        '400': { description: Invalid signature, live-mode event, or invalid event payload }
+        '409': { description: PaymentIntent does not match the registered JUICED rental }
   /api/v1/payments/webhooks/dev:
     post:
       summary: Local-only simulated payment event
