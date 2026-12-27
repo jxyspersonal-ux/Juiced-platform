@@ -67,6 +67,7 @@ class RentalCreate(BaseModel):
     cable_type: int = Field(default=3, ge=1, le=3)
 
 class CustomerRentalCreate(BaseModel):
+    model_config = {"extra": "forbid"}
     id: str = Field(min_length=8, max_length=80)
     plan_id: str = Field(min_length=3, max_length=40)
     slot_number: int | None = Field(default=None, ge=1, le=1000)
