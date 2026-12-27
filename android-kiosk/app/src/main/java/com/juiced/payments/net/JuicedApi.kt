@@ -25,6 +25,12 @@ class JuicedApi(
 
     data class ApiResult(val status: Int, val body: JSONObject)
 
+    fun getRentalPlans(callback: (Result<JSONObject>) -> Unit) {
+        request("/api/v1/rental-plans", "GET", JSONObject()) { result ->
+            callback(result.map { it.body })
+        }
+    }
+
     fun verifyDevice(callback: (Result<JSONObject>) -> Unit) {
         request("/api/v1/device/identity", "GET", JSONObject()) { result ->
             callback(result.map { it.body })
