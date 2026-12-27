@@ -107,8 +107,8 @@ class StationCommandJournalTest {
         val command = JSONObject()
             .put("command_id", "cmd-retry")
             .put("rental_id", "rental-12345678")
-            .put("operation", "release")
-            .put("params", JSONObject().put("slot", 2))
+            .put("operation", "release_slot")
+            .put("params", JSONObject().put("slot_number", 2).put("cable_type", 3).put("rental_id", "rental-12345678"))
         var firstFailed = false
         receiver.persistAndAcknowledge(command, "station-1") { firstFailed = it.isFailure }
         assertTrue(firstFailed)
@@ -119,5 +119,24 @@ class StationCommandJournalTest {
         assertTrue(secondSucceeded)
         assertEquals(2, acknowledgments)
         assertEquals(StationCommandJournal.State.RECEIVED, journal.get("cmd-retry")?.state)
+    }
+
+    @Test fun unsupportedOperationIsNotAcknowledgedOrPersisted() {
+        val journal = journal()
+        var acknowledgments = 0
+        val receiver = StationCommandReceiver(journal) { _, _, _ -> acknowledgments += 1 }
+        val command = JSONObject()
+            .put("command_id", "cmd-unsafe")
+            .put("rental_id", "rental-12345678")
+            .put("operation", "unknown_motor_command")
+            .put("params", JSONObject())
+        try {
+            receiver.persistAndAcknowledge(command, "station-1") { }
+            fail("Expected unsupported operation to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: unsupported commands must not be acknowledged.
+        }
+        assertEquals(0, acknowledgments)
+        assertNull(journal.get("cmd-unsafe"))
     }
 }
