@@ -184,3 +184,10 @@ The Git repository is the source of truth for code and commit history. This hand
 - Identified and fixed a CI observability gap: workflow `.github/workflows/android-kiosk.yml` previously uploaded the APK but not the raw connected instrumentation JUnit XML. Commit `97624af219664fd8f3e617d0cfa439e9d1fcf22f` on `work/ts58-independent-hardware-probe` adds an `if: always()` upload step named `juiced-android-instrumentation-reports`, archiving connected XML, Android test reports, and additional instrumentation output for 14 days. The workflow change should trigger a new Android CI run; verify that run and confirm the report artifact is actually present before considering this improvement complete.
 - Run #336 warnings include deprecated setup-java@v4 / Node 20 action runtime notices. They did not fail the build; review and update action versions in a separate controlled CI maintenance change after verifying compatibility.
 - Safety status unchanged: hardware release master gate remains default false. No physical TS58 access, UART read/write, battery release, live Stripe charge, or production deployment was performed.
+
+
+## CI validation of JUnit artifact upload change (2026-12-27)
+- Branch head is now `97624af219664fd8f3e617d0cfa439e9d1fcf22f` (`ci(android): archive instrumentation test reports`).
+- Pull-request Android workflow run #345 / ID `52143516123` is IN PROGRESS. The job has reached Gradle setup; the new `Upload Android instrumentation test reports` step is present in the job plan after emulator smoke testing. Verify it completes and that artifact `juiced-android-instrumentation-reports` contains the JUnit XML.
+- Pull-request backend workflow run #415 / ID `52143516096` is IN PROGRESS; dependency installation passed and backend tests are running. Re-poll both runs before recording final results.
+- No PR merge/rebase or hardware operation was performed.
