@@ -48,6 +48,26 @@ class JuicedApi(
         })
     }
 
+    fun createCustomerRental(
+        rentalId: String,
+        planId: String,
+        slotNumber: Int?,
+        cableType: Int = 3,
+        callback: (Result<JSONObject>) -> Unit
+    ) {
+        require(rentalId.matches(Regex("[A-Za-z0-9-]{8,80}"))) { "Invalid rental ID" }
+        require(planId in setOf("30_minutes", "1_hour", "2_hours", "all_day")) { "Invalid rental plan" }
+        require(cableType in 1..3) { "Invalid cable type" }
+        val payload = JSONObject()
+            .put("id", rentalId)
+            .put("plan_id", planId)
+            .put("cable_type", cableType)
+        slotNumber?.let { payload.put("slot_number", it) }
+        request("/api/v1/device/rentals", "POST", payload) { result ->
+            callback(result.map { it.body })
+        }
+    }
+
     fun createPaymentIntent(rentalId: String, callback: (Result<JSONObject>) -> Unit) {
         require(rentalId.matches(Regex("[A-Za-z0-9-]{8,80}"))) { "Invalid rental ID" }
         request("/api/v1/rentals/$rentalId/payment-intent", "POST", JSONObject()) { result ->
