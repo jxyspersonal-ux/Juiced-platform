@@ -34,6 +34,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS quotes(id TEXT PRIMARY KEY, machine_id TEXT NOT NULL REFERENCES machines(id), pricing_rule_id TEXT NOT NULL REFERENCES pricing_rules(id), duration_minutes INTEGER NOT NULL, amount_minor INTEGER NOT NULL, currency TEXT NOT NULL, expires_at TEXT NOT NULL, consumed INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS rentals(id TEXT PRIMARY KEY, customer_ref TEXT NOT NULL, machine_id TEXT NOT NULL REFERENCES machines(id), quote_id TEXT NOT NULL UNIQUE REFERENCES quotes(id), status TEXT NOT NULL, amount_minor INTEGER NOT NULL, currency TEXT NOT NULL, duration_minutes INTEGER NOT NULL, idempotency_key TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL, paid_at TEXT, returned_at TEXT);
         CREATE TABLE IF NOT EXISTS payments(id TEXT PRIMARY KEY, rental_id TEXT NOT NULL REFERENCES rentals(id), provider TEXT NOT NULL, provider_ref TEXT UNIQUE, event_ref TEXT UNIQUE, status TEXT NOT NULL, amount_minor INTEGER NOT NULL, currency TEXT NOT NULL, verified_at TEXT);
+        CREATE TABLE IF NOT EXISTS stripe_payment_intents(id TEXT PRIMARY KEY, rental_id TEXT NOT NULL UNIQUE REFERENCES rentals(id), provider_ref TEXT NOT NULL UNIQUE, status TEXT NOT NULL, amount_minor INTEGER NOT NULL, currency TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS audit_logs(id TEXT PRIMARY KEY, actor_type TEXT NOT NULL, actor_ref TEXT, action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, metadata TEXT NOT NULL, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS power_banks(
             id TEXT PRIMARY KEY, serial_number TEXT UNIQUE NOT NULL, model TEXT NOT NULL,
@@ -154,8 +155,17 @@ class Handler(BaseHTTPRequestHandler):
     def body(self):
         n = int(self.headers.get("Content-Length", "0"))
         if n > 64_000: raise APIError(413, "Request body too large")
-        try: return json.loads(self.rfile.read(n) or b"{}")
+        self.request_body_raw = self.rfile.read(n) or b"{}"
+        try: return json.loads(self.request_body_raw)
         except Exception: raise APIError(400, "Invalid JSON")
+
+    def require_payment_device(self):
+        expected = os.getenv("JUICED_PAYMENT_DEVICE_TOKEN", "").strip()
+        if len(expected) < 32:
+            raise APIError(503, "Payment-device authentication is not configured")
+        supplied = self.headers.get("Authorization", "")
+        if not hmac.compare_digest(supplied, "Bearer " + expected):
+            raise APIError(401, "Payment device authentication required")
 
     def do_GET(self):
         try:
@@ -725,14 +735,97 @@ class Handler(BaseHTTPRequestHandler):
                     c.commit()
                     r = c.execute("SELECT * FROM rentals WHERE id=?",(rid,)).fetchone()
                 return self.send_json(201,self.rental_payload(r))
+            if path == "/api/v1/terminal/connection-token":
+                self.require_payment_device()
+                from stripe_gateway import create_connection_token, StripeConfigurationError
+                try:
+                    token = create_connection_token()
+                except StripeConfigurationError as exc:
+                    raise APIError(503, str(exc))
+                except Exception:
+                    raise APIError(502, "Stripe Terminal connection-token request failed")
+                return self.send_json(200, token)
             if path.endswith("/payment-intent") and path.startswith("/api/v1/rentals/"):
+                self.require_payment_device()
                 rid = path.split("/")[-2]
                 with db() as c:
                     r=c.execute("SELECT * FROM rentals WHERE id=?",(rid,)).fetchone()
                     if not r: raise APIError(404,"Rental not found")
                     if r["status"]!="awaiting_payment": raise APIError(409,"Rental is not awaiting payment")
-                    # Provider-neutral placeholder: no fake Stripe intent is created.
-                    return self.send_json(501,{"error":"Payment provider adapter is not configured","rental_id":rid,"required_next":"Configure a server-side Stripe Terminal adapter and webhook signing secret"})
+                    previous=c.execute("SELECT provider_ref,status,amount_minor,currency FROM stripe_payment_intents WHERE rental_id=?",(rid,)).fetchone()
+                    if previous and (previous["amount_minor"] != r["amount_minor"] or previous["currency"] != r["currency"]):
+                        raise APIError(409,"Stored PaymentIntent amount no longer matches rental")
+                from stripe_gateway import create_payment_intent, StripeConfigurationError
+                try:
+                    intent = create_payment_intent(rid, r["amount_minor"], r["currency"])
+                except StripeConfigurationError as exc:
+                    raise APIError(503, str(exc))
+                except Exception:
+                    raise APIError(502, "Stripe PaymentIntent creation failed; retry safely with the same rental")
+                if intent["amount"] != r["amount_minor"] or intent["currency"] != r["currency"].lower():
+                    raise APIError(502, "Stripe returned an unexpected amount or currency")
+                stamp=now()
+                with db() as c:
+                    previous=c.execute("SELECT provider_ref FROM stripe_payment_intents WHERE rental_id=?",(rid,)).fetchone()
+                    if previous and previous["provider_ref"] != intent["id"]:
+                        raise APIError(409,"A different Stripe PaymentIntent is already recorded for this rental")
+                    c.execute("""INSERT INTO stripe_payment_intents(id,rental_id,provider_ref,status,amount_minor,currency,created_at,updated_at)
+                        VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(rental_id) DO UPDATE SET status=excluded.status,updated_at=excluded.updated_at""",
+                        (str(uuid.uuid4()),rid,intent["id"],intent["status"],r["amount_minor"],r["currency"],stamp,stamp))
+                    audit(c,"payment_provider","stripe","payment_intent.created","rental",rid,{"payment_intent_id":intent["id"],"mode":"test"})
+                    c.commit()
+                return self.send_json(200,{"rental_id":rid,"payment_intent_id":intent["id"],"client_secret":intent["client_secret"],"amount_minor":r["amount_minor"],"currency":r["currency"],"status":intent["status"]})
+            if path == "/api/v1/payments/webhooks/stripe":
+                from stripe_gateway import verify_webhook, StripeConfigurationError
+                try:
+                    event=verify_webhook(self.request_body_raw,self.headers.get("Stripe-Signature",""))
+                except StripeConfigurationError as exc:
+                    raise APIError(503,str(exc))
+                except Exception:
+                    raise APIError(400,"Stripe webhook signature verification failed")
+                event_type=event.get("type")
+                event_id=event.get("id")
+                obj=event.get("data",{}).get("object",{})
+                metadata=obj.get("metadata") or {}
+                rid=metadata.get("juiced_rental_id")
+                payment_intent_id=obj.get("id")
+                if event_type not in ("payment_intent.succeeded","payment_intent.payment_failed"):
+                    return self.send_json(200,{"received":True,"ignored":True})
+                if not all(isinstance(value,str) and value.strip() for value in (event_id,rid,payment_intent_id)):
+                    raise APIError(400,"Stripe event is missing required payment or rental references")
+                with db() as c:
+                    r=c.execute("SELECT * FROM rentals WHERE id=?",(rid,)).fetchone()
+                    pi=c.execute("SELECT * FROM stripe_payment_intents WHERE rental_id=? AND provider_ref=?",(rid,payment_intent_id)).fetchone()
+                    if not r or not pi:
+                        raise APIError(409,"Stripe PaymentIntent is not registered to this JUICED rental")
+                    if int(obj.get("amount",-1)) != r["amount_minor"] or str(obj.get("currency","")).lower() != r["currency"].lower():
+                        raise APIError(409,"Stripe PaymentIntent amount or currency does not match rental")
+                    if event_type == "payment_intent.payment_failed":
+                        c.execute("UPDATE stripe_payment_intents SET status='payment_failed',updated_at=? WHERE rental_id=?",(now(),rid))
+                        audit(c,"payment_provider","stripe","payment_intent.failed","rental",rid,{"event_ref":event_id,"payment_intent_id":payment_intent_id})
+                        c.commit()
+                        return self.send_json(200,{"received":True,"rental_status":r["status"],"payment_status":"failed"})
+                    received=obj.get("amount_received",obj.get("amount",-1))
+                    if int(received) != r["amount_minor"] or obj.get("status") != "succeeded":
+                        raise APIError(409,"Stripe has not confirmed the full rental amount")
+                    event_match=c.execute("SELECT * FROM payments WHERE event_ref=?",(event_id,)).fetchone()
+                    payment_match=c.execute("SELECT * FROM payments WHERE provider_ref=?",(payment_intent_id,)).fetchone()
+                    if event_match or payment_match:
+                        if event_match and payment_match and event_match["id"] != payment_match["id"]:
+                            raise APIError(409,"Stripe event and PaymentIntent references conflict")
+                        existing=event_match or payment_match
+                        if existing["rental_id"] != rid or existing["event_ref"] != event_id or existing["provider_ref"] != payment_intent_id or existing["status"] != "succeeded":
+                            raise APIError(409,"Stripe event conflicts with an existing payment")
+                        return self.send_json(200,{"received":True,"deduplicated":True,"rental_status":r["status"]})
+                    if r["status"] != "awaiting_payment":
+                        raise APIError(409,"Rental is not awaiting payment")
+                    stamp=now()
+                    c.execute("INSERT INTO payments VALUES(?,?,?,?,?,?,?,?,?)",(str(uuid.uuid4()),rid,"stripe",payment_intent_id,event_id,"succeeded",r["amount_minor"],r["currency"],stamp))
+                    c.execute("UPDATE rentals SET status='paid',paid_at=? WHERE id=?",(stamp,rid))
+                    c.execute("UPDATE stripe_payment_intents SET status='succeeded',updated_at=? WHERE rental_id=?",(stamp,rid))
+                    audit(c,"payment_provider","stripe","payment.verified","rental",rid,{"event_ref":event_id,"payment_intent_id":payment_intent_id,"mode":"test"})
+                    c.commit()
+                return self.send_json(200,{"received":True,"deduplicated":False,"rental_status":"paid","hardware_release":"disabled"})
             if path == "/api/v1/payments/webhooks/dev":
                 # Hard loopback gate: this simulator must never be reachable from a network client.
                 try:
