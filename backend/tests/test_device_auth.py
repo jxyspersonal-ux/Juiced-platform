@@ -64,6 +64,7 @@ def test_station_credentials_are_isolated_and_reject_spoofing(isolated_client, m
 
     monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
     monkeypatch.setenv("JUICED_HARDWARE_RELEASE_ENABLED", "true")
+    monkeypatch.setenv("JUICED_HARDWARE_RELEASE_ENABLED", "true")
     spoof_poll = c.get("/api/v1/device/hardware/commands?station_did=DID-B", headers=auth_a)
     assert spoof_poll.status_code == 403
 
@@ -172,6 +173,7 @@ def test_simulated_station_completes_sandbox_payment_dispense_and_return(isolate
     device = {"Authorization": "Bearer " + issued["token"]}
     admin = {"Authorization": f"Bearer {ADMIN}"}
     monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
+    monkeypatch.setenv("JUICED_HARDWARE_RELEASE_ENABLED", "true")
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test_only")
     monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
     monkeypatch.setattr(dispatch_module, "SessionLocal", sessions)
