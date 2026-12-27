@@ -250,6 +250,8 @@ def list_serial_diagnostics(limit: int=20, db: Session=Depends(get_db)):
 
 @app.get("/api/v1/device/hardware/commands")
 def poll_local_hardware_commands(station_did: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
+    if os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() != "true":
+        raise HTTPException(503, "JUICED master hardware-release safety gate is locked")
     if os.getenv("JUICED_LOCAL_HARDWARE_ENABLED", "false").lower() != "true":
         raise HTTPException(503, "JUICED local hardware queue is disabled")
     if device and station_did != device.station_did:
@@ -277,6 +279,8 @@ def poll_local_hardware_commands(station_did: str, device: Machine=Depends(requi
 
 @app.post("/api/v1/device/hardware/commands/{command_id}/ack")
 def acknowledge_local_hardware_command(command_id: str, station_did: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
+    if os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() != "true":
+        raise HTTPException(503, "JUICED master hardware-release safety gate is locked")
     if os.getenv("JUICED_LOCAL_HARDWARE_ENABLED", "false").lower() != "true":
         raise HTTPException(503, "JUICED local hardware queue is disabled")
     if device and station_did != device.station_did:
@@ -653,7 +657,8 @@ def admin_summary(db: Session=Depends(get_db)):
     counts=dict(db.query(Rental.status,func.count(Rental.id)).group_by(Rental.status).all())
     machines=db.scalar(select(func.count(Machine.id))) or 0
     revenue=db.scalar(select(func.coalesce(func.sum(Rental.amount_minor),0)).where(Rental.payment_status=="succeeded")) or 0
-    return {"machines":machines,"rentals_total":sum(counts.values()),"rentals_by_status":counts,"revenue_minor":revenue,"currency":"usd","vendor":vendor.readiness()}
+    return {"machines":machines,"rentals_total":sum(counts.values()),"rentals_by_status":counts,"revenue_minor":revenue,"currency":"usd","vendor":vendor.readiness(),
+            "hardware_release_enabled":os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() == "true"}
 
 @app.get("/api/v1/admin/vendor-status", dependencies=[Depends(require_admin)])
 def vendor_status(): return vendor.readiness()
