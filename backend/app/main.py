@@ -45,6 +45,16 @@ class HardwareEventCreate(BaseModel):
     slot_number: int | None = Field(default=None, ge=1, le=1000)
     payload: dict = Field(default_factory=dict)
 
+class HardwareReconciliationCreate(BaseModel):
+    station_did: str = Field(min_length=2, max_length=120)
+    event_id: str = Field(min_length=8, max_length=120)
+    decision: str = Field(pattern="^(confirm_dispense|confirm_no_dispense)$")
+    evidence_type: str = Field(pattern="^(manual_inspection)$")
+    evidence_reference: str = Field(min_length=3, max_length=160)
+    slot_number: int | None = Field(default=None, ge=1, le=1000)
+    battery_id: str | None = Field(default=None, max_length=120)
+    notes: str | None = Field(default=None, max_length=1000)
+
 class RentalCreate(BaseModel):
     id: str = Field(min_length=8, max_length=80)
     machine_id: str = Field(min_length=2, max_length=80)
@@ -384,6 +394,72 @@ def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine | Non
     db.commit()
     return {"received":True,"duplicate":False,"event_type":body.event_type,
             "rental":serialize_rental(rental) if rental else None}
+
+@app.post("/api/v1/admin/hardware/commands/{command_id}/reconcile", dependencies=[Depends(require_admin)])
+def reconcile_uncertain_hardware_command(command_id: str, body: HardwareReconciliationCreate, db: Session=Depends(get_db)):
+    """
+    Operator-reviewed resolution for a command whose physical outcome is uncertain.
+    This records evidence and reconciles state; it NEVER sends or retries a hardware command.
+    """
+    machine=db.scalar(select(Machine).where(Machine.station_did==body.station_did))
+    if not machine:
+        raise HTTPException(404, "Station is not registered")
+    command=db.get(DeviceCommand, command_id)
+    if not command or command.station_did != body.station_did or command.machine_id != machine.id:
+        raise HTTPException(404, "Command does not belong to this station")
+    rental=db.get(Rental, command.rental_id)
+    if not rental or rental.station_did != body.station_did or rental.machine_id != machine.id:
+        raise HTTPException(409, "Command rental and station mapping are inconsistent")
+    if command.status not in {"uncertain", "delivered", "awaiting_station"}:
+        raise HTTPException(409, "Only an unresolved station command can be reconciled")
+    if rental.dispense_confirmed or command.status == "completed":
+        raise HTTPException(409, "Physical dispense is already confirmed")
+    if rental.payment_status != "succeeded" or not rental.dispense_requested_at:
+        raise HTTPException(409, "A successful payment and recorded dispense request are required")
+    event_key=hashlib.sha256((body.station_did + ":reconcile:" + body.event_id).encode("utf-8")).hexdigest()
+    existing=db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key))
+    if existing:
+        if existing.payload.get("command_id") != command_id or existing.payload.get("decision") != body.decision:
+            raise HTTPException(409, "Reconciliation event ID was reused with different evidence")
+        return {"reconciled":True,"duplicate":True,"decision":body.decision,"command_status":command.status}
+    if body.decision == "confirm_dispense":
+        if body.slot_number is None:
+            raise HTTPException(400, "A verified physical slot number is required to confirm dispense")
+        if body.battery_id:
+            battery=db.get(Battery, body.battery_id)
+            if battery and (battery.station_did != body.station_did or battery.machine_id != machine.id):
+                raise HTTPException(409, "Battery is registered to a different station")
+            if not battery:
+                battery=Battery(id=body.battery_id,station_did=body.station_did,machine_id=machine.id)
+                db.add(battery)
+            battery.slot_number=body.slot_number
+            battery.status="rented"
+            battery.last_rental_id=rental.id
+            battery.last_seen_at=utcnow()
+            rental.battery_id=body.battery_id
+        rental.slot_number=body.slot_number
+        rental.dispense_confirmed=True
+        command.status="completed"
+        command.result_message="Operator reconciled physical dispense using recorded manual inspection evidence."
+        reconcile_rental(rental)
+    else:
+        command.status="reconciled_no_dispense"
+        command.result_message="Operator confirmed no physical dispense; automatic replay remains prohibited."
+        rental.status="dispense_exception"
+    audit_payload={
+        "command_id":command.id,"rental_id":rental.id,"decision":body.decision,
+        "evidence_type":body.evidence_type,"evidence_reference":body.evidence_reference,
+        "slot_number":body.slot_number,"battery_id":body.battery_id,"notes":body.notes,
+        "automatic_retry":False
+    }
+    db.add(DeviceEvent(
+        event_key=event_key,station_did=body.station_did,rental_id=rental.id,
+        event_type="hardware_command_reconciliation",payload=audit_payload
+    ))
+    db.commit()
+    return {"reconciled":True,"duplicate":False,"decision":body.decision,
+            "command_status":command.status,"rental":serialize_rental(rental),
+            "hardware_commands_sent":False}
 
 @app.post("/api/v1/terminal/connection-token")
 def terminal_connection_token(device: Machine | None=Depends(require_device)):
