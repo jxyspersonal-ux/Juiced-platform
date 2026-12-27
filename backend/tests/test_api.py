@@ -121,6 +121,67 @@ def test_manual_reconciliation_no_dispense_never_replays_command(client):
     db.close()
 
 
+def test_reconciliation_queue_lists_uncertain_commands_without_retrying(client):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-reconcile-queue","name":"Reconcile Queue","station_did":"DID-RECON-QUEUE"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-reconcile-queue","machine_id":"machine-reconcile-queue",
+        "station_did":"DID-RECON-QUEUE","amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-reconcile-queue")
+    db.add(DeviceCommand(
+        id="command-reconcile-queue",rental_id=rental.id,machine_id=rental.machine_id,
+        station_did=rental.station_did,operation="release_slot",params={},status="uncertain",
+        attempts=1,result_message="Response lost; physical outcome unknown."
+    ))
+    db.commit()
+    db.close()
+    response=c.get("/api/v1/admin/hardware/reconciliation-queue",headers=admin)
+    assert response.status_code == 200
+    item=next(row for row in response.json() if row["command_id"]=="command-reconcile-queue")
+    assert item["status"] == "uncertain"
+    assert item["automatic_retry"] is False
+    assert item["rental"]["id"] == "rental-reconcile-queue"
+    assert c.get("/api/v1/admin/hardware/reconciliation-queue").status_code == 401
+
+
+def test_reconciliation_event_id_cannot_be_reused_with_changed_evidence(client):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-reconcile-idem","name":"Reconcile Idempotency","station_did":"DID-RECON-IDEM"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-reconcile-idem","machine_id":"machine-reconcile-idem",
+        "station_did":"DID-RECON-IDEM","amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-reconcile-idem")
+    rental.payment_status="succeeded"
+    rental.dispense_requested_at=utcnow()
+    db.add(DeviceCommand(
+        id="command-reconcile-idem",rental_id=rental.id,machine_id=rental.machine_id,
+        station_did=rental.station_did,operation="release_slot",params={},status="uncertain"
+    ))
+    db.commit()
+    db.close()
+    first={
+        "station_did":"DID-RECON-IDEM","event_id":"reconcile-event-idem-1",
+        "decision":"confirm_no_dispense","evidence_type":"manual_inspection",
+        "evidence_reference":"inspection-a"
+    }
+    assert c.post("/api/v1/admin/hardware/commands/command-reconcile-idem/reconcile",
+        headers=admin,json=first).status_code == 200
+    changed={**first,"evidence_reference":"inspection-b"}
+    conflict=c.post("/api/v1/admin/hardware/commands/command-reconcile-idem/reconcile",
+        headers=admin,json=changed)
+    assert conflict.status_code == 409
+
+
 def test_manual_reconciliation_rejects_missing_slot_for_dispense_confirmation(client):
     c, sessions = client
     admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
