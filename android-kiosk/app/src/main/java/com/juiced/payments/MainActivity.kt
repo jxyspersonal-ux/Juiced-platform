@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var credentialStore: DeviceCredentialStore
     private lateinit var commandJournal: StationCommandJournal
     private var recoveredCommandCount = 0
+    private var commandRecoveryError: String? = null
     private var juicedApi: JuicedApi? = null
     private var controller: JuicedTerminalController? = null
 
@@ -42,7 +43,9 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         credentialStore = DeviceCredentialStore(this)
         commandJournal = StationCommandJournal(this)
-        recoveredCommandCount = runCatching { commandJournal.recoverInterruptedExecutions().size }.getOrDefault(0)
+        runCatching { commandJournal.recoverInterruptedExecutions().size }
+            .onSuccess { recoveredCommandCount = it }
+            .onFailure { commandRecoveryError = it.message ?: "Unknown journal recovery error" }
         render()
         refreshPermissionState()
     }
@@ -334,7 +337,8 @@ class MainActivity : Activity() {
             append("Location services: ${if (isLocationEnabled()) "enabled" else "disabled"}\n")
             append("Bluetooth: ${if (isBluetoothEnabled()) "enabled" else "disabled or unavailable"}\n\n")
             append("Sandbox-only workflow. Payment confirmation is not a battery-release command.\\n")
-            if (recoveredCommandCount > 0) append("SAFETY HOLD: $recoveredCommandCount interrupted command(s) require physical reconciliation; they will not be replayed automatically.")
+            if (recoveredCommandCount > 0) append("SAFETY HOLD: $recoveredCommandCount interrupted command(s) require physical reconciliation; they will not be replayed automatically.\\n")
+            if (commandRecoveryError != null) append("CRITICAL SAFETY HOLD: command journal recovery failed. Command processing must remain disabled. $commandRecoveryError")
         }
     }
 
