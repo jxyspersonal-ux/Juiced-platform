@@ -485,8 +485,15 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
         if battery:
             battery.status="available"
             battery.last_seen_at=utcnow()
-    elif rental and status in {3,7,8,30,31,32}:
-        rental.status="dispense_exception"
+    elif rental and rental.station_did == did and status in {3,7,8,30,31,32}:
+        # Exception callbacks must be correlated to a JUICED-originated request
+        # just like success callbacks. An unrelated/stale device event must not
+        # mutate the state of a paid rental.
+        command=db.scalar(select(DeviceCommand).where(DeviceCommand.rental_id==rental.id))
+        if rental.dispense_requested_at and command and command.status in {"dispatching","accepted","awaiting_station","completed"}:
+            rental.status="dispense_exception"
+            command.status="uncertain"
+            command.result_message=f"Vendor reported dispense exception status {status}."
     db.commit()
     # TERMS requires this exact plain-text acknowledgement to complete the callback.
     return PlainTextResponse("success")
