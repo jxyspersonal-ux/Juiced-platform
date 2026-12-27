@@ -18,6 +18,7 @@ import android.widget.TextView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.juiced.payments.hardware.Ts58SerialDiagnostics
+import com.juiced.payments.hardware.Ts58ReadOnlyAccessProbe
 import com.juiced.payments.net.JuicedApi
 import com.juiced.payments.security.DeviceCredentialStore
 import com.juiced.payments.stripe.JuicedTerminalController
