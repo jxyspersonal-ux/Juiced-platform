@@ -9,7 +9,7 @@ from sqlalchemy import select, func
 import stripe
 from .database import Base, engine, get_db
 from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, DeviceCredential, utcnow
-from .security import require_admin, require_device
+from .security import require_admin, require_device, require_station_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
 from .dispatch import queue_dispense_command, process_device_command
@@ -101,7 +101,7 @@ def health():
     return {"ok":True,"service":"juiced-api","version":"0.2.0","vendor":vendor.readiness()}
 
 @app.get("/api/v1/device/identity")
-def device_identity(device: Machine | None = Depends(require_device)):
+def device_identity(device: Machine = Depends(require_station_device)):
     if device is None:
         raise HTTPException(409, "A station-specific credential is required; legacy shared tokens cannot verify station identity")
     return {"machine_id": device.id, "station_did": device.station_did}
@@ -200,14 +200,14 @@ def list_machines(db: Session=Depends(get_db)):
     return result
 
 @app.get("/api/v1/rentals/{rental_id}")
-def get_rental_status(rental_id: str, device: Machine | None=Depends(require_device), db: Session=Depends(get_db)):
+def get_rental_status(rental_id: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
     rental=db.get(Rental,rental_id)
     if not rental or (device and rental.machine_id != device.id): raise HTTPException(404,"Rental not found")
     return serialize_rental(rental)
 
 
 @app.post("/api/v1/device/hardware/serial-diagnostics")
-def upload_serial_diagnostics(body: SerialDiagnostics, device: Machine | None=Depends(require_device), db: Session=Depends(get_db)):
+def upload_serial_diagnostics(body: SerialDiagnostics, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
     # Metadata-only report. This endpoint never dispatches a serial command.
     if device and body.station_did != device.station_did:
         raise HTTPException(403, "Station identity does not match device credential")
@@ -249,7 +249,7 @@ def list_serial_diagnostics(limit: int=20, db: Session=Depends(get_db)):
 
 
 @app.get("/api/v1/device/hardware/commands")
-def poll_local_hardware_commands(station_did: str, device: Machine | None=Depends(require_device), db: Session=Depends(get_db)):
+def poll_local_hardware_commands(station_did: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
     if os.getenv("JUICED_LOCAL_HARDWARE_ENABLED", "false").lower() != "true":
         raise HTTPException(503, "JUICED local hardware queue is disabled")
     if device and station_did != device.station_did:
@@ -276,7 +276,7 @@ def poll_local_hardware_commands(station_did: str, device: Machine | None=Depend
 
 
 @app.post("/api/v1/device/hardware/commands/{command_id}/ack")
-def acknowledge_local_hardware_command(command_id: str, station_did: str, device: Machine | None=Depends(require_device), db: Session=Depends(get_db)):
+def acknowledge_local_hardware_command(command_id: str, station_did: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
     if os.getenv("JUICED_LOCAL_HARDWARE_ENABLED", "false").lower() != "true":
         raise HTTPException(503, "JUICED local hardware queue is disabled")
     if device and station_did != device.station_did:
@@ -309,7 +309,7 @@ def acknowledge_local_hardware_command(command_id: str, station_did: str, device
 
 
 @app.post("/api/v1/device/hardware/events")
-def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine | None=Depends(require_device), db: Session=Depends(get_db)):
+def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
     allowed={"dispense_confirmed","battery_returned","dispense_failed","heartbeat"}
     if device and body.station_did != device.station_did:
         raise HTTPException(403, "Station identity does not match device credential")
@@ -487,7 +487,7 @@ def reconcile_uncertain_hardware_command(command_id: str, body: HardwareReconcil
             "hardware_commands_sent":False}
 
 @app.post("/api/v1/terminal/connection-token")
-def terminal_connection_token(device: Machine | None=Depends(require_device)):
+def terminal_connection_token(device: Machine=Depends(require_station_device)):
     if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
     location=os.getenv("STRIPE_TERMINAL_LOCATION_ID")
     if not location: raise HTTPException(503,"Stripe Terminal Location is not configured")
@@ -498,7 +498,7 @@ def terminal_connection_token(device: Machine | None=Depends(require_device)):
         raise HTTPException(502,"Stripe Terminal connection token could not be created") from exc
 
 @app.post("/api/v1/rentals/{rental_id}/payment-intent")
-def create_payment_intent(rental_id: str, device: Machine | None=Depends(require_device), db: Session=Depends(get_db)):
+def create_payment_intent(rental_id: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
     if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
     rental=db.get(Rental,rental_id)
     if not rental or (device and rental.machine_id != device.id): raise HTTPException(404,"Rental not found")
