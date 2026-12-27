@@ -5,6 +5,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.juiced.payments.hardware.StationCommandJournal
 import com.juiced.payments.hardware.StationCommandReceiver
 import com.juiced.payments.hardware.StationEventOutbox
+import com.juiced.payments.hardware.StationTelemetryIngestor
+import com.juiced.payments.hardware.Ts58TelemetryEventMapper
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -204,6 +206,40 @@ class StationCommandJournalTest {
         } catch (_: IllegalStateException) {
             // Expected: don't discard events whose delivery state cannot be trusted.
         }
+    }
+
+    @Test fun verifiedTelemetryIsDurablyQueuedBeforeNetworkDelivery() {
+        val outbox = eventOutbox()
+        val ingestor = StationTelemetryIngestor(Ts58TelemetryEventMapper(), outbox)
+        val mapping = ingestor.acceptVerifiedPayload(
+            "station-1",
+            "ACT:heartbeat;STATUS:0;CSQ:21;"
+        ) { null }
+        assertEquals("heartbeat", mapping.event?.getString("event_type"))
+        val pending = outbox.pending()
+        assertEquals(1, pending.size)
+        assertEquals(mapping.event?.getString("event_id"), pending.single().eventId)
+        assertEquals("station-1", pending.single().payload.getString("station_did"))
+    }
+
+    @Test fun successfulReturnTelemetryRequiresBatteryToRentalCorrelation() {
+        val outbox = eventOutbox()
+        val ingestor = StationTelemetryIngestor(Ts58TelemetryEventMapper(), outbox)
+        try {
+            ingestor.acceptVerifiedPayload(
+                "station-1",
+                "ACT:return_back;ID:BAT-123;SLOT:4;"
+            ) { null }
+            fail("Expected uncorrelated return to be rejected")
+        } catch (_: IllegalStateException) {
+            // Expected: never invent a rental ID for a returned battery.
+        }
+        assertTrue(outbox.pending().isEmpty())
+        ingestor.acceptVerifiedPayload(
+            "station-1",
+            "ACT:return_back;ID:BAT-123;SLOT:4;"
+        ) { "rental-12345678" }
+        assertEquals("battery_returned", outbox.pending().single().payload.getString("event_type"))
     }
 
     @Test fun unsupportedAndOversizedEventsAreRejected() {
