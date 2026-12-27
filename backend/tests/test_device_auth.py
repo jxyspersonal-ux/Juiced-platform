@@ -306,6 +306,7 @@ def test_terminal_connection_token_accepts_legacy_staging_env_names(isolated_cli
     c, _ = isolated_client
     issued = create_station(c, "machine-terminal-alias", "DID-TERMINAL-ALIAS")
     monkeypatch.setenv("JUICED_STRIPE_SECRET_KEY", "sk_test_" + "x" * 32)
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_" + "x" * 32)
     monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
     monkeypatch.setenv("JUICED_STRIPE_TERMINAL_LOCATION_ID", "tml_test_location")
     monkeypatch.delenv("STRIPE_TERMINAL_LOCATION_ID", raising=False)
