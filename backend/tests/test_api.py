@@ -488,3 +488,16 @@ def test_station_credential_rotation_revokes_previous_token(client):
     })
     assert current.status_code == 200
     assert current.json()["station_did"] == "DID-CREDENTIAL-ROTATE"
+
+
+def test_vendor_callback_rejects_oversized_request_body(client):
+    c, _ = client
+    response = c.post(
+        "/api/v1/vendor/callback",
+        content=b"x" * 17_000,
+        headers={
+            "Authorization": "Bearer test-vendor-callback",
+            "Content-Type": "text/plain",
+        },
+    )
+    assert response.status_code == 413
