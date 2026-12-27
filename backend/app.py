@@ -766,6 +766,7 @@ class Handler(BaseHTTPRequestHandler):
                         exact_same_payment = (
                             existing["rental_id"] == rid
                             and existing["provider_ref"] == pref
+                            and existing["event_ref"] == eref
                             and existing["amount_minor"] == r["amount_minor"]
                             and existing["currency"] == r["currency"]
                             and existing["status"] == "succeeded"
