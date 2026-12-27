@@ -300,3 +300,28 @@ def test_legacy_shared_token_cannot_access_station_scoped_routes(isolated_client
     # The provisioned station credential continues to work.
     station_headers = {"Authorization": "Bearer " + issued["token"]}
     assert c.get("/api/v1/device/identity", headers=station_headers).status_code == 200
+
+
+def test_machine_hardware_identity_is_separate_from_station_did_and_serial_is_unique(isolated_client):
+    c, _ = isolated_client
+    admin = {"Authorization": f"Bearer {ADMIN}"}
+    response = c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-ts58",
+        "name": "TS58",
+        "location_name": "TS58",
+        "hardware_model": "ZC/H133M",
+        "hardware_serial_number": "4C000C4C0806487235E",
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["hardware_model"] == "ZC/H133M"
+    assert data["hardware_serial_number"] == "4C000C4C0806487235E"
+    assert data["station_did"] is None
+
+    duplicate = c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-ts58-duplicate",
+        "name": "Duplicate TS58",
+        "hardware_model": "ZC/H133M",
+        "hardware_serial_number": "4c000c4c0806487235e",
+    })
+    assert duplicate.status_code == 409
