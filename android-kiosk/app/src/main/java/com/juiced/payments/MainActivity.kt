@@ -65,7 +65,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         val buildLabel = TextView(this).apply {
-            text = "DIAGNOSTIC BUILD · " + BuildConfig.VERSION_NAME
+            text = "DIAGNOSTIC BUILD · 0.1.1-diagnostic"
             textSize = 13f
             setTextColor(0xFFB7D6B7.toInt())
             gravity = Gravity.CENTER
@@ -102,17 +102,6 @@ class MainActivity : Activity() {
                             { "Diagnostic upload failed: ${it.message}" }
                         ))
                     }
-                }
-            }
-        })
-        content.addView(Button(this).apply {
-            text = "CLEAR SAVED STATION CREDENTIAL"
-            setOnClickListener {
-                if (controller != null) show("Disconnect and restart the app before clearing the active station credential.")
-                else {
-                    credentialStore.clear()
-                    deviceToken.text.clear()
-                    show("Saved station credential cleared from this device.")
                 }
             }
         })
