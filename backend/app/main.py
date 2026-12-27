@@ -425,6 +425,7 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
     if not expected or not hmac.compare_digest(provided,expected):
         raise HTTPException(401,"Vendor callback authentication failed")
     raw=await request.body()
+    if len(raw) > 16_384: raise HTTPException(413,"Vendor callback exceeds 16 KB")
     try: payload=parse_vendor_message(raw,request.headers.get("content-type",""))
     except (ValueError,UnicodeDecodeError): raise HTTPException(400,"Invalid TERMS callback payload")
     did=str(payload.get("DIDINFO") or payload.get("DID") or "")
