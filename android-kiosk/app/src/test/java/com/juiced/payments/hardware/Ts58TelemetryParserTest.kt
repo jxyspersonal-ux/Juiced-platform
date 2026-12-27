@@ -50,6 +50,22 @@ class Ts58TelemetryParserTest {
     }
 
     @Test
+    fun rejectsPayloadLargerThanBoundedReceiveFrame() {
+        val oversized = "ACT:heartbeat;DATA:" + "x".repeat(Ts58TelemetryParser.MAX_PAYLOAD_BYTES)
+        assertThrows(IllegalArgumentException::class.java) {
+            Ts58TelemetryParser.parse(oversized)
+        }
+    }
+
+    @Test
+    fun rejectsExcessiveFieldCount() {
+        val fields = (1..Ts58TelemetryParser.MAX_FIELDS).joinToString(";") { "F$it:x" }
+        assertThrows(IllegalArgumentException::class.java) {
+            Ts58TelemetryParser.parse("ACT:heartbeat;$fields")
+        }
+    }
+
+    @Test
     fun rejectsMissingActAndEmptyPayload() {
         assertThrows(IllegalArgumentException::class.java) { Ts58TelemetryParser.parse("STATUS:0;") }
         assertThrows(IllegalArgumentException::class.java) { Ts58TelemetryParser.parse("  ") }
