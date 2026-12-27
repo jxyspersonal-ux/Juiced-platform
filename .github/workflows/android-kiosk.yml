@@ -104,5 +104,4 @@ jobs:
             # Start the disposable API in this same Actions step. The runner
             # reaps orphan processes between steps, which previously killed Uvicorn.
             python backend/tests/android_emulator_api.py
-            . "$RUNNER_TEMP/juiced-android-api.env"
-            gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info -Pandroid.testInstrumentationRunnerArguments.juicedApiBaseUrl="$JUICED_CI_API_BASE" -Pandroid.testInstrumentationRunnerArguments.juicedDeviceToken="$JUICED_CI_DEVICE_TOKEN" -Pandroid.testInstrumentationRunnerArguments.juicedApiCertB64="$JUICED_CI_CERT_B64"
+            bash -c 'set -euo pipefail; set -a; . "$RUNNER_TEMP/juiced-android-api.env"; set +a; test -n "$JUICED_CI_API_BASE"; test -n "$JUICED_CI_DEVICE_TOKEN"; test -n "$JUICED_CI_CERT_B64"; echo "Disposable API configuration loaded (certificate bytes: ${#JUICED_CI_CERT_B64})."; gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info "-Pandroid.testInstrumentationRunnerArguments.juicedApiBaseUrl=$JUICED_CI_API_BASE" "-Pandroid.testInstrumentationRunnerArguments.juicedDeviceToken=$JUICED_CI_DEVICE_TOKEN" "-Pandroid.testInstrumentationRunnerArguments.juicedApiCertB64=$JUICED_CI_CERT_B64"'
