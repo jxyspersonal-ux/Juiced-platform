@@ -58,8 +58,13 @@ token=provision.json()["token"]
 rental=requests.post(base+"/api/v1/admin/rentals",headers=admin,verify=False,timeout=5,
     json={"id":"ci-android-rental-0001","machine_id":"ci-android-station","amount_minor":600,"duration_minutes":30})
 assert rental.status_code==200,rental.text
-with open(os.environ["GITHUB_ENV"],"a") as out:
-    out.write(f"JUICED_CI_API_BASE=https://10.0.2.2:{PORT}\n")
-    out.write(f"JUICED_CI_DEVICE_TOKEN={token}\n")
-    out.write(f"JUICED_CI_CERT_B64={base64.b64encode(CERT.read_bytes()).decode()}\n")
+env_lines = (
+    f"JUICED_CI_API_BASE=https://10.0.2.2:{PORT}\n"
+    f"JUICED_CI_DEVICE_TOKEN={token}\n"
+    f"JUICED_CI_CERT_B64={base64.b64encode(CERT.read_bytes()).decode()}\n"
+)
+with open(os.environ["GITHUB_ENV"], "a") as out:
+    out.write(env_lines)
+# Also expose values to a later command in the same emulator-runner step.
+Path(os.environ["RUNNER_TEMP"], "juiced-android-api.env").write_text(env_lines)
 print("Started disposable HTTPS JUICED API; provisioned one temporary station credential and rental.")
