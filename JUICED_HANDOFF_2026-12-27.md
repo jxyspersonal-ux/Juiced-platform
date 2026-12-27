@@ -135,3 +135,10 @@ The Git repository is the source of truth for code and commit history. This hand
 - Uploaded matching manifest to:
   `/JUICED/Builds/juiced-android-kiosk-build-manifest-41f735f8.txt`
 - This is a debug APK archive from commit `41f735f8e3c2cbaa0786c193394a79d2bdaf59ab`. Build, TS58 protocol unit tests, and artifact upload passed. Emulator smoke test in run #334 was still in progress at the time of this note; the APK is not yet fully release-verified.
+
+
+## Latest live CI poll (2026-12-27 17:02 UTC)
+- Android run #334 / ID `52141420838` is now IN PROGRESS on commit `41f735f8e3c2cbaa0786c193394a79d2bdaf59ab`.
+- Completed successfully in this run: Android SDK/KVM checks, TS58 ABI build, protocol unit tests, debug APK upload, and disposable backend dependency installation.
+- The Android emulator smoke/instrumentation step started at `2026-12-27T17:00:55Z` and remained in progress at the last poll. Do not call the run green until this step and the job conclude successfully.
+- Artifact ZIP and manifest are now preserved in Library as recorded above, independent of GitHub's 30-day Actions artifact expiry.
