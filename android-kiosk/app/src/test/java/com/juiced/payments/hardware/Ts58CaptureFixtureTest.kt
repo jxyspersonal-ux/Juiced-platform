@@ -5,8 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import java.nio.charset.StandardCharsets.US_ASCII
-import java.nio.charset.StandardCharsets.UTF_8 as UTF_8
+import java.nio.charset.US_ASCII
 
 class Ts58CaptureFixtureTest {
     private fun fixture(chunks: List<Ts58CaptureChunk>): Ts58CaptureFixture {
