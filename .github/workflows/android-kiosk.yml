@@ -91,7 +91,6 @@ jobs:
         env:
           GITHUB_ENV: ${{ runner.temp }}/juiced-emulator.env
         run: |
-          echo "GITHUB_ENV=$GITHUB_ENV" >> "$GITHUB_ENV"
           python backend/tests/android_emulator_api.py
 
       - name: Run Android emulator smoke test
