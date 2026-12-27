@@ -45,3 +45,10 @@ def require_device(
         if expected and len(expected) >= 32 and hmac.compare_digest(token, expected):
             return None
     raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+def require_station_device(device: Machine | None = Depends(require_device)) -> Machine:
+    """Require a credential bound to a registered station for station APIs."""
+    if device is None:
+        raise HTTPException(401, detail="A station-specific device credential is required")
+    return device
