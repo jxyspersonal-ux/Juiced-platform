@@ -90,22 +90,31 @@ class MainActivity : Activity() {
         content.addView(Button(this).apply {
             text = "RUN READ-ONLY TS58 SERIAL DIAGNOSTIC"
             setOnClickListener {
+                // Local metadata collection must remain available before station
+                // provisioning. This step never opens a serial port or sends bytes.
                 val did = stationDid.text.toString().trim()
+                val token = deviceToken.text.toString().trim()
+                val report = Ts58SerialDiagnostics.collect(this@MainActivity)
+                if (token.isBlank() || did.isBlank()) {
+                    show(
+                        "LOCAL READ-ONLY TS58 DIAGNOSTIC (not uploaded)\\n" +
+                        "No payment-device token is needed for this local check.\\n" +
+                        "Enter the station DID and provision a token later to upload it.\\n\\n" +
+                        report.toString(2)
+                    )
+                    return@setOnClickListener
+                }
                 val api = juicedApi ?: runCatching {
-                    JuicedApi(apiUrl.text.toString().trim(), deviceToken.text.toString().trim()).also { juicedApi = it }
+                    JuicedApi(apiUrl.text.toString().trim(), token).also { juicedApi = it }
                 }.getOrElse {
                     show("API configuration error: ${it.message}")
                     return@setOnClickListener
                 }
-                if (did.isBlank()) show("Enter the TS58 station DID first.")
-                else {
-                    val report = Ts58SerialDiagnostics.collect(this@MainActivity)
-                    api.uploadSerialDiagnostics(did, report) { result ->
-                        show(result.fold(
-                            { "Read-only serial diagnostic uploaded. No serial port was opened and no bytes were sent." },
-                            { "Diagnostic upload failed: ${it.message}" }
-                        ))
-                    }
+                api.uploadSerialDiagnostics(did, report) { result ->
+                    show(result.fold(
+                        { "Read-only serial diagnostic uploaded. No serial port was opened and no bytes were sent." },
+                        { "Diagnostic upload failed: ${it.message}" }
+                    ))
                 }
             }
         })
