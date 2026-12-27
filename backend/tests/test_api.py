@@ -583,3 +583,17 @@ def test_local_dispense_failure_requires_matching_delivered_command(client, monk
     state=c.get("/api/v1/admin/rentals",headers=admin).json()[0]
     assert state["status"] == "awaiting_payment"
 \n
+
+def test_vendor_callback_event_id_is_deduplicated(client):
+    c, sessions = client
+    headers={"Authorization":"Bearer test-vendor-callback","Content-Type":"application/json"}
+    payload={"ACT":"return_key","DIDINFO":"DID-EVENT-ID","EVENTID":"supplier-event-001","STATUS":1}
+    first=c.post("/api/v1/vendor/callback",headers=headers,json=payload)
+    second=c.post("/api/v1/vendor/callback",headers=headers,json={**payload,"IGNORED_FORMATTING_VARIANT":"same event"})
+    assert first.status_code == 200 and second.status_code == 200
+    from app.models import DeviceEvent
+    db=sessions()
+    rows=db.query(DeviceEvent).filter_by(station_did="DID-EVENT-ID").all()
+    assert len(rows) == 1
+    db.close()
+\n
