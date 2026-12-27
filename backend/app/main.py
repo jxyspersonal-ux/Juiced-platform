@@ -249,19 +249,53 @@ def poll_local_hardware_commands(station_did: str, device: Machine | None=Depend
     machine=db.scalar(select(Machine).where(Machine.station_did==station_did))
     if not machine:
         raise HTTPException(404, "Station is not registered")
+    # Polling is deliberately non-consuming. The same stable command ID is
+    # returned until a terminal hardware event is recorded. A lost HTTP response
+    # therefore cannot lose the command or create a second command.
     rows=db.scalars(
         select(DeviceCommand)
-        .where(DeviceCommand.station_did==station_did, DeviceCommand.status=="awaiting_station")
+        .where(DeviceCommand.station_did==station_did, DeviceCommand.status.in_({"awaiting_station","delivered"}))
         .order_by(DeviceCommand.created_at)
         .limit(10)
     ).all()
-    commands=[]
-    for row in rows:
-        row.status="delivered"
-        row.attempts += 1
-        commands.append({"command_id":row.id,"rental_id":row.rental_id,"operation":row.operation,"params":row.params})
-    db.commit()
+    commands=[
+        {"command_id":row.id,"rental_id":row.rental_id,"operation":row.operation,"params":row.params}
+        for row in rows
+    ]
     return {"commands":commands}
+
+
+@app.post("/api/v1/device/hardware/commands/{command_id}/ack")
+def acknowledge_local_hardware_command(command_id: str, station_did: str, device: Machine | None=Depends(require_device), db: Session=Depends(get_db)):
+    if os.getenv("JUICED_LOCAL_HARDWARE_ENABLED", "false").lower() != "true":
+        raise HTTPException(503, "JUICED local hardware queue is disabled")
+    if device and station_did != device.station_did:
+        raise HTTPException(403, "Station identity does not match device credential")
+    if device:
+        station_did = device.station_did
+    machine=db.scalar(select(Machine).where(Machine.station_did==station_did))
+    if not machine:
+        raise HTTPException(404, "Station is not registered")
+    command=db.get(DeviceCommand,command_id)
+    if not command or command.station_did != station_did or command.machine_id != machine.id:
+        raise HTTPException(404, "Command does not belong to this station")
+    if command.status == "completed":
+        return {"acknowledged":True,"duplicate":True,"status":"completed"}
+    if command.status == "delivered":
+        return {"acknowledged":True,"duplicate":True,"status":"delivered"}
+    if command.status != "awaiting_station":
+        raise HTTPException(409, "Command is not awaiting station acknowledgement")
+    rental=db.get(Rental,command.rental_id)
+    if not rental or rental.payment_status != "succeeded" or rental.dispense_confirmed:
+        raise HTTPException(409, "Rental is no longer eligible for station execution")
+    # The station must durably persist command_id in its own dedupe journal
+    # BEFORE calling this endpoint and BEFORE actuating the release mechanism.
+    command.status="delivered"
+    command.result_message="Station acknowledged durable receipt; physical outcome remains unconfirmed."
+    command.attempts += 1
+    db.commit()
+    return {"acknowledged":True,"duplicate":False,"status":command.status,
+            "physical_dispense_confirmed":False}
 
 
 @app.post("/api/v1/device/hardware/events")
