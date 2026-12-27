@@ -416,6 +416,7 @@ def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatc
         def dispatch(self,operation,did,params):
             calls.append((operation,did,params))
             return SimpleNamespace(accepted=True,message="Instruction forwarded; awaiting callback.")
+    monkeypatch.setenv("JUICED_HARDWARE_RELEASE_ENABLED", "true")
     monkeypatch.setattr(dispatch_module,"vendor",FakeVendor())
     monkeypatch.setattr(dispatch_module,"SessionLocal",sessions)
     event=SimpleNamespace(id="evt_test_2",type="payment_intent.succeeded",
@@ -556,6 +557,7 @@ def test_local_hardware_events_reconcile_stripe_dispense_and_return(client, monk
     c, sessions = client
     monkeypatch.setattr(dispatch_module, "SessionLocal", sessions)
     monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "true")
+    monkeypatch.setenv("JUICED_HARDWARE_RELEASE_ENABLED", "true")
     admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
     c.post("/api/v1/admin/machines",headers=admin,json={
         "id":"machine-local","name":"TS58 Local","station_did":"DID-LOCAL"
