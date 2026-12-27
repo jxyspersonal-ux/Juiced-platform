@@ -28,7 +28,12 @@ data class Ts58CaptureProvenance(
     val baudRate: Int,
     val captureMethod: String,
     val supplierApprovalReference: String,
-    val operatorNotes: String
+    val operatorNotes: String,
+    val captureStartedAtUtc: String,
+    val captureEndedAtUtc: String,
+    val dataBits: Int,
+    val parity: String,
+    val stopBits: Int
 ) {
     init {
         require(captureId.isNotBlank())
@@ -39,6 +44,12 @@ data class Ts58CaptureProvenance(
         require(captureMethod.isNotBlank())
         require(supplierApprovalReference.isNotBlank()) {
             "Supplier approval reference is required before a capture can be treated as an approved fixture"
+        }
+        val started = Instant.parse(captureStartedAtUtc)
+        val ended = Instant.parse(captureEndedAtUtc)
+        require(!ended.isBefore(started)) { "Capture end time must not precede its start time" }
+        require(dataBits == 8 && parity.lowercase() == "none" && stopBits == 1) {
+            "Only explicitly recorded serial settings are accepted; current supported profile is 8-N-1"
         }
     }
 }
@@ -54,6 +65,11 @@ data class Ts58CaptureFixture(
         val timestamps = chunks.map { Instant.parse(it.capturedAtUtc) }
         require(timestamps.zipWithNext().all { (a, b) -> !b.isBefore(a) }) {
             "Chunk timestamps must be monotonic"
+        }
+        val captureStart = Instant.parse(provenance.captureStartedAtUtc)
+        val captureEnd = Instant.parse(provenance.captureEndedAtUtc)
+        require(timestamps.all { !it.isBefore(captureStart) && !it.isAfter(captureEnd) }) {
+            "Every chunk timestamp must fall within the recorded capture window"
         }
         require(sha256(rawBytes()).equals(expectedRawSha256, ignoreCase = true)) {
             "Capture SHA-256 does not match the preserved raw bytes"
