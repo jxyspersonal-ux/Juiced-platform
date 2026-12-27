@@ -142,7 +142,8 @@ def test_reconciliation_queue_lists_uncertain_commands_without_retrying(client):
     db.close()
     response=c.get("/api/v1/admin/hardware/reconciliation-queue",headers=admin)
     assert response.status_code == 200
-    item=next(row for row in response.json() if row["command_id"]=="command-reconcile-queue")
+    assert response.json()["automatic_retry"] is False
+    item=next(row for row in response.json()["items"] if row["command_id"]=="command-reconcile-queue")
     assert item["status"] == "uncertain"
     assert item["automatic_retry"] is False
     assert item["rental"]["id"] == "rental-reconcile-queue"
