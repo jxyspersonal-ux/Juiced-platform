@@ -1,0 +1,79 @@
+databases:
+  - name: juiced-postgres
+    databaseName: juiced
+    user: juiced
+    plan: basic-256mb
+    region: ohio
+
+services:
+  - type: web
+    name: juiced-api
+    runtime: docker
+    plan: starter
+    region: ohio
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: juiced-postgres
+          property: connectionString
+      - key: JUICED_ADMIN_TOKEN
+        generateValue: true
+      - key: JUICED_ALLOW_LEGACY_DEVICE_TOKEN
+        value: "false"
+      - key: JUICED_LOCAL_HARDWARE_ENABLED
+        value: "false"
+      - key: JUICED_VENDOR_ENABLED
+        value: "false"
+      - key: JUICED_VENDOR_REQUEST_FORMAT_VERIFIED
+        value: "false"
+      - key: JUICED_VENDOR_CALLBACK_AUTH_VERIFIED
+        value: "false"
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_TERMINAL_LOCATION_ID
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: JUICED_VENDOR_BASE_URL
+        sync: false
+      - key: JUICED_VENDOR_APP_ID
+        sync: false
+      - key: JUICED_VENDOR_SECRET_KEY
+        sync: false
+      - key: JUICED_VENDOR_CALLBACK_TOKEN
+        generateValue: true
+
+  - type: worker
+    name: juiced-worker
+    runtime: docker
+    plan: starter
+    region: ohio
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    dockerCommand: python -m app.worker
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: juiced-postgres
+          property: connectionString
+      - key: JUICED_LOCAL_HARDWARE_ENABLED
+        value: "false"
+      - key: JUICED_VENDOR_ENABLED
+        value: "false"
+      - key: JUICED_VENDOR_REQUEST_FORMAT_VERIFIED
+        value: "false"
+      - key: JUICED_VENDOR_CALLBACK_AUTH_VERIFIED
+        value: "false"
+      - key: JUICED_VENDOR_BASE_URL
+        sync: false
+      - key: JUICED_VENDOR_APP_ID
+        sync: false
+      - key: JUICED_VENDOR_SECRET_KEY
+        sync: false
+      - key: JUICED_VENDOR_CALLBACK_TOKEN
+        sync: false
