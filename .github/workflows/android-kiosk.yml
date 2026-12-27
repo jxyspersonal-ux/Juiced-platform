@@ -84,6 +84,16 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Install disposable backend integration dependencies
+        run: python -m pip install -r backend/requirements.txt
+
+      - name: Start real HTTPS JUICED API with disposable SQLite station
+        env:
+          GITHUB_ENV: ${{ runner.temp }}/juiced-emulator.env
+        run: |
+          echo "GITHUB_ENV=$GITHUB_ENV" >> "$GITHUB_ENV"
+          python backend/tests/android_emulator_api.py
+
       - name: Run Android emulator smoke test
         timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
@@ -108,4 +118,4 @@ jobs:
             adb devices -l
             adb shell getprop ro.product.cpu.abi
             adb shell pm path android
-            gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info
+            gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info \\\n  -Pandroid.testInstrumentationRunnerArguments.juicedApiBaseUrl="$JUICED_CI_API_BASE" \\\n  -Pandroid.testInstrumentationRunnerArguments.juicedDeviceToken="$JUICED_CI_DEVICE_TOKEN" \\\n  -Pandroid.testInstrumentationRunnerArguments.juicedApiCertB64="$JUICED_CI_CERT_B64"
