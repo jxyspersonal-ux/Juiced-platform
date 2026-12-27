@@ -122,6 +122,7 @@ class JuicedApiHttpsIntegrationTest {
             val error = deniedResult.get().exceptionOrNull()
             assertTrue("401 should be surfaced as JuicedApiException", error is com.juiced.payments.net.JuicedApiException)
             assertEquals(401, (error as com.juiced.payments.net.JuicedApiException).statusCode)
+            assertEquals("Unauthorized", error.message)
 
             val deniedRequest = server.takeRequest(5, TimeUnit.SECONDS)
             assertEquals("/api/v1/device/identity", deniedRequest?.path)
@@ -170,6 +171,7 @@ class JuicedApiHttpsIntegrationTest {
             val tokenError = tokenResult.get().exceptionOrNull()
             assertTrue(tokenError is com.juiced.payments.net.JuicedApiException)
             assertEquals(503, (tokenError as com.juiced.payments.net.JuicedApiException).statusCode)
+            assertTrue(tokenError.message!!.contains("Live keys are blocked"))
 
             val tokenRequest = server.takeRequest(5, TimeUnit.SECONDS)
             assertEquals("POST", tokenRequest?.method)
