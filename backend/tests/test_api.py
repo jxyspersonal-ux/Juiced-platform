@@ -875,3 +875,32 @@ def test_public_rental_plan_catalog_exposes_all_four_prices_and_durations(client
         ("2_hours", 1500, 120),
         ("all_day", 3000, 1440),
     ]
+
+
+def test_admin_rental_creation_uses_server_side_plan_price_and_duration(client):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    machine = c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-plan-catalog", "name": "Plan Catalog", "station_did": "DID-PLAN-CATALOG"
+    })
+    assert machine.status_code == 200
+
+    created = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-plan-24h", "machine_id": "machine-plan-catalog",
+        "plan_id": "all_day"
+    })
+    assert created.status_code == 200, created.text
+    assert created.json()["amount_minor"] == 3000
+    assert created.json()["duration_minutes"] == 1440
+
+    unknown = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-plan-unknown", "machine_id": "machine-plan-catalog",
+        "plan_id": "not-a-real-plan"
+    })
+    assert unknown.status_code == 422
+
+    mismatch = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-plan-mismatch", "machine_id": "machine-plan-catalog",
+        "plan_id": "30_minutes", "amount_minor": 1
+    })
+    assert mismatch.status_code == 422
