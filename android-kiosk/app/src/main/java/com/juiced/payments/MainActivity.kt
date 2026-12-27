@@ -127,6 +127,37 @@ class MainActivity : Activity() {
             setOnClickListener { verifyStationConnection() }
         })
         content.addView(Button(this).apply {
+            text = "LOAD CUSTOMER RENTAL PRICES"
+            setOnClickListener {
+                val api = juicedApi
+                if (api == null) {
+                    show("Verify station identity before loading the customer price catalog.")
+                    return@setOnClickListener
+                }
+                show("Loading the current JUICED customer rental plans…")
+                api.getRentalPlans { result ->
+                    show(result.fold(
+                        { response ->
+                            val plans = response.optJSONArray("plans")
+                            if (plans == null) "Price catalog response is missing plans."
+                            else buildString {
+                                append("JUICED CUSTOMER RENTAL PRICES\\n\\n")
+                                for (i in 0 until plans.length()) {
+                                    val plan = plans.optJSONObject(i) ?: continue
+                                    val label = plan.optString("label")
+                                    val amount = plan.optInt("amount_minor", -1)
+                                    val minutes = plan.optInt("duration_minutes", -1)
+                                    val duration = if (minutes == 1440) "24 hours" else minutes.toString() + " minutes"
+                                    append(label + " · $" + (amount / 100) + "." + String.format("%02d", amount % 100) + " · " + duration + "\\n")
+                                }
+                            }
+                        },
+                        { error -> "Unable to load customer prices: " + error.message }
+                    ))
+                }
+            }
+        })
+        content.addView(Button(this).apply {
             text = "RUN READ-ONLY TS58 SERIAL DIAGNOSTIC"
             setOnClickListener {
                 // This button is deliberately local-only. It never reads credentials,
