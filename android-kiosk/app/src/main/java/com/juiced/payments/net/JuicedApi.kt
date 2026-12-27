@@ -104,8 +104,10 @@ class JuicedApi(
                     val body = if (text.isBlank()) JSONObject() else JSONObject(text)
                     if (status !in 200..299) {
                         val nested = body.optJSONObject("error")
-                        val message = nested?.optString("message")
-                            ?: body.optString("error").ifBlank { "JUICED API request failed ($status)" }
+                        val message = nested?.optString("message")?.takeIf { it.isNotBlank() && it != "null" }
+                            ?: body.optString("detail").takeIf { it.isNotBlank() && it != "null" }
+                            ?: body.optString("error").takeIf { it.isNotBlank() && it != "null" }
+                            ?: "JUICED API request failed ($status)"
                         throw JuicedApiException(status, message)
                     }
                     ApiResult(status, body)
