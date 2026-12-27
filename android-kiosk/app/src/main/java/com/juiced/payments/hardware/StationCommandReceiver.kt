@@ -19,7 +19,21 @@ class StationCommandReceiver(
         callback: (Result<JSONObject>) -> Unit
     ) {
         val commandId = command.optString("command_id")
-            .takeIf { it.isNotBlank() } ?: error("Command is missing command_id")
+            .takeIf { it.isNotBlank() && it.length <= 128 } ?: error("Command is missing or has an invalid command_id")
+        val rentalId = command.optString("rental_id")
+            .takeIf { it.matches(Regex("[A-Za-z0-9-]{8,80}")) } ?: error("Command has an invalid rental_id")
+        require(command.optString("operation") == "release_slot") {
+            "Unsupported station operation; command was not acknowledged"
+        }
+        val params = command.optJSONObject("params")
+            ?: error("Release command is missing parameters")
+        val slotNumber = params.optInt("slot_number", -1)
+        val cableType = params.optInt("cable_type", -1)
+        require(slotNumber in 1..1000) { "Release command has an invalid slot number" }
+        require(cableType in 1..3) { "Release command has an invalid cable type" }
+        require(params.optString("rental_id") == rentalId) {
+            "Release command rental identity does not match its parameters"
+        }
         val hash = sha256(canonical(command))
         journal.recordReceived(commandId, hash)
         // ACK is deliberately after the synchronous durable journal commit.
