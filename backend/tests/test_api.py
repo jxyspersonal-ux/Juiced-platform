@@ -73,7 +73,7 @@ def test_manual_reconciliation_confirms_uncertain_dispense_without_dispatch(clie
             "station_did":"DID-RECON-YES","event_id":"reconcile-event-yes-1",
             "decision":"confirm_dispense","evidence_type":"manual_inspection",
             "evidence_reference":"inspection-photo-2026-01","slot_number":2,
-            "battery_id":"BAT-RECON-YES"
+            "battery_id":"BAT-RECON-YES","notes":"Battery physically removed and matched to slot."
         })
     assert duplicate.status_code == 200
     assert duplicate.json()["duplicate"] is True
