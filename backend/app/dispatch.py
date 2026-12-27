@@ -11,6 +11,8 @@ from .vendor_terms import VendorTermsClient
 vendor = VendorTermsClient()
 
 def queue_dispense_command(rental: Rental, db):
+    if os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() != "true":
+        return None, "Hardware release is locked by the JUICED master safety gate."
     if rental.payment_status != "succeeded":
         return None, "Verified Stripe payment is required."
     if rental.dispense_confirmed:
@@ -50,6 +52,13 @@ def process_device_command(command_id: str):
             return
         rental = db.get(Rental, command.rental_id)
         machine = db.scalar(select(Machine).where(Machine.id == command.machine_id).with_for_update())
+        if os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() != "true":
+            command.status = "blocked"
+            command.result_message = "Blocked by the JUICED master hardware-release safety gate."
+            if rental and rental.payment_status == "succeeded":
+                rental.status = "paid_waiting_for_dispense"
+            db.commit()
+            return
         if not rental or not machine or rental.payment_status != "succeeded" or rental.dispense_confirmed:
             command.status = "rejected"
             command.result_message = "Rental or machine state is not eligible for dispense."
