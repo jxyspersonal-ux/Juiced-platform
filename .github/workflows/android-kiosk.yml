@@ -117,4 +117,4 @@ jobs:
             adb devices -l
             adb shell getprop ro.product.cpu.abi
             adb shell pm path android
-            gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info \\\n  -Pandroid.testInstrumentationRunnerArguments.juicedApiBaseUrl="$JUICED_CI_API_BASE" \\\n  -Pandroid.testInstrumentationRunnerArguments.juicedDeviceToken="$JUICED_CI_DEVICE_TOKEN" \\\n  -Pandroid.testInstrumentationRunnerArguments.juicedApiCertB64="$JUICED_CI_CERT_B64"
+            gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info -Pandroid.testInstrumentationRunnerArguments.juicedApiBaseUrl="$JUICED_CI_API_BASE" -Pandroid.testInstrumentationRunnerArguments.juicedDeviceToken="$JUICED_CI_DEVICE_TOKEN" -Pandroid.testInstrumentationRunnerArguments.juicedApiCertB64="$JUICED_CI_CERT_B64"
