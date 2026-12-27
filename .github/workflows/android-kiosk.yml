@@ -88,8 +88,6 @@ jobs:
         run: python -m pip install -r backend/requirements.txt
 
       - name: Start real HTTPS JUICED API with disposable SQLite station
-        env:
-          GITHUB_ENV: ${{ runner.temp }}/juiced-emulator.env
         run: |
           python backend/tests/android_emulator_api.py
 
