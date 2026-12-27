@@ -62,7 +62,9 @@ class StationCommandJournal(context: Context) {
         val recovered = mutableListOf<Entry>()
         for ((key, value) in prefs.all) {
             if (!key.startsWith(PREFIX)) continue
-            val json = runCatching { JSONObject(value as String) }.getOrNull() ?: continue
+            val json = runCatching { JSONObject(value as String) }.getOrElse {
+                error("Command journal is corrupted; station command processing must remain disabled")
+            }
             if (json.optString("state") != State.EXECUTING.name) continue
             val entry = Entry(
                 json.optString("commandId"),
