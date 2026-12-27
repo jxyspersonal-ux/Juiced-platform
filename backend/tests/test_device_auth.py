@@ -267,3 +267,33 @@ def test_hardware_event_payload_is_bounded(isolated_client):
         assert db.query(DeviceEvent).count() == 0
     finally:
         db.close()
+
+
+def test_legacy_shared_token_cannot_access_station_scoped_routes(isolated_client, monkeypatch):
+    c, _ = isolated_client
+    issued = create_station(c, "machine-legacy-guard", "DID-LEGACY-GUARD")
+    monkeypatch.setenv("JUICED_ALLOW_LEGACY_DEVICE_TOKEN", "true")
+    legacy = "legacy-shared-device-token-" + "x" * 32
+    monkeypatch.setenv("JUICED_DEVICE_TOKEN", legacy)
+    headers = {"Authorization": "Bearer " + legacy}
+
+    # The compatibility switch may authenticate a legacy client only as an
+    # unbound identity; it must never authorize station-scoped resources.
+    assert c.get("/api/v1/device/identity", headers=headers).status_code == 401
+    assert c.get("/api/v1/rentals/unknown-rental", headers=headers).status_code == 401
+    assert c.get("/api/v1/device/hardware/commands?station_did=DID-LEGACY-GUARD",
+        headers=headers).status_code == 401
+    assert c.post("/api/v1/device/hardware/events", headers=headers, json={
+        "station_did": "DID-LEGACY-GUARD",
+        "event_id": "legacy-event-0001",
+        "event_type": "heartbeat",
+    }).status_code == 401
+    assert c.post("/api/v1/device/hardware/serial-diagnostics", headers=headers, json={
+        "station_did": "DID-LEGACY-GUARD",
+        "diagnostic": {"probeMode": "metadata_only_no_open_no_write"},
+    }).status_code == 401
+    assert c.post("/api/v1/terminal/connection-token", headers=headers).status_code == 401
+
+    # The provisioned station credential continues to work.
+    station_headers = {"Authorization": "Bearer " + issued["token"]}
+    assert c.get("/api/v1/device/identity", headers=station_headers).status_code == 200
