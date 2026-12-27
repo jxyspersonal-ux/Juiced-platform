@@ -434,12 +434,6 @@ def reconcile_uncertain_hardware_command(command_id: str, body: HardwareReconcil
     rental=db.get(Rental, command.rental_id)
     if not rental or rental.station_did != body.station_did or rental.machine_id != machine.id:
         raise HTTPException(409, "Command rental and station mapping are inconsistent")
-    if command.status not in {"uncertain", "delivered", "awaiting_station"}:
-        raise HTTPException(409, "Only an unresolved station command can be reconciled")
-    if rental.dispense_confirmed or command.status == "completed":
-        raise HTTPException(409, "Physical dispense is already confirmed")
-    if rental.payment_status != "succeeded" or not rental.dispense_requested_at:
-        raise HTTPException(409, "A successful payment and recorded dispense request are required")
     event_key=hashlib.sha256((body.station_did + ":reconcile:" + body.event_id).encode("utf-8")).hexdigest()
     audit_payload={
         "command_id":command.id,"rental_id":rental.id,"decision":body.decision,
@@ -451,7 +445,14 @@ def reconcile_uncertain_hardware_command(command_id: str, body: HardwareReconcil
     if existing:
         if existing.payload != audit_payload:
             raise HTTPException(409, "Reconciliation event ID was reused with different evidence")
-        return {"reconciled":True,"duplicate":True,"decision":body.decision,"command_status":command.status}
+        return {"reconciled":True,"duplicate":True,"decision":body.decision,"command_status":command.status,
+                "hardware_commands_sent":False}
+    if command.status not in {"uncertain", "delivered", "awaiting_station"}:
+        raise HTTPException(409, "Only an unresolved station command can be reconciled")
+    if rental.dispense_confirmed or command.status == "completed":
+        raise HTTPException(409, "Physical dispense is already confirmed")
+    if rental.payment_status != "succeeded" or not rental.dispense_requested_at:
+        raise HTTPException(409, "A successful payment and recorded dispense request are required")
     if body.decision == "confirm_dispense":
         if body.slot_number is None:
             raise HTTPException(400, "A verified physical slot number is required to confirm dispense")
