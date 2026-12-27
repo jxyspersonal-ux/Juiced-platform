@@ -91,6 +91,26 @@ class Ts58CaptureFixtureTest {
     }
 
     @Test
+    fun fixtureRejectsChunkOutsideCaptureWindow() {
+        val chunk = Ts58CaptureChunk("2026-12-27T15:00:03Z", "41")
+        val raw = chunk.bytes()
+        assertThrows(IllegalArgumentException::class.java) {
+            Ts58CaptureFixture(
+                Ts58CaptureProvenance("id", "model", "fw", "port", 115200, "read-only", "approval", "notes", "2026-12-27T15:00:00Z", "2026-12-27T15:00:02Z", 8, "none", 1),
+                listOf(chunk),
+                Ts58CaptureFixture.sha256(raw)
+            )
+        }
+    }
+
+    @Test
+    fun provenanceRejectsUnrecordedOrUnsupportedSerialSettings() {
+        assertThrows(IllegalArgumentException::class.java) {
+            Ts58CaptureProvenance("id", "model", "fw", "port", 115200, "read-only", "approval", "notes", "2026-12-27T15:00:00Z", "2026-12-27T15:00:02Z", 7, "even", 2)
+        }
+    }
+
+    @Test
     fun outboundChecksumVerifierAcceptsOnlyRecoveredVendorEnvelope() {
         val body = "7@ABCad13".toByteArray(StandardCharsets.US_ASCII)
         assertTrue(Ts58OutboundChecksumFixtureVerifier.verifyBody(body, "secret"))
