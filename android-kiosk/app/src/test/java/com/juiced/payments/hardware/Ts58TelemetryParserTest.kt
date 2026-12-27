@@ -70,4 +70,43 @@ class Ts58TelemetryParserTest {
         assertThrows(IllegalArgumentException::class.java) { Ts58TelemetryParser.parse("STATUS:0;") }
         assertThrows(IllegalArgumentException::class.java) { Ts58TelemetryParser.parse("  ") }
     }
+
+    @Test
+    fun mapsHeartbeatToStableOutboxEvent() {
+        val mapper = Ts58TelemetryEventMapper()
+        val first = mapper.mapVerifiedPayload("DID-1", "ACT:heartbeat;STATUS:0;CSQ:21;", { null })
+        val second = mapper.mapVerifiedPayload("DID-1", "ACT:heartbeat;STATUS:0;CSQ:21;", { null })
+        assertEquals("heartbeat", first.event?.getString("event_type"))
+        assertEquals(first.event?.getString("event_id"), second.event?.getString("event_id"))
+        assertEquals("DID-1", first.event?.getString("station_did"))
+    }
+
+    @Test
+    fun mapsSuccessfulBatteryReturnOnlyWhenRentalCorrelationExists() {
+        val mapper = Ts58TelemetryEventMapper()
+        val payload = "ACT:return_back;ID:BAT-123;SLOT:4;POWER:88;"
+        val mapped = mapper.mapVerifiedPayload("DID-1", payload) { battery ->
+            if (battery == "BAT-123") "rental-12345678" else null
+        }
+        assertEquals("battery_returned", mapped.event?.getString("event_type"))
+        assertEquals("rental-12345678", mapped.event?.getString("rental_id"))
+        assertEquals("BAT-123", mapped.event?.getString("battery_id"))
+        assertEquals(4, mapped.event?.getInt("slot_number"))
+    }
+
+    @Test
+    fun refusesUncorrelatedReturnAndDoesNotInventRental() {
+        val mapper = Ts58TelemetryEventMapper()
+        assertThrows(IllegalStateException::class.java) {
+            mapper.mapVerifiedPayload("DID-1", "ACT:return_back;ID:BAT-123;SLOT:4;") { null }
+        }
+    }
+
+    @Test
+    fun failedReturnTelemetryIsNotMappedAsSuccessOrDispenseFailure() {
+        val mapper = Ts58TelemetryEventMapper()
+        val mapped = mapper.mapVerifiedPayload("DID-1", "ACT:return_key;ID:BAT-123;SLOT:4;") { null }
+        assertEquals(null, mapped.event)
+        assertEquals(true, mapped.ignoredReason?.contains("not a successful return"))
+    }
 }
