@@ -417,3 +417,74 @@ def test_local_hardware_commands_are_disabled_by_default(client, monkeypatch):
     response=c.get("/api/v1/device/hardware/commands?station_did=DID-LOCAL",
         headers={"Authorization":"Bearer test-device-token-0123456789-abcdefghijklmnop"})
     assert response.status_code == 503
+
+
+def test_station_credential_provision_identity_and_revocation(client):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    created = c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-credential-01",
+        "name": "Credential Contract Test",
+        "station_did": "DID-CREDENTIAL-01",
+    })
+    assert created.status_code == 200
+
+    provisioned = c.post(
+        "/api/v1/admin/machines/machine-credential-01/device-credentials",
+        headers=admin,
+        json={"label": "CI station credential"},
+    )
+    assert provisioned.status_code == 200
+    body = provisioned.json()
+    assert body["station_did"] == "DID-CREDENTIAL-01"
+    assert len(body["token"]) >= 32
+
+    device = {"Authorization": "Bearer " + body["token"]}
+    identity = c.get("/api/v1/device/identity", headers=device)
+    assert identity.status_code == 200
+    assert identity.json() == {
+        "machine_id": "machine-credential-01",
+        "station_did": "DID-CREDENTIAL-01",
+    }
+
+    rental = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-credential-01",
+        "machine_id": "machine-credential-01",
+        "amount_minor": 600,
+        "duration_minutes": 30,
+    })
+    assert rental.status_code == 200
+    status = c.get("/api/v1/rentals/rental-credential-01", headers=device)
+    assert status.status_code == 200
+    assert status.json()["station_did"] == "DID-CREDENTIAL-01"
+
+    revoked = c.post(
+        f"/api/v1/admin/device-credentials/{body['credential_id']}/revoke",
+        headers=admin,
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["revoked"] is True
+    assert c.get("/api/v1/device/identity", headers=device).status_code == 401
+
+
+def test_station_credential_rotation_revokes_previous_token(client):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    created = c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-credential-rotate",
+        "name": "Credential Rotation Test",
+        "station_did": "DID-CREDENTIAL-ROTATE",
+    })
+    assert created.status_code == 200
+    endpoint = "/api/v1/admin/machines/machine-credential-rotate/device-credentials"
+    first = c.post(endpoint, headers=admin, json={"label": "first"}).json()
+    second = c.post(endpoint, headers=admin, json={"label": "rotated"}).json()
+
+    assert c.get("/api/v1/device/identity", headers={
+        "Authorization": "Bearer " + first["token"]
+    }).status_code == 401
+    current = c.get("/api/v1/device/identity", headers={
+        "Authorization": "Bearer " + second["token"]
+    })
+    assert current.status_code == 200
+    assert current.json()["station_did"] == "DID-CREDENTIAL-ROTATE"
