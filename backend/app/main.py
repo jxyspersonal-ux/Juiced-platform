@@ -13,6 +13,7 @@ from .security import require_admin, require_station_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
 from .dispatch import queue_dispense_command, process_device_command
+from .pricing import list_rental_plans
 
 app = FastAPI(title="JUICED API", version="0.2.0")
 
@@ -94,6 +95,12 @@ def reconcile_rental(r):
     elif r.dispense_confirmed and r.payment_status != "succeeded":
         r.status="dispensed_waiting_for_payment"
     return r
+
+
+@app.get("/api/v1/rental-plans")
+def get_rental_plans():
+    """Public customer-facing catalog; prices and durations come from one source."""
+    return {"plans": list_rental_plans(), "currency": "usd"}
 
 
 @app.get("/health")
