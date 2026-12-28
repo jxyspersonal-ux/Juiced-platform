@@ -34,7 +34,7 @@ The backend currently uses the Python standard library for its core runtime. The
 
 ## SQLite backup and restore
 
-The authoritative database is `JUICED_DB` (default: `backend/juiced.sqlite3`). In production, set both `JUICED_ENV=production` and `JUICED_PERSISTENT_ROOT` to the actual mounted persistent-volume directory. Startup refuses to initialize the database if the root is missing, does not exist, or does not contain `JUICED_DB`. Development keeps the local default.
+The authoritative database is `JUICED_DB` (default: `backend/juiced.sqlite3`). On Render, the backend automatically treats the runtime as production using Render's documented `RENDER=true` environment variable. Elsewhere, set `JUICED_ENV=production` explicitly. In either case, set `JUICED_PERSISTENT_ROOT` to the actual mounted persistent-volume directory. Startup refuses to initialize the database if the root is missing, does not exist, or does not contain `JUICED_DB`. An explicit `JUICED_ENV` value takes precedence over automatic Render detection. Development keeps the local default.
 
 Create a consistent backup while the service is running using SQLite's online backup API:
 
