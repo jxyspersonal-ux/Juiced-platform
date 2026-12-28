@@ -2,10 +2,10 @@ import os, json, hmac, hashlib, secrets
 from datetime import timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, BackgroundTasks
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import select, func
+from sqlalchemy import select, func, inspect, text
 import stripe
 from .database import Base, engine, get_db
 from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, DeviceCredential, utcnow
@@ -15,6 +15,52 @@ from .vendor_callbacks import parse_vendor_message
 from .dispatch import queue_dispense_command, process_device_command
 
 app = FastAPI(title="JUICED API", version="0.2.0")
+
+# Liveness deliberately has no dependency checks: the process can be alive while
+# the database is unavailable. Readiness is a separate fail-closed signal.
+REQUIRED_READINESS_TABLES = {
+    "machines", "rentals", "device_credentials", "device_events",
+    "stripe_events", "device_commands", "batteries",
+}
+
+@app.get("/health/live")
+def health_live():
+    return {"ok": True, "service": "juiced-api", "version": "0.2.0"}
+
+@app.get("/health/ready")
+def health_ready():
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+            existing_tables = set(inspect(connection).get_table_names())
+    except Exception:
+        # Never return DSNs, SQL, driver messages, or stack traces from health probes.
+        return JSONResponse(
+            status_code=503,
+            content={
+                "ok": False,
+                "service": "juiced-api",
+                "checks": {"database": "unavailable", "schema": "not_checked"},
+            },
+        )
+
+    if not REQUIRED_READINESS_TABLES.issubset(existing_tables):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "ok": False,
+                "service": "juiced-api",
+                "checks": {"database": "ok", "schema": "incomplete"},
+            },
+        )
+
+    return {
+        "ok": True,
+        "service": "juiced-api",
+        "checks": {"database": "ok", "schema": "ok"},
+    }
+
+
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
@@ -117,8 +163,7 @@ def create_machine(body: MachineCreate, db: Session=Depends(get_db)):
         raise HTTPException(409,"Hardware serial number is already assigned to another machine")
     data["hardware_serial_number"]=serial
     data["hardware_model"]=(data.get("hardware_model") or "").strip() or None
-    row=Machine(**data); db.add(row); db.commit()
-    return {"id":row.id,"name":row.name,"location_name":row.location_name,"station_did":row.station_did,
+    row=Machine(**data); db.add(row); db.commit()    return {"id":row.id,"name":row.name,"location_name":row.location_name,"station_did":row.station_did,
             "hardware_model":row.hardware_model,"hardware_serial_number":row.hardware_serial_number,"status":row.status}
 
 
@@ -237,8 +282,7 @@ def upload_serial_diagnostics(body: SerialDiagnostics, device: Machine=Depends(r
     ):
         raise HTTPException(400, "Unexpected serial diagnostic path")
     canonical=json.dumps({"station_did":body.station_did,"diagnostic":body.diagnostic},sort_keys=True,separators=(",",":"))
-    event_key=hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    existing=db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key))
+    event_key=hashlib.sha256(canonical.encode("utf-8")).hexdigest()    existing=db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key))
     if existing:
         return {"received":True,"duplicate":True,"event_type":"serial_path_diagnostic"}
     db.add(DeviceEvent(event_key=event_key,station_did=body.station_did,event_type="serial_path_diagnostic",payload=body.diagnostic))
@@ -357,8 +401,7 @@ def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine=Depen
             if body.slot_number is None:
                 raise HTTPException(400, "Verified slot number is required")
             rental.dispense_confirmed=True
-            rental.slot_number=body.slot_number
-            rental.battery_id=body.battery_id or rental.battery_id
+            rental.slot_number=body.slot_number            rental.battery_id=body.battery_id or rental.battery_id
             if rental.battery_id:
                 battery=db.get(Battery,rental.battery_id)
                 if not battery:
@@ -477,8 +520,7 @@ def reconcile_uncertain_hardware_command(command_id: str, body: HardwareReconcil
             if not battery:
                 battery=Battery(id=body.battery_id,station_did=body.station_did,machine_id=machine.id)
                 db.add(battery)
-            battery.slot_number=body.slot_number
-            battery.status="rented"
+            battery.slot_number=body.slot_number            battery.status="rented"
             battery.last_rental_id=rental.id
             battery.last_seen_at=utcnow()
             rental.battery_id=body.battery_id
@@ -597,8 +639,7 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
     elif act in {"heartbeat","login"}:
         event_key=secrets.token_hex(32)
     else:
-        event_key=hashlib.sha256(canonical_payload).hexdigest()
-    if (vendor_event_id or act not in {"heartbeat","login"}) and db.scalar(
+        event_key=hashlib.sha256(canonical_payload).hexdigest()    if (vendor_event_id or act not in {"heartbeat","login"}) and db.scalar(
         select(DeviceEvent).where(DeviceEvent.event_key==event_key)
     ):
         return PlainTextResponse("success")
