@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 022  
-**Last updated:** 2026-12-28 03:47 UTC
+**Status revision:** 023  
+**Last updated:** 2026-12-28 03:39:56 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -516,3 +516,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session; PR #64 source changes were authored by the existing PR owner.
 - **Git commit / PR:** Review ID `6525678810` on PR #64; canonical status update committed separately to `main`.
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — maintenance/support status-transition concurrency review (revision 023)
+
+- **Task:** Independently review the maintenance and support workflow transition implementation in PR #74.
+- **Responsible area:** Backend & API; dashboard/business operations; QA & security.
+- **Status:** Review completed; concurrency and verification gaps reported on the existing PR. No duplicate implementation branch or runtime code change created.
+- **Completion evidence:** Confirmed PR #74 is the existing active implementation for the maintenance/support queue and reviewed its exact diff against `main`. The new handlers read the current status, validate an allowed transition in application code, and then update by record ID only. The update does not include the previously read status in its predicate, so concurrent operator requests can both validate against the same old state and then overwrite each other while both writing audit events. The PR adds transition rules and dashboard controls but does not add regression tests for the transition graph.
+- **Tests performed:** Read-only inspection of PR #74's patch, current legacy API maintenance/support handlers, and dashboard status-control JavaScript. No test execution or workflow success was claimed.
+- **Test results:** No tests executed by this review. Review note posted as PR conversation comment ID `8138144870`: https://github.com/jxyspersonal-ux/Juiced-platform/pull/74.
+- **Remaining dependencies:** PR #74 owner should make transitions atomic with a conditional update on both record ID and previously read status, check affected-row count, and add tests for competing transitions plus allowed/blocked transition matrix and terminal states. Run backend workflow on exact updated head.
+- **Physical testing required:** No. Read-only API/UI workflow review; no payment, deployment, serial, hardware, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment ID `8138144870` on PR #74; canonical status update on `main`, revision 023.
+- **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; this is a review finding, not an implemented or verified fix.
