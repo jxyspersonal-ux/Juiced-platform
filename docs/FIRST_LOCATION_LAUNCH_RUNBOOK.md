@@ -9,6 +9,7 @@ A location is not ready to accept customers until every applicable gate below is
 - [ ] The release candidate is identified by Git commit SHA and APK SHA-256.
 - [ ] Backend and Android CI workflows pass on the exact release candidate.
 - [ ] The backend is deployed to a dedicated staging environment and dedicated staging database; do not reuse an existing database until its ownership and schema have been reviewed.
+- [ ] For an existing database, the upgrade path includes `0006_device_credentials.sql` after migrations 0002–0005; verify the `device_credentials` table, unique `token_hash`, and `machine_id` foreign key before deploying station-auth code (Issue #19). The current backend README omits 0006, so do not rely on that migration list until corrected.
 - [ ] HTTPS is active and the kiosk can reach the configured API without certificate or cleartext-traffic exceptions.
 - [ ] A unique station/payment-device credential is provisioned for this machine; no shared demo token is used.
 - [ ] Stripe Terminal test-mode location and Reader M2 registration are confirmed for the test.
@@ -131,7 +132,7 @@ Rollback means disabling customer checkout or returning to the last known-good s
 | Gate | Evidence / link | Owner | Date | Result |
 | --- | --- | --- | --- | --- |
 | Release candidate + CI |  |  |  | Pending |
-| HTTPS + staging database |  |  |  | Pending |
+| HTTPS + staging database + schema/migration preflight (Issue #19) |  |  |  | Pending |
 | Station credential |  |  |  | Pending |
 | Stripe Terminal sandbox |  |  |  | Pending |
 | Actual Stripe fee + venue commission reconciliation (Issue #18) |  |  |  | Pending / launch blocker |
