@@ -68,8 +68,10 @@ def implemented_routes():
                             routes.add((http_method, "/api/v1/rentals/{rental_id}"))
                     elif facts["suffixes"]:
                         suffix = facts["suffixes"][0]
-                        parameter = "machine_code" if prefix == "/api/v1/machines/" else (
-                            "customer_ref" if prefix == "/api/v1/admin/customers/" else "id"
+                        parameter = (
+                            "machine_code" if prefix == "/api/v1/machines/" else
+                            "customer_ref" if prefix == "/api/v1/admin/customers/" else
+                            "rental_id" if prefix == "/api/v1/rentals/" else "id"
                         )
                         base = prefix.rstrip("/")
                         routes.add((http_method, base + "/{" + parameter + "}" + suffix))
