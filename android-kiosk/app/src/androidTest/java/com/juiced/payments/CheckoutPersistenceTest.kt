@@ -63,7 +63,7 @@ class CheckoutPersistenceTest {
             loadCatalog(scenario, expectPending = false)
             server.enqueue(response(201, """{"rental_id":"rental-persist-active-001","status":"awaiting_payment","amount_minor":600,"currency":"USD"}"""))
             onActivity(scenario) { button(it, "CREATE CUSTOMER RENTAL").performClick() }
-            waitForStatus("Rental confirmed: rental-persist-active-001")
+            waitForStatus(scenario, "Rental confirmed: rental-persist-active-001")
             val createRequest = server.takeRequest(5, TimeUnit.SECONDS)
             assertEquals("/api/v1/device/rentals", createRequest?.path)
             val createBody = createRequest!!.body.readUtf8()
@@ -88,7 +88,7 @@ class CheckoutPersistenceTest {
             onActivity(scenario) { button(it, "CHECK EXISTING RENTAL STATUS").performClick() }
             val statusRequest = server.takeRequest(5, TimeUnit.SECONDS)
             assertEquals("/api/v1/rentals/rental-persist-active-001", statusRequest?.path)
-            waitForStatus("Rental is ACTIVE")
+            waitForStatus(scenario, "Rental is ACTIVE")
             assertFalse(prefs.contains("checkout_state"))
             assertFalse(prefs.contains("idempotency_key"))
             assertFalse(prefs.contains("rental_id"))
@@ -158,7 +158,7 @@ class CheckoutPersistenceTest {
             server.enqueue(response(200, """{"id":"rental-persist-exception-001","status":"dispense_exception","payment_status":"succeeded"}"""))
             onActivity(scenario) { button(it, "CHECK EXISTING RENTAL STATUS").performClick() }
             assertEquals("/api/v1/rentals/rental-persist-exception-001", server.takeRequest(5, TimeUnit.SECONDS)?.path)
-            waitForStatus("requires reconciliation")
+            waitForStatus(scenario, "requires reconciliation")
             val prefs = preferences(scenario)
             assertEquals("payment_pending", prefs.getString("checkout_state", null))
             assertNotNull(prefs.getString("idempotency_key", null))
@@ -178,7 +178,7 @@ class CheckoutPersistenceTest {
             loadCatalog(firstScenario, expectPending = false)
             server.enqueue(response(201, """{"rental_id":"rental-persist-restart-001","status":"awaiting_payment","amount_minor":600,"currency":"USD"}"""))
             onActivity(firstScenario) { button(it, "CREATE CUSTOMER RENTAL").performClick() }
-            waitForStatus("Rental confirmed: rental-persist-restart-001")
+            waitForStatus(scenario, "Rental confirmed: rental-persist-restart-001")
             val createRequest = server.takeRequest(5, TimeUnit.SECONDS)!!
             savedKey = createRequest.getHeader("Idempotency-Key")!!
             savedRequestRentalId = org.json.JSONObject(createRequest.body.readUtf8()).getString("id")
@@ -232,7 +232,7 @@ class CheckoutPersistenceTest {
             statusView = findInitialStatus(activity)
             button(activity, "VERIFY JUICED STATION CONNECTION").performClick()
         }
-        waitForStatus("HTTPS connection successful")
+        waitForStatus(scenario, "HTTPS connection successful")
         assertEquals("/api/v1/device/identity", server.takeRequest(5, TimeUnit.SECONDS)?.path)
         return scenario
     }
@@ -240,7 +240,7 @@ class CheckoutPersistenceTest {
     private fun loadCatalog(scenario: ActivityScenario<MainActivity>, expectPending: Boolean) {
         server.enqueue(response(200, """{"plans":[{"plan_id":"30_minutes","label":"30 minutes","amount_minor":600,"duration_minutes":30}],"currency":"usd"}"""))
         onActivity(scenario) { button(it, "LOAD CUSTOMER RENTAL PRICES").performClick() }
-        waitForStatus(if (expectPending) "blocked" else "Loaded 1 server-priced plans")
+        waitForStatus(scenario, if (expectPending) "blocked" else "Loaded 1 server-priced plans")
         assertEquals("/api/v1/rental-plans", server.takeRequest(5, TimeUnit.SECONDS)?.path)
     }
 
@@ -261,12 +261,11 @@ class CheckoutPersistenceTest {
         .setHeader("Content-Type", "application/json")
         .setBody(body)
 
-    private fun waitForStatus(expected: String) {
+    private fun waitForStatus(scenario: ActivityScenario<MainActivity>, expected: String) {
         val deadline = SystemClock.uptimeMillis() + 10_000
         var actual = ""
         while (SystemClock.uptimeMillis() < deadline) {
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            actual = statusView.text.toString()
+            onActivity(scenario) { actual = statusView.text.toString() }
             if (actual.contains(expected, ignoreCase = true)) return
             SystemClock.sleep(50)
         }
