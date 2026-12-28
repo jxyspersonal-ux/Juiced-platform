@@ -1,0 +1,92 @@
+"""Safe SQLite online backup and non-destructive restore validation."""
+import argparse, hashlib, json, os, sqlite3, sys, uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+def _ro(path):
+    path=Path(path).expanduser().resolve()
+    if not path.is_file(): raise FileNotFoundError(f"Database does not exist: {path}")
+    return sqlite3.connect(path.as_uri()+"?mode=ro", uri=True)
+
+def _sha(path):
+    h=hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for block in iter(lambda:f.read(1024*1024),b""): h.update(block)
+    return h.hexdigest()
+
+def verify(path):
+    db=_ro(path)
+    try:
+        integrity=[r[0] for r in db.execute("PRAGMA integrity_check")]
+        fk=list(db.execute("PRAGMA foreign_key_check"))
+        if integrity != ["ok"]: raise ValueError("SQLite integrity_check failed")
+        if fk: raise ValueError("SQLite foreign_key_check failed")
+        return {"integrity":"ok","foreign_key_errors":0,
+                "user_version":db.execute("PRAGMA user_version").fetchone()[0],
+                "table_count":db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchone()[0]}
+    finally: db.close()
+
+def create_backup(source, destination, retention=14):
+    source=Path(source).expanduser().resolve(); dest=Path(destination).expanduser().resolve()
+    if retention < 1: raise ValueError("retention must be at least 1")
+    if not source.is_file(): raise FileNotFoundError(f"Database does not exist: {source}")
+    if source == dest or source.is_relative_to(dest): raise ValueError("Destination must not contain source database")
+    dest.mkdir(parents=True,exist_ok=True,mode=0o700)
+    try: os.chmod(dest,0o700)
+    except OSError: pass
+    stem="juiced-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]
+    final=dest/(stem+".sqlite3"); meta=dest/(stem+".json")
+    temp=dest/(stem+".sqlite3.tmp"); temp_meta=dest/(stem+".json.tmp")
+    src=_ro(source); out=sqlite3.connect(temp)
+    try: src.backup(out,pages=256,sleep=0.05); out.commit()
+    finally: out.close(); src.close()
+    try:
+        checks=verify(temp); size=temp.stat().st_size; checksum=_sha(temp)
+        os.chmod(temp,0o600); os.replace(temp,final)
+        data={"created_at":datetime.now(timezone.utc).isoformat(),"source_database_name":source.name,
+              "backup_file":final.name,"size_bytes":size,"sha256":checksum,**checks}
+        temp_meta.write_text(json.dumps(data,indent=2,sort_keys=True)+"\n",encoding="utf-8")
+        os.chmod(temp_meta,0o600); os.replace(temp_meta,meta)
+    except Exception:
+        temp.unlink(missing_ok=True); temp_meta.unlink(missing_ok=True); final.unlink(missing_ok=True); meta.unlink(missing_ok=True); raise
+    for stale in sorted(dest.glob("juiced-*.sqlite3"),key=lambda p:p.stat().st_mtime,reverse=True)[retention:]:
+        stale.unlink(missing_ok=True); stale.with_suffix(".json").unlink(missing_ok=True)
+    return final,meta
+
+def restore_to_new_target(backup,target):
+    backup=Path(backup).expanduser().resolve(); target=Path(target).expanduser().resolve()
+    if target.exists(): raise FileExistsError(f"Refusing to overwrite existing restore target: {target}")
+    if backup==target: raise ValueError("Restore target must differ from backup")
+    verify(backup); target.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+    temp=target.with_name(target.name+"."+uuid.uuid4().hex+".restore-tmp")
+    src=_ro(backup); out=sqlite3.connect(temp)
+    try: src.backup(out,pages=256,sleep=0.05); out.commit()
+    finally: out.close(); src.close()
+    try:
+        checks=verify(temp); os.chmod(temp,0o600); os.replace(temp,target)
+        return {**checks,"restored_to":str(target),"size_bytes":target.stat().st_size,"sha256":_sha(target)}
+    except Exception: temp.unlink(missing_ok=True); raise
+
+def validate_persistent_storage(database_path,persistent_root,environment):
+    if str(environment).strip().lower() not in ("production","prod"): return
+    if not persistent_root: raise RuntimeError("Production requires JUICED_PERSISTENT_ROOT for the mounted persistent volume.")
+    root=Path(persistent_root).expanduser().resolve(); database=Path(database_path).expanduser().resolve()
+    if not root.is_dir(): raise RuntimeError("JUICED_PERSISTENT_ROOT must be an existing mounted directory.")
+    try: database.relative_to(root)
+    except ValueError as exc: raise RuntimeError("Production JUICED_DB must be inside JUICED_PERSISTENT_ROOT.") from exc
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__); sub=p.add_subparsers(dest="cmd",required=True)
+    b=sub.add_parser("backup"); b.add_argument("--source",default=os.getenv("JUICED_DB",str(Path(__file__).with_name("juiced.sqlite3")))); b.add_argument("--destination",default=os.getenv("JUICED_BACKUP_DIR")); b.add_argument("--retention",type=int,default=int(os.getenv("JUICED_BACKUP_RETENTION","14")))
+    r=sub.add_parser("restore-check"); r.add_argument("--backup",required=True); r.add_argument("--target",required=True)
+    a=p.parse_args(argv)
+    try:
+        if a.cmd=="backup":
+            if not a.destination: p.error("Set --destination or JUICED_BACKUP_DIR")
+            db,meta=create_backup(a.source,a.destination,a.retention); print(json.dumps({"status":"verified","backup":str(db),"metadata":str(meta)}))
+        else: print(json.dumps({"status":"restore_validated",**restore_to_new_target(a.backup,a.target)}))
+        return 0
+    except Exception as exc:
+        print(f"JUICED backup failed: {type(exc).__name__}: {exc}",file=sys.stderr); return 1
+
+if __name__=="__main__": raise SystemExit(main())
