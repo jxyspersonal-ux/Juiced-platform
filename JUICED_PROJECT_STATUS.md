@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 072  
-**Last updated:** 2026-12-28 03:57 UTC
+**Status revision:** 073  
+**Last updated:** 2026-12-28 03:58 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -51,7 +51,7 @@ GitHub is the shared auditable coordination surface. The linked repository does 
 | Stripe M2 physical reader selection | PR #111 | Current head observed: `208abeef79799c697bd8b7578bf004d2ecb91467`; checkpoint reports Android CI passed. |
 | M2 discovery UI safety tests | PR #107 | Current head `293a4287aced8521c3183581fd3884bc99a48db2`; Android CI run `52216827133` passed, including emulator smoke test and instrumentation report upload. PR remains stacked on #111 and open. |
 | API liveness/readiness | PR #114 | Test-only SQLite fixture repair commit `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9`; backend workflow `52217851871` passed all backend tests, HTTP station API smoke test, container build and Docker Compose checks. Production readiness behavior was not changed. |
-| OpenAPI route/auth and request/response contract conformance | PR #122 / Issue #55 | Current head `6598a30c86e302ea6d0e73f73d904858602f3390`; previous exact-head workflow `52219682416` passed. New C2 additions specify location-create, machine-register, and pricing-upsert request/response/error schemas with tests; exact-head workflow `52220500253` is in progress. Earlier C1 route/auth/path-param/status/idempotency/placeholder checks remain on branch. Broader remaining route schemas and observed-runtime conformance remain open. |
+| OpenAPI route/auth and request/response contract conformance | PR #122 / Issue #55 | Current head `6598a30c86e302ea6d0e73f73d904858602f3390`; previous exact-head workflow `52219682416` passed. New C2 additions specify location-create, machine-register, and pricing-upsert request/response/error schemas with tests; workflow `52220500253` failed due to malformed YAML in the initial schema edit; fixed by commit `6d575af429fb870c56cafbe820a4696cfe2e28cf`. Current exact-head workflow `52220635616` is in progress. Earlier C1 route/auth/path-param/status/idempotency/placeholder checks remain on branch. Broader remaining route schemas and observed-runtime conformance remain open. |
 | Android Keystore station credential storage tests | PR #116 | Current head `5760c8175444507976139f2009b4c79506f13b36`; Android workflow `52218021039` remains in progress. Partial IV/ciphertext records now trigger cleanup of both preferences and Keystore alias, with IV-only and ciphertext-only instrumentation tests. Do not count as passed until exact-head CI completes. |
 | Customer rental idempotency concurrency/restart and migration preflight | PR #117 | Current head `882419bfead9cbd90df1bffabbfc7888a42247bb`; earlier head passed backend CI, but new migration-preflight script/tests/README additions are awaiting exact-head run `52218204416`. |\n| SQLite backup/restore retention safety | PR #64; duplicate stacked PR #121 | PR #64 current head `16075c0e322b3410d14252642b8b0fb39e928234` includes atomic no-clobber publication, deterministic race coverage, restore-copy failure cleanup, and systemd/alert deployment prerequisites; exact-head CI passed (`52219480247`). PR #121 `f4d898a066e2d27362c9a69598ed06ccfe2bb16a` duplicates the no-clobber change and is stacked on the earlier PR #64 head; reconcile/close duplicate only with owner approval. Issue #51 still needs actual host scheduler and alert configuration/test. |\n| Owner dashboard safe rendering | PR #42 → PR #84 | PR #84 current head `be1969bd3bec7088493ad69c2ddb4b4ee264806b`; DOM-safe rendering, encoded API-derived IDs, CSV formula neutralization, and seven focused static tests verified. Exact-head workflow `52219822040` passed. PR #84 remains stacked on open/draft PR #42 (`3d476e67cb66ed6d0bc78ec21c111bd6ce4da9f0`); browser-level hostile-payload/CSP validation remains outstanding. |\n| Customer kiosk shell / checkout recovery / UI tests | PRs #85/#86/#77 | Existing active work; do not duplicate. |
 | Station-bound Stripe integration and tests | PRs #99/#100/#103 | Stacked/overlapping work; reconcile before merge or new implementation. |
@@ -1174,7 +1174,7 @@ This is the task-level execution board requested by the project owner. Each majo
 
 ### EPIC C — Backend, API, and database reliability
 - C1 Enforce route inventory, authentication, and OpenAPI request/response contract checks — **VERIFIED IN OPEN PR**; PR #122 exact head `c7727e1451753aef20024021e80e76aded0b3947` passed workflow `52219682416`; earlier missing-assertion review finding `8138287916` is now covered by explicit path-parameter, response-status, Idempotency-Key/retry, and payment/return placeholder assertions. PR remains open.
-- C2 Finish field-level request/response schemas and observed-status conformance for every route — **IN PROGRESS**; PR #122 adds verified request/response contracts for location creation, machine registration, and pricing upsert; exact-head workflow `52220500253` is in progress on `6598a30c86e302ea6d0e73f73d904858602f3390`. Issue #55 remains open for the remaining routes and observed-runtime conformance.
+- C2 Finish field-level request/response schemas and observed-status conformance for every route — **IN PROGRESS**; PR #122 adds verified request/response contracts for location creation, machine registration, and pricing upsert; workflow `52220500253` failed on `6598a30c86e302ea6d0e73f73d904858602f3390` because a YAML replacement truncated the new MachineRegisterRequest schema. The OpenAPI file was reconstructed from the last known-good PR blob and repaired in commit `6d575af429fb870c56cafbe820a4696cfe2e28cf`; replacement now uses a callback to avoid special ` Issue #55 remains open for the remaining routes and observed-runtime conformance.
 - C3 Add configurable rate limits and abuse controls to public quote/rental endpoints — **IN PROGRESS**; PR #72.
 - C4 Reject ambiguous HTTP request framing and bound request-body reads — **IN PROGRESS**; PR #70; verify adversarial regression coverage.
 - C5 Separate process liveness from database readiness — **VERIFIED IN OPEN PR**; PR #114 backend checks passed; merge and deployment behavior remain to be accepted.
@@ -1336,3 +1336,180 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** `backend/openapi.yaml` and `backend/tests/test_openapi_contract.py` on PR #122 branch; `JUICED_PROJECT_STATUS.md` on main.
 - **Git commit / PR:** OpenAPI commit `b6ad1d8309de65eb6dde6437c9ff3b303241e8b9`; test/current head `6598a30c86e302ea6d0e73f73d904858602f3390`; PR #122. Workflow `52220500253`. PR comment `8138475692`.
 - **Progress impact:** No weighted area or overall completion increase pending exact-head CI and broader C2 acceptance. Official overall remains 60.1%.
+` expansion. Exact-head workflow `52220635616` is queued/in progress. Issue #55 remains open for the remaining routes and observed-runtime conformance.
+- C3 Add configurable rate limits and abuse controls to public quote/rental endpoints — **IN PROGRESS**; PR #72.
+- C4 Reject ambiguous HTTP request framing and bound request-body reads — **IN PROGRESS**; PR #70; verify adversarial regression coverage.
+- C5 Separate process liveness from database readiness — **VERIFIED IN OPEN PR**; PR #114 backend checks passed; merge and deployment behavior remain to be accepted.
+- C6 Align database migrations, ORM schema, and existing-database upgrade instructions — **IN PROGRESS**; PRs #27/#90/#117 and migration issue; verify clean install and upgrade paths.
+- C7 Verify backup retention, atomic restore, failure cleanup, and restore rehearsal — **VERIFIED IN OPEN PR** for automated PR #64 tests; PR #64/#121 and Issue #51 still require review/base reconciliation and host-level schedule/alert/restore evidence.
+- C8 Enforce scoped authorization for rental detail and station-owned resources — **IN PROGRESS**; PR #47 and station-identity work; test cross-station access denial.
+
+### EPIC D — Owner dashboard and business operations
+- D1 Remove unsafe HTML rendering and neutralize formula injection in CSV exports — **VERIFIED IN OPEN PR**; PR #84 exact-head workflow `52219822040` passed all seven static regression tests. Browser-level hostile-payload/CSP testing and parent PR #42 merge remain.
+- D2 Correct location revenue aggregation and prevent join fan-out — **IN PROGRESS**; PR #38; reconcile totals against source rental/payment rows.
+- D3 Show actual Stripe fees, venue commissions, and net revenue — **IN PROGRESS**; PR #76; depends on actual fee data from Epic B.
+- D4 Add auditable bank inventory reconciliation and discrepancy resolution — **IN PROGRESS**; PRs #52/#82; verify stock movement and audit trail.
+- D5 Complete maintenance and support ticket workflows and owner actions — **IN PROGRESS**; PRs #74/#75; verify status transitions and audit records.
+- D6 Connect kiosk ad playback/impressions/clicks to station-authenticated analytics — **BLOCKED**; Issue #49 and design PR #83; needs reviewed authenticated ingest, not the legacy admin-only endpoint.
+- D7 Normalize campaign timestamps and report date-range semantics — **IN PROGRESS**; PRs #39/#53; test timezone boundaries and consistent report totals.
+- D8 Complete customer privacy preview and safe admin-facing customer actions — **IN PROGRESS**; PRs #78/#88; enforce paid-undispensed rental protections.
+
+### EPIC E — Security, privacy, QA, and observability
+- E1 Apply and test baseline HTTP security headers and Content Security Policy — **IN PROGRESS**; PR #58; complete browser validation and policy review.
+- E2 Define customer-data retention, dispute handling, privacy requests, and anonymization limits — **IN PROGRESS**; PR #118 and related privacy work; distinguish documented limits from implemented controls.
+- E3 Ensure privacy actions cannot affect paid but undispensed rentals — **IN PROGRESS**; PR #88; test payment and release-state combinations.
+- E4 Maintain privacy-safe request correlation and operational logs — **IN PROGRESS**; PR #81; verify no credentials, tokens, or sensitive payment data are logged.
+- E5 Add service health monitoring, rental exception signals, and operator alerts — **IN PROGRESS**; PR #89 and open observability issue; define actionable alert conditions.
+- E6 Configure scheduled backups and test failure notification on the selected host — **BLOCKED**; Issue #51; documentation alone does not satisfy host-level acceptance.
+- E7 Run a unified regression suite across API, database, Android, payment mocks, and dashboard — **NOT STARTED** as a complete release gate; build from existing focused workflows without claiming cross-system coverage prematurely.
+- E8 Perform browser-level hostile-payload/XSS and CSP validation — **NOT STARTED**; static dashboard tests in PR #84 are not a substitute.
+
+### EPIC F — TS58 hardware and serial communication
+- F1 Obtain written supplier approval for the exact read-only receive/diagnostic procedure — **IN PROGRESS**; PR #105 gates access; approval and scope must be evidenced.
+- F2 Confirm the actual controller port and approved access path — **BLOCKED**; PR #101; do not assume /dev/ttyS7 or /dev/ttyS1.
+- F3 Obtain authoritative protocol evidence for frame boundaries, checksum coverage, byte order, and response semantics — **BLOCKED**; supplier documentation or verified captures required; never infer missing rules.
+- F4 Implement and test read-only serial receive/capture using only the verified configuration — **BLOCKED** on F1–F3; no serial writes.
+- F5 Validate the independent TS58 driver and diagnostic path — **IN PROGRESS**; PRs #2/#3; reconcile branch/base and exact-head test evidence.
+- F6 Specify and test acknowledgement, timeout, lost-response, and duplicate-command recovery — **BLOCKED** until authoritative protocol semantics are available.
+- F7 Preserve fail-closed hardware dispatch and release interlocks — **IN PROGRESS**; keep all hardware writes and release actions disabled.
+- F8 Conduct supervised physical dispense/return acceptance — **BLOCKED / NO-GO**; only after every prerequisite in the physical-testing gate passes and the owner explicitly approves.
+
+### EPIC G — Staging, deployment, and first-location launch
+- G1 Select one canonical staging API, database, and environment-variable contract — **BLOCKED**; Issue #23 and PRs #87/#94/#99/#103 expose split-service/configuration risk.
+- G2 Prove one coherent staging deployment contains station identity, Terminal secrets, webhook configuration, and matching database migrations — **BLOCKED**; no coherent deployment is currently verified.
+- G3 Provision and validate a station-bound credential for the actual TS58 — **BLOCKED**; requires approved staging service and owner-controlled credential provisioning.
+- G4 Complete a controlled Stripe test-mode reader transaction — **BLOCKED** on G1–G3; test mode only, no live charge.
+- G5 Verify the complete quote → rental → payment → webhook → durable rental state → dashboard path — **NOT STARTED** as an accepted end-to-end test; depends on Epics A–D and G1–G4.
+- G6 Build, sign, verify provenance, and install the release APK under a managed TS58 kiosk profile — **IN PROGRESS**; PR #17 and APK provenance work #102; no production deployment yet.
+- G7 Install host backup scheduling and failure alerts, then complete a restore rehearsal — **BLOCKED**; Issue #51 and Epic E6.
+- G8 Complete first-location operations, support, inventory, and launch rehearsal — **IN PROGRESS**; runbooks PRs #14/#28 exist; actual operational rehearsal and acceptance evidence remain.
+
+### Execution order and rules
+1. Finish the active customer checkout test chain A1–A2 first; do not start a duplicate Android checkout implementation.
+2. Reconcile and merge verified open PRs in dependency order, beginning with their required base PRs; passing CI alone does not mean merged or complete.
+3. Resolve the coherent staging configuration and station credential before attempting the test-mode payment chain B3–B6 and G1–G5.
+4. Advance dashboard and business acceptance in parallel only where dependencies permit.
+5. Hardware work remains read-only and evidence-led. Physical battery testing remains NO-GO until F1–F7 and the separate owner approval are satisfied.
+6. For every small task, record owner, status, evidence, exact-head tests, dependencies, physical-test requirement, files, and PR/commit. Do not change the official overall percentage unless the weighted evidence model supports it.
+
+**Board baseline:** 7 major work packages; 56 small deliverables. Initial statuses are evidence-based snapshots from revision 064, not claims that every task is assigned to a separate worker. The owner and ChatGPT are the active coordination pair unless a GitHub PR explicitly records another owner.
+
+## Session record — seven-epic task breakdown (revision 065)
+
+- **Task:** Convert the JUICED project into seven major work packages and 54 individually trackable deliverables.
+- **Responsible area:** Project coordination / cross-workstream execution.
+- **Status:** Breakdown recorded in the canonical status file; task statuses are initial evidence-based snapshots.
+- **Completion evidence:** Refreshed revision 064 and reviewed the weighted area model, active workstream table, current open PRs/issues, and exact-head CI evidence recorded in the canonical file. Mapped existing PRs/issues into seven epics: Android/customer kiosk, rental/payments, backend/API/database, dashboard/business operations, security/privacy/QA, TS58 hardware/serial, and staging/deployment/launch.
+- **Tests performed:** Repository/status/PR/issue inventory review only; no runtime code changed.
+- **Test results:** No software test required for this planning artifact. Existing exact-head test results remain individually labelled in the task board; open PRs are not marked complete.
+- **Remaining dependencies:** Keep task statuses synchronized with exact-head CI, PR merge state, staging evidence, supplier authorization, and physical acceptance gates.
+- **Physical testing required:** No for this breakdown. Physical battery testing remains NO-GO.
+- **Files changed:** JUICED_PROJECT_STATUS.md.
+- **Git commit / PR:** Canonical update on main; record returned commit SHA after GitHub confirms it.
+- **Progress impact:** No weighted area or overall percentage change. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — PR #82 self-reported inventory operator attribution (revision 067)
+
+- **Task:** Resolve the inventory reconciliation audit-attribution ambiguity without implying that a caller-supplied operator reference is an authenticated identity.
+- **Responsible area:** Backend & API; Dashboard & business features; QA & security.
+- **Status:** API, OpenAPI, and regression-test changes committed to existing PR #82 branch; exact-head CI queued.
+- **Completion evidence:** Re-fetched canonical status revision 066 before updating. Confirmed PR #82 current branch `inventory/reconciliation-sessions` at original head `00b0bbe1f46ccc60a79580ce05d562671e689a75`. Updated reconciliation POST response and GET history with `actor_ref_source=request_body_self_reported` and `actor_ref_verified=false`; changed audit `actor_type` to `self_reported_operator` and stored the same provenance in audit metadata. OpenAPI now describes the field as self-reported and not an authenticated individual identity. Test asserts the POST response, history record, and audit event all preserve the unverified label.
+- **Tests performed:** Read the existing review finding and current handler, OpenAPI schema, and flow-test source; fetched current PR head and workflow runs `52220013586` and `52220011666`.
+- **Test results:** Exact-head workflow `52220013586` and duplicate event run `52220011666` are queued on `9d7376cabb7d299c4ed9d1597d3497429fd2deb2`; no pass claimed. Previous PR #82 workflow `52199110000` passed before these changes and does not validate the new assertions.
+- **Remaining dependencies:** Await exact-head CI and inspect all steps. This change makes attribution explicitly self-reported; individual operator identity still requires a future authenticated per-user principal rather than the shared admin bearer token. PR #82 remains open/draft and physical inventory count still requires an operator's real stock check.
+- **Physical testing required:** Yes for actual inventory reconciliation; this code/test change itself requires no physical testing. No device commands or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/app.py`, `backend/openapi.yaml`, and `backend/tests/test_flow.py` on PR #82 branch; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** API `3e521b21465df1660aaeb21ab83117b83a545973`; OpenAPI `a80292823ab07ac576d972c6c9e00949dc63427e`; test/current head `9d7376cabb7d299c4ed9d1597d3497429fd2deb2`; PR #82; CI `52220013586` / `52220011666`; comment ID `8138395005`.
+- **Progress impact:** No weighted area or overall completion increase pending exact-head CI and PR review. Official overall remains 60.1%.
+
+
+## Session record — PR #82 self-reported actor attribution exact-head CI passed (revision 068)
+
+- **Task:** Verify the inventory reconciliation self-reported actor attribution change on the exact PR head.
+- **Responsible area:** Backend & API; QA & security; Dashboard & business features.
+- **Status:** Completed code/test change and exact-head CI verification; PR remains open/draft.
+- **Completion evidence:** Re-fetched canonical revision 067 before update. PR #82 exact current head is `9d7376cabb7d299c4ed9d1597d3497429fd2deb2`. API response and history label `actor_ref_source=request_body_self_reported` and `actor_ref_verified=false`; audit event type is `self_reported_operator` and audit metadata records the same provenance. OpenAPI descriptions and regression assertions cover all three surfaces.
+- **Tests performed:** Fetched exact workflow `52220013586` and all job/step conclusions; inspected exact current PR head.
+- **Test results:** Backend workflow `52220013586` completed SUCCESS on exact head `9d7376cabb7d299c4ed9d1597d3497429fd2deb2`; all steps passed, including backend regression tests. Duplicate workflow `52220011666` was triggered on the same head; no separate result is needed to establish the successful run.
+- **Remaining dependencies:** PR #82 remains open/draft and requires review/merge. Individual authenticated operator identity is still not available through the shared admin bearer; the implementation deliberately labels the submitted reference as self-reported rather than verified. Actual stock count still requires physical operator reconciliation.
+- **Physical testing required:** Yes for actual inventory reconciliation; no for this API/test change. No hardware command, serial access, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/app.py`, `backend/openapi.yaml`, and `backend/tests/test_flow.py` on PR #82 branch; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** API `3e521b21465df1660aaeb21ab83117b83a545973`; OpenAPI `a80292823ab07ac576d972c6c9e00949dc63427e`; test/current head `9d7376cabb7d299c4ed9d1597d3497429fd2deb2`; PR #82; workflow `52220013586`; comment ID `8138402441`.
+- **Progress impact:** No weighted area or overall completion increase. This resolves the attribution-label ambiguity in code and tests, but the PR is unmerged and does not establish authenticated individual identity. Official overall remains 60.1%.
+
+
+## Session record — PR #121 duplicate backup-fix coordination audit (revision 069)
+
+- **Task:** Reconcile newly visible PR #121 against the already updated SQLite backup/restore work in PR #64 to prevent duplicate implementation or conflicting merge order.
+- **Responsible area:** Backend & API; operations & recovery; project coordination.
+- **Status:** Duplicate scope identified and documented; no branch or PR closed.
+- **Completion evidence:** Re-fetched canonical revision 068 and inspected PR #121 metadata, commit list, changed-file patch, and source. PR #121 branch `fix/sqlite-restore-atomic-no-clobber` is based on `ops/sqlite-backup-restore-v2` at base SHA `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`; its only changes repeat atomic `os.link` publication and the concurrent-target test. PR #64 now contains those changes plus restore-copy failure cleanup and scheduler/alert prerequisite documentation, with exact-head CI success on `16075c0e322b3410d14252642b8b0fb39e928234`.
+- **Tests performed:** Read-only comparison of PR #121 diff and PR #64 exact-head source/workflow evidence.
+- **Test results:** No new test run; this was a coordination audit. PR #64 exact-head workflow `52219480247` previously passed. PR #121's duplicate change is not treated as additional project progress.
+- **Remaining dependencies:** Project owner/maintainer should reconcile PR #121 with PR #64 and close or repurpose the duplicate only after reviewing its branch. Do not merge both copies. Issue #51 still requires selected-host timer configuration, a successful scheduled backup, tested alert delivery, and restore rehearsal.
+- **Physical testing required:** No for this coordination review. No production restore, payment, hardware, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` on `main` only.
+- **Git commit / PR:** PR #121 coordination comment `8138411904`; duplicate PR #121; canonical status update on `main`.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%.
+
+
+## Session record — API/OpenAPI and dashboard security exact-head verification (revision 070)
+
+- **Task IDs:** C1 (route/auth/OpenAPI conformance) verified in open PR; C2 (full field-level and observed-runtime conformance) remains in progress; D1 (safe DOM rendering and CSV formula neutralization) verified in open PR; E8 (browser-level hostile-payload/XSS and CSP validation) remains not started.
+- **Responsible area:** Backend & API; QA & security; Dashboard & business features.
+- **Status:** Review and exact-head verification completed. No runtime code changes made in this session; PR #122 review finding acknowledged and documented.
+- **Completion evidence:** Re-fetched canonical status revision 069 before update. PR #122 head `c7727e1451753aef20024021e80e76aded0b3947` is based on main; current exact-head workflow `52219682416` succeeded. Its tests now explicitly cover required templated path parameters, three-digit response statuses, customer rental `Idempotency-Key` plus 200/201/409 retry statuses, payment/return 501/409 placeholders, admin/public security declarations, route parity, and representative request/response schemas. The earlier review finding `8138287916` is therefore addressed on current head; follow-up comment `8138455981` records the evidence. PR #84 head `be1969bd3bec7088493ad69c2ddb4b4ee264806b` retains DOM-safe rendering, URL-encoded dynamic identifiers, and CSV formula neutralization. Its exact-head workflow `52219822040` succeeded, with all seven static regression tests passing. Runtime admin authorization in main's handler checks a configured bearer token using constant-time comparison and otherwise permits only loopback-to-loopback development access.
+- **Tests performed:** Fetched complete PR #122 OpenAPI YAML and test source, dashboard source and focused tests, main FastAPI/legacy handler authorization gate, PR metadata, parent PR #42, exact-head Actions runs and all job steps.
+- **Test results:** PR #122 workflow `52219682416`: success; backend regression and OpenAPI contract test step passed on exact head `c7727e1451753aef20024021e80e76aded0b3947`. PR #84 workflow `52219822040`: success; dashboard safe-rendering regression step passed on exact head `be1969bd3bec7088493ad69c2ddb4b4ee264806b`. Static dashboard tests do not establish browser execution/XSS resistance or CSP behavior.
+- **Remaining dependencies:** PR #84 is stacked on parent PR #42 (`dashboard/remove-dynamic-inline-handlers`), which remains open/draft; do not merge #84 ahead of #42. Browser-level hostile-payload and CSP validation (E8) remains outstanding because the current focused workflow runs static Python assertions only. Issue #55/C2 still requires broader field-level schemas and observed runtime response conformance beyond the covered representative routes. Both PRs remain open/draft and require final review/merge readiness.
+- **Physical testing required:** No. Software/static CI only. No hardware writes, battery release, live Stripe charge, or production deployment.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session. No runtime PR files changed.
+- **Git commit / PR:** PR #122 head `c7727e1451753aef20024021e80e76aded0b3947`, workflow `52219682416`, review follow-up comment `8138455981`; PR #84 head `be1969bd3bec7088493ad69c2ddb4b4ee264806b`, workflow `52219822040`; parent PR #42 head `3d476e67cb66ed6d0bc78ec21c111bd6ce4da9f0`. Status commit pending GitHub confirmation.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; open PRs and static-only security tests do not constitute merged or browser-verified completion.
+
+
+## Session record — Android customer checkout assignment refresh (revision 071)
+
+- **Task IDs:** A1 (customer rental catalog and checkout instrumentation); A2 (selected rental price in confirmation).
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Existing PR chain reviewed; focused fixes are present in PR #124; exact-head Android CI remains in progress. No merge performed.
+- **Completion evidence:** Fetched the latest canonical status before work (revision 70) and refreshed PRs #119 and #124. PR #119 head is `0bd21321f0d5825c6b564727c7d81ba5efccdbb6`, based on `integration/pricing-webhook-safe` at `50af3b84bda224a9f2a83f879bf35660206f8e05`; its exact-head workflow `52218635852` failed because `MockWebServer.url()` performed hostname resolution inside `ActivityScenario.onActivity`. PR #124 is stacked directly on PR #119 at that exact base SHA and its current head is `34357dc3fa31ad9859a6d073427ec77de6bcc74e`. The follow-up moves URL resolution to the instrumentation thread and corrects the selected two-hour plan response to 900 minor units, asserting that the actual `Rental confirmed:` status contains `9.00`.
+- **Tests performed:** Fetched exact-head workflow summaries and job steps for PRs #119/#124; inspected PR #124 patch; confirmed its APK/TS58 ABI build and protocol unit test steps passed. Its Android emulator smoke test is still in progress; report upload has not started. Reviewed Issue #62 acceptance criteria.
+- **Test results:** PR #119 run `52218635852`: FAILED on exact head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6` (26/32 instrumentation tests passed; six shared setup failures). PR #124 run `52219886763`: IN PROGRESS on exact head `34357dc3fa31ad9859a6d073427ec77de6bcc74e`; build, ABI and protocol steps passed, emulator instrumentation pending. No current-head Android pass claimed.
+- **Dependency/overlap review:** PR #124 correctly depends on PR #119 and must not merge first. PR #77 is a parallel older customer checkout coverage branch against the same integration base; it changes `MainActivity.kt` and adds a separate `CustomerRentalCheckoutRecoveryTest`, with a successful historical exact-head workflow `52200921964` on `586affacf8b52fd2d198f0cbe7ebc905ad170f78`. PR #77 is not the base of #119/#124; its overlapping coverage and MainActivity changes must be reconciled by the maintainer before merge to avoid duplicate/conflicting customer checkout tests. PR #85 also targets the integration branch and remains a separate kiosk-shell dependency. No assignees are visible on #119/#124; private ChatGPT work ownership cannot be inspected.
+- **Remaining dependencies:** Await run `52219886763` completion and inspect the full instrumentation result/report. If green, review PR #119/#124 together with PR #77 and PR #85 on the current integration base; merge only after the maintainer resolves overlap and confirms the required base/dependency order. Keep Issue #62 open until accepted/integrated. Do not count the older PR #77 run as evidence for the current PR #119/#124 heads.
+- **Physical testing required:** No for disposable local HTTPS instrumentation. No live Stripe, production deployment, real station credential, UART, serial writes, hardware dispatch, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this status update; Android test source remains on PR #124 branch.
+- **Git commit / PR:** Existing PRs #119 and #124; exact-head runs `52218635852` and `52219886763`; canonical status commit recorded after GitHub confirms the update.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; PR #124 is open and exact-head CI is unfinished.
+
+
+## Session record — PR #122 admin request/response schema expansion (revision 072)
+
+- **Task IDs:** C2 — field-level request/response schemas and error-status contract coverage (partial implementation; exact-head CI pending). C1 remains verified on the earlier PR head.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Three verified admin endpoint contracts expanded on existing PR #122 branch; exact-head CI running.
+- **Completion evidence:** Re-fetched canonical revision 071 before updating. Compared `backend/openapi.yaml` on the PR branch with the active legacy handler in `backend/app.py` on main. Confirmed the location-create handler requires a 1–120 character name, accepts a 1–80 character timezone defaulting to America/Chicago, returns location_id/name/timezone/status, and returns 400/409 errors. Confirmed machine registration requires a 1–40 character code restricted to letters/numbers/hyphens/underscores and a display name up to 120 characters, optionally accepts location_id, returns machine_id/public_code/display_name/location_id/offline/disabled/hardware_control_enabled=false, and returns 400/404/409. Confirmed pricing upsert requires machine_code, positive integer duration, nonnegative integer minor amount, accepts three-letter currency default USD and active default true, returns the persisted pricing rule, and returns 400/404.
+- **Tests performed:** Added OpenAPI request and response component schemas, required requestBody references, response schema references, and documented error responses. Added contract assertions for required fields, maximum lengths, response references, and status coverage. Fetched exact current PR head and workflow/job details.
+- **Test results:** Exact-head workflow `52220500253` is in progress on `6598a30c86e302ea6d0e73f73d904858602f3390`; dependency install is in progress and the backend regression/OpenAPI contract test step has not started. No pass claimed.
+- **Remaining dependencies:** Await exact-head CI. Extend field-level schemas to other admin routes and verify runtime response bodies/observed statuses where appropriate. PR #122 remains open/draft and Issue #55 remains open. PR #84 browser-level hostile-payload/CSP gap remains open; PR #84 is stacked on parent PR #42, which remains open/draft.
+- **Physical testing required:** No. Documentation and backend contract tests only; no hardware writes, battery release, payment, or production deployment.
+- **Files changed:** `backend/openapi.yaml` and `backend/tests/test_openapi_contract.py` on PR #122 branch; `JUICED_PROJECT_STATUS.md` on main.
+- **Git commit / PR:** OpenAPI commit `b6ad1d8309de65eb6dde6437c9ff3b303241e8b9`; test/current head `6598a30c86e302ea6d0e73f73d904858602f3390`; PR #122. Workflow `52220500253`. PR comment `8138475692`.
+- **Progress impact:** No weighted area or overall completion increase pending exact-head CI and broader C2 acceptance. Official overall remains 60.1%.
+
+
+## Session record — PR #122 OpenAPI YAML repair after exact-head CI failure (revision 073)
+
+- **Task ID:** C2 — field-level request/response schemas and error-status contract coverage.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Initial schema expansion CI failed due to malformed YAML; root cause corrected; repaired exact-head CI pending.
+- **Completion evidence:** Exact-head run `52220500253` on `6598a30c86e302ea6d0e73f73d904858602f3390` failed at OpenAPI YAML parsing before contract test class setup. The log identified a truncated `MachineRegisterRequest.public_code` flow mapping at line 149. Root cause was the JavaScript string replacement token `$'` in a replacement string, which expanded to the original suffix and truncated the inserted YAML. Reconstructed the complete OpenAPI file from the prior known-good PR #122 blob `f867db82e4c049702eff981cfc761e2bd076d6ba`, reapplied the three request/response contract blocks using callback-based replacements (so replacement tokens are not expanded), and verified the fetched file is 26,903 characters and retains the full `paths:` section and the newly added schemas.
+- **Tests performed:** Retrieved the complete GitHub Actions job log for run `52220500253`; inspected the exact parser exception; fetched and compared the prior known-good OpenAPI file; re-fetched the repaired branch file and PR head.
+- **Test results:** Run `52220500253` failed at YAML parsing (54 backend tests ran; OpenAPI contract test class setup errored). Repair commit `6d575af429fb870c56cafbe820a4696cfe2e28cf` is now the exact PR head. Workflow `52220635616` is in progress; Python setup is running and contract tests have not started. No pass claimed.
+- **Remaining dependencies:** Await exact-head run `52220635616`; if it fails, inspect its full job log and fix only the reported defect. C2 remains incomplete across other admin routes. PR #122 remains open/draft; Issue #55 remains open.
+- **Physical testing required:** No. OpenAPI documentation and backend tests only; no hardware writes, battery release, payment, or production deployment.
+- **Files changed:** `backend/openapi.yaml` on PR #122 branch (reconstructed from known-good content plus schema additions); canonical status file on main.
+- **Git commit / PR:** Repair commit/current PR head `6d575af429fb870c56cafbe820a4696cfe2e28cf`; PR #122; failed workflow `52220500253`; repaired exact-head workflow `52220635616`.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%.
