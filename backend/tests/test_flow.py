@@ -466,7 +466,6 @@ class FlowTests(unittest.TestCase):
         bank=next(x for x in b['items'] if x['serial_number']=='BANK-HEALTH-01')
         self.assertEqual(bank['battery_percent'],78); self.assertEqual(bank['battery_health_percent'],93); self.assertEqual(bank['health_status'],'good')
 
-if __name__=="__main__": unittest.main()
 
 
     def test_baseline_security_headers_cover_success_html_and_error_responses(self):
@@ -493,7 +492,7 @@ if __name__=="__main__": unittest.main()
                 self.assertIsNone(headers.get("Strict-Transport-Security"), path)
 
     def test_baseline_security_headers_cover_uploaded_media(self):
-        payload = b"\\x89PNG\\r\\n\\x1a\\n" + b"security-header-fixture"
+        payload = b"\x89PNG\r\n\x1a\n" + b"security-header-fixture"
         upload = urllib.request.Request(
             BASE + "/api/v1/admin/ads/upload",
             data=payload,
@@ -508,3 +507,5 @@ if __name__=="__main__": unittest.main()
             self.assertEqual(response.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
             self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
             self.assertIn("frame-ancestors 'none'", response.headers.get("Content-Security-Policy-Report-Only", ""))
+
+if __name__=="__main__": unittest.main()
