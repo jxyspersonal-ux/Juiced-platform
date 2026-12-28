@@ -6,9 +6,10 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func
+from sqlalchemy.exc import IntegrityError
 import stripe
 from .database import Base, engine, get_db
-from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, DeviceCredential, utcnow
+from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, DeviceCredential, CustomerRentalRequest, utcnow
 from .security import require_admin, require_station_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
@@ -169,19 +170,71 @@ def revoke_device_credential(credential_id: str, db: Session=Depends(get_db)):
             "revoked_at": credential.revoked_at.isoformat()}
 
 @app.post("/api/v1/device/rentals")
-def create_customer_rental(body: CustomerRentalCreate, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
-    if device is None:
+def create_customer_rental(
+    body: CustomerRentalCreate,
+    idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=8, max_length=120),
+    device: Machine = Depends(require_station_device),
+    db: Session = Depends(get_db),
+):
+    if device is None or not device.station_did:
         raise HTTPException(401, "A station-specific device credential is required")
     plan = next((item for item in RENTAL_PLANS if item.plan_id == body.plan_id), None)
     if plan is None:
         raise HTTPException(422, "Unknown rental plan")
+
+    # Fingerprint only the semantic checkout options. A retry may arrive with a
+    # newly generated rental ID after a lost response; it must still resolve to
+    # the original rental when the same key and options are supplied.
+    canonical = json.dumps({
+        "machine_id": device.id,
+        "station_did": device.station_did,
+        "plan_id": body.plan_id,
+        "slot_number": body.slot_number,
+        "cable_type": body.cable_type,
+    }, sort_keys=True, separators=(",", ":"))
+    fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    existing_request = db.query(CustomerRentalRequest).filter_by(
+        station_did=device.station_did, idempotency_key=idempotency_key
+    ).first()
+    if existing_request:
+        if not hmac.compare_digest(existing_request.request_fingerprint, fingerprint):
+            raise HTTPException(409, "Idempotency key was already used for a different rental request")
+        existing_rental = db.get(Rental, existing_request.rental_id)
+        if existing_rental is None:
+            raise HTTPException(503, "The original rental record is unavailable; do not create a new checkout")
+        return serialize_rental(existing_rental)
+
     if db.get(Rental, body.id):
-        raise HTTPException(409, "Rental already exists")
+        raise HTTPException(409, "Rental ID already exists")
     row = Rental(id=body.id, machine_id=device.id, station_did=device.station_did,
         slot_number=body.slot_number, cable_type=body.cable_type,
         amount_minor=plan.amount_minor, duration_minutes=plan.duration_minutes,
         device_order_id=str(int(secrets.token_hex(5), 16)))
-    db.add(row); db.commit(); db.refresh(row)
+    request_record = CustomerRentalRequest(
+        station_did=device.station_did,
+        idempotency_key=idempotency_key,
+        request_fingerprint=fingerprint,
+        rental_id=body.id,
+    )
+    db.add(row)
+    db.add(request_record)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raced_request = db.query(CustomerRentalRequest).filter_by(
+            station_did=device.station_did, idempotency_key=idempotency_key
+        ).first()
+        if raced_request is None:
+            raise HTTPException(409, "Rental request conflicted with an existing record; retry with the same idempotency key")
+        if not hmac.compare_digest(raced_request.request_fingerprint, fingerprint):
+            raise HTTPException(409, "Idempotency key was already used for a different rental request")
+        raced_rental = db.get(Rental, raced_request.rental_id)
+        if raced_rental is None:
+            raise HTTPException(503, "The original rental record is unavailable; do not create a new checkout")
+        return serialize_rental(raced_rental)
+    db.refresh(row)
     return serialize_rental(row)
 
 
