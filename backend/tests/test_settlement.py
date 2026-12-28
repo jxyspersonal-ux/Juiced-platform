@@ -50,3 +50,12 @@ def test_retrieve_stripe_fee_details_rejects_charge_or_transaction_mismatch(monk
     monkeypatch.setattr(settlement.stripe.PaymentIntent, "retrieve", lambda payment_intent_id, expand: intent)
     with pytest.raises(ValueError):
         settlement.retrieve_stripe_fee_details("pi_requested")
+
+
+def test_retrieve_stripe_fee_details_rejects_balance_transaction_from_other_charge(monkeypatch):
+    balance = SimpleNamespace(id="txn_wrong_source", source="ch_other", fee=50, currency="usd")
+    charge = SimpleNamespace(id="ch_expected", payment_intent="pi_expected", balance_transaction=balance)
+    intent = SimpleNamespace(id="pi_expected", latest_charge=charge)
+    monkeypatch.setattr(settlement.stripe.PaymentIntent, "retrieve", lambda payment_intent_id, expand: intent)
+    with pytest.raises(ValueError):
+        settlement.retrieve_stripe_fee_details("pi_expected")
