@@ -19,7 +19,7 @@ class JuicedApi(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     init {
-        require(baseUrl.startsWith("https://")) { "JUICED API must use HTTPS" }
+        ApiBaseUrlValidator.validate(baseUrl)
         require(deviceToken.isNotBlank()) { "Payment-device token is required" }
     }
 
