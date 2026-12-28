@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 075  
-**Last updated:** 2026-12-28 04:00 UTC
+**Status revision:** 076  
+**Last updated:** 2026-12-28 04:00:43 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1173,8 +1173,8 @@ This is the task-level execution board requested by the project owner. Each majo
 - B8 Implement an immutable, idempotent refund/dispute/reversal adjustment ledger — **IN PROGRESS**; PR #97 and Issue #95; migration and accounting acceptance remain.
 
 ### EPIC C — Backend, API, and database reliability
-- C1 Enforce route inventory, authentication, and OpenAPI request/response contract checks — **VERIFIED IN OPEN PR**; PR #122 exact head `c7727e1451753aef20024021e80e76aded0b3947` passed workflow `52219682416`; earlier missing-assertion review finding `8138287916` is now covered by explicit path-parameter, response-status, Idempotency-Key/retry, and payment/return placeholder assertions. PR remains open.
-- C2 Finish field-level request/response schemas and observed-status conformance for every route — **IN PROGRESS**; PR #122 adds verified request/response contracts for location creation, machine registration, and pricing upsert; workflow `52220500253` failed on `6598a30c86e302ea6d0e73f73d904858602f3390` because a YAML replacement truncated the new MachineRegisterRequest schema. The OpenAPI file was reconstructed from the last known-good PR blob and repaired in commit `6d575af429fb870c56cafbe820a4696cfe2e28cf`; replacement now uses a callback to avoid special ` Issue #55 remains open for the remaining routes and observed-runtime conformance.
+- C1 Enforce route inventory, authentication, and OpenAPI request/response contract checks — **VERIFIED IN OPEN PR**; PR #122 current head `6d575af429fb870c56cafbe820a4696cfe2e28cf` passed exact-head workflow `52220635616` (63 backend regression/contract tests). Admin/public security declarations, route inventory, required path parameters, response-code shape, Idempotency-Key/retry behavior, and 501/409 placeholders are asserted. PR remains open/draft.
+- C2 Finish field-level request/response schemas and observed-status conformance for every route — **IN PROGRESS**; PR #122 exact-head workflow `52220635616` passed after adding request/response schemas and assertions for location creation, machine registration, and pricing upsert (including required fields, bounds, and 400/404/409 responses). Extend coverage to remaining routes and tie documented statuses to observed runtime behavior; Issue #55 remains open.
 - C3 Add configurable rate limits and abuse controls to public quote/rental endpoints — **IN PROGRESS**; PR #72.
 - C4 Reject ambiguous HTTP request framing and bound request-body reads — **IN PROGRESS**; PR #70; verify adversarial regression coverage.
 - C5 Separate process liveness from database readiness — **VERIFIED IN OPEN PR**; PR #114 backend checks passed; merge and deployment behavior remain to be accepted.
@@ -1183,7 +1183,7 @@ This is the task-level execution board requested by the project owner. Each majo
 - C8 Enforce scoped authorization for rental detail and station-owned resources — **IN PROGRESS**; PR #47 and station-identity work; test cross-station access denial.
 
 ### EPIC D — Owner dashboard and business operations
-- D1 Remove unsafe HTML rendering and neutralize formula injection in CSV exports — **VERIFIED IN OPEN PR**; PR #84 exact-head workflow `52219822040` passed all seven static regression tests. Browser-level hostile-payload/CSP testing and parent PR #42 merge remain.
+- D1 Remove unsafe HTML rendering and neutralize formula injection in CSV exports — **VERIFIED IN OPEN PR**; PR #84 current head `81ed2c152252d37fb0cd3a8f5fa4ce8ec0418ee1` passed workflow `52220768397`: seven static tests and three Chromium browser tests. Parent PR #42 must merge first; PR #84 remains open/draft.
 - D2 Correct location revenue aggregation and prevent join fan-out — **IN PROGRESS**; PR #38; reconcile totals against source rental/payment rows.
 - D3 Show actual Stripe fees, venue commissions, and net revenue — **IN PROGRESS**; PR #76; depends on actual fee data from Epic B.
 - D4 Add auditable bank inventory reconciliation and discrepancy resolution — **IN PROGRESS**; PRs #52/#82; verify stock movement and audit trail.
@@ -1200,7 +1200,7 @@ This is the task-level execution board requested by the project owner. Each majo
 - E5 Add service health monitoring, rental exception signals, and operator alerts — **IN PROGRESS**; PR #89 and open observability issue; define actionable alert conditions.
 - E6 Configure scheduled backups and test failure notification on the selected host — **BLOCKED**; Issue #51; documentation alone does not satisfy host-level acceptance.
 - E7 Run a unified regression suite across API, database, Android, payment mocks, and dashboard — **NOT STARTED** as a complete release gate; build from existing focused workflows without claiming cross-system coverage prematurely.
-- E8 Perform browser-level hostile-payload/XSS and CSP validation — **IN PROGRESS**; Chromium/Playwright hostile-payload tests passed on PR #84 code head `83f94ccc931415eddf59c6b4009960e15972f30a` (runs `52220619175` and `52220616653`). CSP header/policy design and validation remain outstanding.
+- E8 Perform browser-level hostile-payload/XSS and CSP validation — **IN PROGRESS**; PR #84 current head `81ed2c152252d37fb0cd3a8f5fa4ce8ec0418ee1` passed workflow `52220768397` with hostile API payload, DOM execution, encoded identifier, and CSV export browser checks. CSP is not yet implemented/validated on main; report-only header work is separate in draft PR #58 and still requires CI plus staging-origin browser validation.
 
 ### EPIC F — TS58 hardware and serial communication
 - F1 Obtain written supplier approval for the exact read-only receive/diagnostic procedure — **IN PROGRESS**; PR #105 gates access; approval and scope must be evidenced.
@@ -1345,7 +1345,7 @@ This is the task-level execution board requested by the project owner. Each majo
 - C8 Enforce scoped authorization for rental detail and station-owned resources — **IN PROGRESS**; PR #47 and station-identity work; test cross-station access denial.
 
 ### EPIC D — Owner dashboard and business operations
-- D1 Remove unsafe HTML rendering and neutralize formula injection in CSV exports — **VERIFIED IN OPEN PR**; PR #84 exact-head workflow `52219822040` passed all seven static regression tests. Browser-level hostile-payload/CSP testing and parent PR #42 merge remain.
+- D1 Remove unsafe HTML rendering and neutralize formula injection in CSV exports — **VERIFIED IN OPEN PR**; PR #84 current head `81ed2c152252d37fb0cd3a8f5fa4ce8ec0418ee1` passed workflow `52220768397`: seven static tests and three Chromium browser tests. Parent PR #42 must merge first; PR #84 remains open/draft.
 - D2 Correct location revenue aggregation and prevent join fan-out — **IN PROGRESS**; PR #38; reconcile totals against source rental/payment rows.
 - D3 Show actual Stripe fees, venue commissions, and net revenue — **IN PROGRESS**; PR #76; depends on actual fee data from Epic B.
 - D4 Add auditable bank inventory reconciliation and discrepancy resolution — **IN PROGRESS**; PRs #52/#82; verify stock movement and audit trail.
@@ -1362,7 +1362,7 @@ This is the task-level execution board requested by the project owner. Each majo
 - E5 Add service health monitoring, rental exception signals, and operator alerts — **IN PROGRESS**; PR #89 and open observability issue; define actionable alert conditions.
 - E6 Configure scheduled backups and test failure notification on the selected host — **BLOCKED**; Issue #51; documentation alone does not satisfy host-level acceptance.
 - E7 Run a unified regression suite across API, database, Android, payment mocks, and dashboard — **NOT STARTED** as a complete release gate; build from existing focused workflows without claiming cross-system coverage prematurely.
-- E8 Perform browser-level hostile-payload/XSS and CSP validation — **NOT STARTED**; static dashboard tests in PR #84 are not a substitute.
+- E8 Perform browser-level hostile-payload/XSS and CSP validation — **IN PROGRESS**; PR #84 current head `81ed2c152252d37fb0cd3a8f5fa4ce8ec0418ee1` passed workflow `52220768397` with hostile API payload, DOM execution, encoded identifier, and CSV export browser checks. CSP is not yet implemented/validated on main; report-only header work is separate in draft PR #58 and still requires CI plus staging-origin browser validation.
 
 ### EPIC F — TS58 hardware and serial communication
 - F1 Obtain written supplier approval for the exact read-only receive/diagnostic procedure — **IN PROGRESS**; PR #105 gates access; approval and scope must be evidenced.
@@ -1543,3 +1543,18 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** `docs/DASHBOARD_SAFE_RENDERING.md` and `.github/workflows/dashboard-safe-rendering.yml` on PR #84 branch; canonical status file on main.
 - **Git commit / PR:** Workflow commit `e83c5505db42165cc07cbe020c7825a1d7654db3`; docs/current PR head `81ed2c152252d37fb0cd3a8f5fa4ce8ec0418ee1`; PR #84; prior code-head runs `52220619175` / `52220616653`; newest-head run `52220768397`.
 - **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; PR remains open/draft and CSP remains unverified.
+
+## Session record — API and dashboard security integration exact-head verification (revision 076)
+
+- **Task IDs:** C1 — route/auth/OpenAPI contract enforcement verified in open PR; C2 — field-level schema coverage partially verified, broader route and observed-runtime conformance remains in progress; D1 — safe DOM rendering and CSV formula neutralization verified in open PR; E8 — browser-level hostile-payload/XSS checks verified in open PR, CSP validation remains in progress.
+- **Responsible area:** Backend & API; Dashboard & business features; QA & security.
+- **Status:** Review and exact-head verification completed for PRs #122 and #84. Browser tests and CI were added to the existing PR #84 branch. No merge performed.
+- **Completion evidence:** Re-fetched canonical revision 075 before this update. PR #122 current head `6d575af429fb870c56cafbe820a4696cfe2e28cf` passed exact-head workflow `52220635616`; the complete backend regression/OpenAPI suite ran 63 tests successfully. C1 route inventory, AdminBearer/public-route declarations, path parameters, status-code format, Idempotency-Key/retry behavior, and payment/return placeholder assertions are present. C2 additionally documents and asserts request/response contracts for location creation, machine registration, and pricing upsert; Issue #55 remains open for other endpoints and broader observed-runtime conformance.
+- **Dashboard/security review:** PR #84 is stacked on parent PR #42; PR #42 remains open/draft and is the required base dependency. The earlier `toggleLocation(id)` path-encoding finding is addressed in the current PR #84 source and covered by a focused static assertion. The dashboard contains no reviewed `.innerHTML`, `.outerHTML`, `.insertAdjacentHTML`, `document.write`, `eval`, or `new Function` sinks. CSV venue names are formula-neutralized. Added Playwright/Chromium tests that intercept hostile API values across location, machine, rental, bank, audit, customer, campaign, maintenance, and support views; assert hostile markup remains text and does not execute; exercise slash-containing location ID action encoding; and run the actual CSV export against a formula-like venue name.
+- **Tests performed:** Inspected current PR #84 and #122 diffs, workflow definitions, PR dependency metadata, and relevant review comments. Checked exact-head workflows and all job steps/log summaries. Reviewed PR #58 CSP proposal and current main handler behavior; main does not yet provide the proposed CSP header.
+- **Test results:** PR #122 workflow `52220635616` succeeded on exact head `6d575af429fb870c56cafbe820a4696cfe2e28cf`; 63 backend regression/OpenAPI tests passed. PR #84 workflow `52220768397` succeeded on exact head `81ed2c152252d37fb0cd3a8f5fa4ce8ec0418ee1`; seven static dashboard tests and three Playwright/Chromium browser tests passed. Earlier browser workflow attempt on Ubuntu 26.04 failed because Playwright 1.55 does not support that runner; workflow was pinned to Ubuntu 24.04 and the exact-head rerun passed.
+- **Dependencies and remaining work:** Do not merge PR #84 before PR #42. PR #42 has no standalone workflow evidence; PR #84's exact-head suite validates the stacked branch content, but the parent/child merge sequence still needs maintainer review. PR #58 remains open/draft and proposes report-only CSP; it has no verified exact-head CI in this review. CSP must be integrated and tested on the intended staging origin, with inline script/style violations reviewed before any enforcement. C2 remains open for field-level schemas and observed statuses on the rest of the API route set.
+- **Physical testing required:** No. Source review, backend tests, and browser automation only. No credentials exposed, no payments, no serial access/writes, no hardware dispatch, no battery release, and no production deployment. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/tests/test_dashboard_browser_security.py` and `.github/workflows/dashboard-safe-rendering.yml` on PR #84 branch; documentation in `docs/DASHBOARD_SAFE_RENDERING.md` on the same branch; this canonical status file on main. No dashboard runtime code changed in this session.
+- **Git commit / PR:** PR #122 head `6d575af429fb870c56cafbe820a4696cfe2e28cf`, workflow `52220635616`. PR #84 head `81ed2c152252d37fb0cd3a8f5fa4ce8ec0418ee1`, workflow `52220768397`, job `161485930763`, PR comment `8138511270` and exact-head follow-up `8138536512`. Parent PR #42 head `3d476e67cb66ed6d0bc78ec21c111bd6ce4da9f0`; CSP proposal PR #58 head `cc52ea88a3d81e71943b28b39a3fdcc9bd0dc6f8`.
+- **Progress impact:** No weighted area or overall completion increase. PRs remain open/draft; C2 is partial and CSP remains unverified. Official overall remains 60.1%; physical acceptance remains 0%.
