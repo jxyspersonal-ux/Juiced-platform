@@ -14,6 +14,7 @@ import warnings
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 from PIL import Image, ImageFile, ImageSequence
 from pypdf import PdfReader
@@ -282,3 +283,39 @@ def load_media_metadata(media_path: Path) -> dict | None:
         raise
     except Exception as exc:
         raise MediaValidationError("Media metadata is missing or invalid") from exc
+
+def cleanup_orphaned_media(folder: Path, referenced_urls: set[str],
+                           older_than_seconds: int, *, apply: bool = False,
+                           now_timestamp: float | None = None) -> list[dict]:
+    if older_than_seconds < 0:
+        raise ValueError("older_than_seconds must be non-negative")
+    folder = Path(folder)
+    if not folder.exists():
+        return []
+    now_value = datetime.now(timezone.utc).timestamp() if now_timestamp is None else now_timestamp
+    referenced_names = {
+        Path(urlparse(value).path).name for value in referenced_urls
+        if urlparse(value).path.startswith("/uploads/ads/")
+    }
+    candidates = []
+    allowed_suffixes = {".jpg", ".png", ".webp", ".gif", ".mp4", ".webm", ".pdf"}
+    with media_storage_lock(folder):
+        for media_path in folder.iterdir():
+            if media_path.is_symlink() or not media_path.is_file():
+                continue
+            if media_path.suffix.lower() not in allowed_suffixes:
+                continue
+            if not re.fullmatch(r"[0-9a-f]{32}\\.(jpg|png|webp|gif|mp4|webm|pdf)", media_path.name):
+                continue
+            if media_path.name in referenced_names:
+                continue
+            age_seconds = now_value - media_path.stat().st_mtime
+            if age_seconds < older_than_seconds:
+                continue
+            record = {"filename": media_path.name, "size_bytes": media_path.stat().st_size}
+            candidates.append(record)
+            if apply:
+                media_path.with_suffix(".json").unlink(missing_ok=True)
+                media_path.unlink(missing_ok=True)
+    return candidates
+
