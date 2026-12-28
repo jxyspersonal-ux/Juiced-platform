@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3, json, os, uuid, hmac, hashlib, ipaddress, mimetypes, re
 from datetime import datetime, timezone, timedelta
 from contextlib import contextmanager
-from media_validation import (ALLOWED_UPLOADS, MAX_UPLOAD_BYTES, TOTAL_STORAGE_BYTES, MediaValidationError, MediaValidationUnavailable, MediaQuotaExceeded, save_media_upload, load_media_metadata)
+from media_validation import (ALLOWED_UPLOADS, MAX_UPLOAD_BYTES, TOTAL_STORAGE_BYTES, MediaValidationError, MediaValidationUnavailable, MediaQuotaExceeded, save_media_upload, load_media_metadata, media_storage_lock)
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("JUICED_DB", ROOT / "juiced.sqlite3"))
@@ -398,16 +398,34 @@ class Handler(BaseHTTPRequestHandler):
                     raise APIError(400,"Creative must be an HTTPS URL or an uploaded JUICED media file")
                 if target_url and (len(target_url)>2048 or not target_url.startswith("https://")):
                     raise APIError(400,"target_url must be an HTTPS URL no longer than 2048 characters")
-                with db() as c:
-                    ids=[]
-                    for code in machine_codes:
-                        m=c.execute("SELECT id FROM machines WHERE public_code=? AND status!='disabled'",(str(code).strip(),)).fetchone()
-                        if not m: raise APIError(404,"Campaign target machine not found: "+str(code))
-                        ids.append(m['id'])
-                    cid=str(uuid.uuid4()); stamp=now()
-                    c.execute("INSERT INTO campaigns(id,name,creative_url,creative_type,target_url,starts_at,ends_at,duration_seconds,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",(cid,name,creative_url,creative_type,target_url,starts,ends,duration_seconds,status,stamp))
-                    c.executemany("INSERT INTO campaign_targets(campaign_id,machine_id) VALUES(?,?)",[(cid,mid) for mid in set(ids)])
-                    audit(c,"admin_local",None,"campaign.created","campaign",cid,{"name":name,"targets":len(set(ids))}); c.commit()
+                with media_storage_lock(ROOT/"uploads"/"ads"):
+                    if creative_url and creative_url.startswith("/uploads/ads/"):
+                        match=re.fullmatch(r"/uploads/ads/([0-9a-f]{32})\\.(jpg|png|webp|gif|mp4|webm|pdf)",creative_url)
+                        if not match:
+                            raise APIError(400,"Creative must reference a stored JUICED media asset")
+                        media_path=ROOT/"uploads"/"ads"/match.group(1)+"."+match.group(2)
+                        if not media_path.is_file():
+                            raise APIError(400,"Uploaded creative was not found")
+                        try:
+                            media_metadata=load_media_metadata(media_path)
+                        except MediaValidationError:
+                            raise APIError(400,"Uploaded creative metadata is invalid")
+                        extension_type={"jpg":"image","png":"image","webp":"image","gif":"image",
+                                        "mp4":"video","webm":"video","pdf":"file"}
+                        actual_type=media_metadata["media_type"] if media_metadata else extension_type[match.group(2)]
+                        if actual_type!=creative_type:
+                            raise APIError(400,"Creative type does not match the uploaded media")
+
+                    with db() as c:
+                        ids=[]
+                        for code in machine_codes:
+                            m=c.execute("SELECT id FROM machines WHERE public_code=? AND status!='disabled'",(str(code).strip(),)).fetchone()
+                            if not m: raise APIError(404,"Campaign target machine not found: "+str(code))
+                            ids.append(m['id'])
+                        cid=str(uuid.uuid4()); stamp=now()
+                        c.execute("INSERT INTO campaigns(id,name,creative_url,creative_type,target_url,starts_at,ends_at,duration_seconds,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",(cid,name,creative_url,creative_type,target_url,starts,ends,duration_seconds,status,stamp))
+                        c.executemany("INSERT INTO campaign_targets(campaign_id,machine_id) VALUES(?,?)",[(cid,mid) for mid in set(ids)])
+                        audit(c,"admin_local",None,"campaign.created","campaign",cid,{"name":name,"targets":len(set(ids))}); c.commit()
                 return self.send_json(201,{"campaign_id":cid,"name":name,"status":status,"duration_seconds":duration_seconds,"machine_count":len(set(ids))})
             if path.startswith("/api/v1/admin/campaigns/") and path.endswith("/status"):
                 cid=path.split("/")[-2]; status=str(data.get("status","")).strip().lower()
