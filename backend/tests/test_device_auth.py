@@ -204,7 +204,8 @@ def test_simulated_station_completes_sandbox_payment_dispense_and_return(isolate
             id="pi_simulated_e2e",
             amount=600,
             currency="usd",
-            metadata={"rental_id": "rental-simulated-e2e", "machine_id": "machine-e2e"},
+            metadata={"rental_id": "rental-simulated-e2e", "machine_id": "machine-e2e",
+                   "station_did": "DID-E2E"},
         )),
     )
     monkeypatch.setattr(main_module.stripe.Webhook, "construct_event",
@@ -332,3 +333,62 @@ def test_legacy_staging_webhook_path_accepts_legacy_secret_env_name(isolated_cli
     # 404 would mean the configured Stripe destination still targets a missing route,
     # while 503 would mean the signing-secret alias was not read.
     assert response.status_code == 400
+
+
+def test_payment_intent_is_station_scoped_and_binds_station_metadata(isolated_client, monkeypatch):
+    c, _ = isolated_client
+    issued_a = create_station(c, "machine-payment-a", "DID-PAYMENT-A")
+    issued_b = create_station(c, "machine-payment-b", "DID-PAYMENT-B")
+    admin = {"Authorization": f"Bearer {ADMIN}"}
+    created = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-payment-b", "machine_id": "machine-payment-b",
+        "amount_minor": 600, "duration_minutes": 30,
+    })
+    assert created.status_code == 200
+
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    calls = []
+    def create_intent(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(id="pi_station_scoped", client_secret="pi_station_secret")
+    monkeypatch.setattr(main_module.stripe.PaymentIntent, "create", create_intent)
+
+    foreign = c.post("/api/v1/rentals/rental-payment-b/payment-intent",
+        headers={"Authorization": "Bearer " + issued_a["token"]})
+    assert foreign.status_code == 404
+    assert calls == []
+
+    own = c.post("/api/v1/rentals/rental-payment-b/payment-intent",
+        headers={"Authorization": "Bearer " + issued_b["token"]})
+    assert own.status_code == 200
+    assert len(calls) == 1
+    assert calls[0]["amount"] == 600
+    assert calls[0]["currency"] == "usd"
+    assert calls[0]["metadata"] == {
+        "rental_id": "rental-payment-b",
+        "machine_id": "machine-payment-b",
+        "station_did": "DID-PAYMENT-B",
+    }
+
+
+def test_terminal_connection_token_requires_station_credential(isolated_client, monkeypatch):
+    c, _ = isolated_client
+    issued = create_station(c, "machine-terminal-token", "DID-TERMINAL-TOKEN")
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    monkeypatch.setenv("JUICED_STRIPE_TERMINAL_LOCATION_ID", "tml_test_juiced")
+    calls = []
+    def create_connection_token(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(secret="pst_test_connection_secret")
+    monkeypatch.setattr(main_module.stripe.terminal.ConnectionToken, "create",
+        create_connection_token)
+
+    unauthenticated = c.post("/api/v1/terminal/connection-token", json={})
+    assert unauthenticated.status_code == 401
+    assert calls == []
+
+    authorized = c.post("/api/v1/terminal/connection-token",
+        headers={"Authorization": "Bearer " + issued["token"]}, json={})
+    assert authorized.status_code == 200
+    assert authorized.json() == {"secret": "pst_test_connection_secret"}
+    assert calls == [{"location": "tml_test_juiced"}]
