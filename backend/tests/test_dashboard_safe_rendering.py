@@ -41,6 +41,16 @@ class DashboardSafeRenderingTests(unittest.TestCase):
         self.assertIn("encodeURIComponent(id)", self.source)
         self.assertIn("encodeURIComponent(code)", self.source)
 
+    def test_location_status_update_encodes_the_api_derived_identifier(self):
+        self.assertIn(
+            "'/api/v1/admin/locations/'+encodeURIComponent(id)+'/update'",
+            self.source,
+        )
+        self.assertNotIn(
+            "'/api/v1/admin/locations/'+id+'/update'",
+            self.source,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
