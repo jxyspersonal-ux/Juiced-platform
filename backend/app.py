@@ -418,12 +418,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(201,{"event_id":eid,"event_type":event,"occurred_at":stamp})
             if path == "/api/v1/admin/inventory/status":
                 serial=str(data.get("serial_number","")).strip(); status=str(data.get("status","")).strip().lower()
-                reason=str(data.get("reason","")).strip()
+                reason=str(data.get("reason","")).strip(); actor_label=str(data.get("actor_label","")).strip()
                 if not serial: raise APIError(400,"serial_number is required")
                 if status not in ("available","rented","maintenance","retired","missing"): raise APIError(400,"Invalid inventory status")
                 if not reason or len(reason)>500: raise APIError(400,"A reason of 1 to 500 characters is required")
+                if not actor_label or len(actor_label)>80: raise APIError(400,"An operator name or initials (1 to 80 characters) are required")
                 actor_digest=hashlib.sha256(self.headers.get("Authorization","").encode()).hexdigest()[:16]
-                actor_ref="admin-token:"+actor_digest
+                actor_ref=actor_label+" [admin-token:"+actor_digest+"]"
                 with db() as c:
                     bank=c.execute("SELECT id,status FROM power_banks WHERE serial_number=?",(serial,)).fetchone()
                     if not bank: raise APIError(404,"Power bank not found")
@@ -559,12 +560,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200,{"machine_id":machine_id,"location_id":location_id})
             if path == "/api/v1/admin/banks/assign":
                 serial=str(data.get("serial_number"," ")).strip(); machine_code=str(data.get("machine_code","")).strip(); slot=data.get("slot_number")
-                reason=str(data.get("reason","")).strip()
+                reason=str(data.get("reason","")).strip(); actor_label=str(data.get("actor_label","")).strip()
                 if not serial or (slot is not None and (not isinstance(slot,int) or slot<1)):
                     raise APIError(400,"serial_number and a positive slot_number (or null) are required")
                 if not reason or len(reason)>500: raise APIError(400,"A reason of 1 to 500 characters is required")
+                if not actor_label or len(actor_label)>80: raise APIError(400,"An operator name or initials (1 to 80 characters) are required")
                 actor_digest=hashlib.sha256(self.headers.get("Authorization","").encode()).hexdigest()[:16]
-                actor_ref="admin-token:"+actor_digest
+                actor_ref=actor_label+" [admin-token:"+actor_digest+"]"
                 with db() as c:
                     bank=c.execute("SELECT id,machine_id,slot_number FROM power_banks WHERE serial_number=?",(serial,)).fetchone()
                     if not bank: raise APIError(404,"Power bank not found")
