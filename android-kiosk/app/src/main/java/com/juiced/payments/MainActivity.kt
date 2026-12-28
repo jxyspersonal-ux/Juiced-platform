@@ -13,6 +13,8 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.ActivityCompat
@@ -141,30 +143,58 @@ class MainActivity : Activity() {
             }
         })
         content.addView(Button(this).apply {
-            text = "CHECK UART READ-ONLY ACCESS (SUPPLIER SERVICE MUST BE STOPPED)"
+            text = "CHECK ONE SUPPLIER-APPROVED UART (OPEN/CLOSE ONLY)"
             setOnClickListener {
+                val approvalReference = EditText(this@MainActivity).apply {
+                    hint = "Supplier approval / service ticket reference"
+                    setSingleLine(true)
+                    setTextColor(0xFF000000.toInt())
+                }
+                val portChoice = RadioGroup(this@MainActivity).apply {
+                    orientation = RadioGroup.VERTICAL
+                }
+                val ttyS7 = RadioButton(this@MainActivity).apply { text = "/dev/ttyS7 (vendor-observed candidate)" }
+                val ttyS1 = RadioButton(this@MainActivity).apply { text = "/dev/ttyS1 (unverified candidate)" }
+                portChoice.addView(ttyS7)
+                portChoice.addView(ttyS1)
+                ttyS7.isChecked = true
+                val form = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(32, 12, 32, 8)
+                    addView(TextView(this@MainActivity).apply {
+                        text = "Only proceed with a supplier approval reference for this specific candidate port and confirmation that the supplier controller service has stopped. Opening a UART can affect its driver even without reading or writing. This check opens and closes ONE port only; it does not establish controller mapping."
+                        setTextColor(0xFF202020.toInt())
+                    })
+                    addView(approvalReference)
+                    addView(portChoice)
+                }
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Confirm supplier service is stopped")
-                    .setMessage(
-                        "This check opens and immediately closes /dev/ttyS7 and /dev/ttyS1 " +
-                        "in read-only mode. It sends and receives no bytes and does not configure the UART. " +
-                        "Do not continue unless the supplier controller/service has been safely stopped. " +
-                        "An open result does not prove the port is unused or identify the connected controller."
-                    )
+                    .setTitle("Supplier-approved read-only access check")
+                    .setView(form)
                     .setNegativeButton("CANCEL", null)
-                    .setPositiveButton("I CONFIRM — RUN CHECK") { _, _ ->
-                        val primary = Ts58ReadOnlyAccessProbe.probe("/dev/ttyS7")
-                        val secondary = Ts58ReadOnlyAccessProbe.probe("/dev/ttyS1")
-                        show(
-                            "READ-ONLY UART ACCESS CHECK\\n" +
-                            "No bytes were read or written.\\n" +
-                            "No UART settings were changed.\\n\\n" +
-                            "${primary.path}: ${if (primary.opened) "OPEN SUCCEEDED" else "OPEN FAILED"}\\n" +
-                            "${primary.detail}\\n\\n" +
-                            "${secondary.path}: ${if (secondary.opened) "OPEN SUCCEEDED" else "OPEN FAILED"}\\n" +
-                            "${secondary.detail}\\n\\n" +
-                            "This checks OS open permission only; it does not prove the UART is unused or communicating."
-                        )
+                    .setPositiveButton("I CONFIRM SERVICE STOPPED AND PORT APPROVED") { _, _ ->
+                        val selectedPort = if (ttyS1.isChecked) "/dev/ttyS1" else "/dev/ttyS7"
+                        val authorization = runCatching {
+                            com.juiced.payments.hardware.Ts58ProbeAuthorization(
+                                supplierApprovalReference = approvalReference.text.toString(),
+                                supplierServiceStoppedConfirmed = true,
+                                approvedPortPath = selectedPort
+                            )
+                        }
+                        if (authorization.isFailure) {
+                            show("UART access check blocked: ${authorization.exceptionOrNull()?.message}")
+                        } else {
+                            val result = Ts58ReadOnlyAccessProbe.probe(selectedPort, authorization.getOrThrow())
+                            show(
+                                "SUPPLIER-APPROVED READ-ONLY UART ACCESS CHECK\\n" +
+                                "Approval reference: ${approvalReference.text}\\n" +
+                                "Selected port: ${result.path}\\n" +
+                                "No bytes were read or written; no UART settings were changed.\\n\\n" +
+                                "${if (result.opened) "OPEN SUCCEEDED" else "OPEN FAILED"}\\n" +
+                                "${result.detail}\\n\\n" +
+                                "An open result proves OS open permission only. It does not prove controller mapping, protocol compatibility, or safe physical operation."
+                            )
+                        }
                     }
                     .show()
             }
