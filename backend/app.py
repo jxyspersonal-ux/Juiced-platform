@@ -3,7 +3,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from pathlib import Path
-import sqlite3, json, os, uuid, hmac, hashlib, ipaddress, mimetypes, socket, re
+import sqlite3, json, os, uuid, hmac, hashlib, ipaddress, mimetypes, socket, re, time
 from datetime import datetime, timezone, timedelta
 from contextlib import contextmanager
 
@@ -123,6 +123,7 @@ class APIError(Exception):
 class Handler(BaseHTTPRequestHandler):
     server_version = "JUICED/0.1"
     REQUEST_READ_TIMEOUT_SECONDS = 10
+    rbufsize = 0
 
     def setup(self):
         # Bound idle time while reading request headers and bodies.
@@ -159,7 +160,10 @@ class Handler(BaseHTTPRequestHandler):
         value = content_lengths[0].strip()
         if not re.fullmatch(r"[0-9]+", value):
             self._reject_framing(400, "Invalid Content-Length")
-        length = int(value)
+        normalized = value.lstrip("0") or "0"
+        if len(normalized) > 10:
+            self._reject_framing(413, "Request body too large")
+        length = int(normalized)
         limit = 50 * 1024 * 1024 if upload else 64_000
         if length > limit:
             self._reject_framing(413, "File exceeds the 50 MB limit" if upload
@@ -169,13 +173,26 @@ class Handler(BaseHTTPRequestHandler):
         return length
 
     def read_request_body(self, length):
-        try:
-            raw = self.rfile.read(length)
-        except socket.timeout:
-            self._reject_framing(408, "Request body read timed out")
-        if len(raw) != length:
-            self._reject_framing(400, "Request body was incomplete")
-        return raw
+        # Use the unbuffered request socket so a single absolute deadline can
+        # cover the complete body, even if a peer drips bytes periodically.
+        deadline = time.monotonic() + self.REQUEST_READ_TIMEOUT_SECONDS
+        chunks = []
+        remaining = length
+        while remaining:
+            budget = deadline - time.monotonic()
+            if budget <= 0:
+                self._reject_framing(408, "Request body read timed out")
+            self.connection.settimeout(budget)
+            try:
+                chunk = self.connection.recv(min(remaining, 64 * 1024))
+            except socket.timeout:
+                self._reject_framing(408, "Request body read timed out")
+            if not chunk:
+                self._reject_framing(400, "Request body was incomplete")
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        self.connection.settimeout(self.REQUEST_READ_TIMEOUT_SECONDS)
+        return b"".join(chunks)
 
     def send_json(self, status, payload):
         data = json.dumps(payload).encode()
