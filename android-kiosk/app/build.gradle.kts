@@ -1,3 +1,14 @@
+val juicedApiEnvironment = providers.gradleProperty("juicedEnvironment")
+    .orElse(providers.environmentVariable("JUICED_ENVIRONMENT"))
+    .orElse("unconfigured")
+    .get()
+val juicedApiBaseUrl = providers.gradleProperty("juicedApiBaseUrl")
+    .orElse(providers.environmentVariable("JUICED_API_BASE_URL"))
+    .orElse("")
+    .get()
+fun asJavaString(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -18,8 +29,12 @@ android {
         versionCode = 2
         versionName = "0.1.1-diagnostic"
         ndk { abiFilters += setOf("armeabi-v7a") }
+        buildConfigField("String", "JUICED_ENVIRONMENT", asJavaString(juicedApiEnvironment))
+        buildConfigField("String", "JUICED_API_BASE_URL", asJavaString(juicedApiBaseUrl))
         externalNativeBuild { cmake { cppFlags += listOf("-std=c++17") } }
     }
+
+    buildFeatures { buildConfig = true }
 
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
 
@@ -81,5 +96,29 @@ tasks.register("verifyTs58Abi") {
         if (nativeReports.isEmpty()) println("  No native .so files found in resolved AAR/JAR artifacts.")
         if (missing.isNotEmpty()) throw GradleException("TS58 ABI check FAILED:\n" + missing.joinToString("\n"))
         println("TS58 ABI dependency check passed. Physical-device validation is still required.")
+    }
+}
+
+
+// Run this task for every distributable build. It prevents the APK from silently
+// inheriting the obsolete API host or an unconfigured environment.
+tasks.register("verifyJuicedApiEnvironment") {
+    group = "verification"
+    description = "Require an explicit HTTPS API host and environment for this APK"
+    doLast {
+        val environment = juicedApiEnvironment.trim().lowercase()
+        require(environment in setOf("local", "ci", "staging", "production")) {
+            "Set -PjuicedEnvironment and -PjuicedApiBaseUrl (or JUICED_ENVIRONMENT and JUICED_API_BASE_URL)."
+        }
+        val uri = runCatching { java.net.URI(juicedApiBaseUrl.trim()) }.getOrNull()
+        require(uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null) {
+            "JUICED_API_BASE_URL must be an HTTPS base URL without embedded credentials."
+        }
+        if (environment == "staging") {
+            require(!uri!!.host.equals("juiced-api-5pii.onrender.com", ignoreCase = true)) {
+                "The obsolete juiced-api-5pii.onrender.com host cannot be used for a staging APK."
+            }
+        }
+        println("JUICED APK environment: $environment; API host: ${uri!!.host}")
     }
 }
