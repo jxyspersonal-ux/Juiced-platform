@@ -29,6 +29,7 @@ components:
         duration_minutes: { type: integer, minimum: 1, maximum: 10080 }
     Quote:
       type: object
+      required: [quote_id, machine_id, amount_minor, currency, duration_minutes, expires_at]
       properties:
         quote_id: { type: string, format: uuid }
         machine_id: { type: string }
@@ -44,6 +45,7 @@ components:
         customer_ref: { type: string, minLength: 1 }
     Rental:
       type: object
+      required: [rental_id, status, amount_minor, currency, machine_id, duration_minutes, created_at]
       properties:
         rental_id: { type: string }
         status: { type: string }
@@ -52,6 +54,80 @@ components:
         machine_id: { type: string }
         duration_minutes: { type: integer }
         created_at: { type: string, format: date-time }
+    PaymentPlaceholder:
+      type: object
+      required: [error, rental_id, required_next]
+      properties:
+        error: { type: string }
+        rental_id: { type: string }
+        required_next: { type: string }
+    MachinePricing:
+      type: object
+      required: [machine, pricing]
+      properties:
+        machine:
+          type: object
+          required: [id, public_code, display_name, status]
+          properties:
+            id: { type: string }
+            public_code: { type: string }
+            display_name: { type: string }
+            status: { type: string }
+        pricing:
+          type: array
+          items:
+            type: object
+            required: [id, duration_minutes, amount_minor, currency, active]
+            properties:
+              id: { type: string }
+              duration_minutes: { type: integer }
+              amount_minor: { type: integer }
+              currency: { type: string }
+              active: { type: boolean }
+    KioskAds:
+      type: object
+      required: [items, count]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, name, creative_url, creative_type, duration_seconds]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              creative_url: { type: string }
+              creative_type: { type: string }
+              target_url: { type: [string, 'null'] }
+              duration_seconds: { type: integer }
+        count: { type: integer }
+    AdminOverview:
+      type: object
+      required: [rental_counts, machines, paid_rentals, gross_minor, currency, hardware_enabled]
+      properties:
+        rental_counts: { type: object, additionalProperties: { type: integer } }
+        machines: { type: array, items: { type: object } }
+        paid_rentals: { type: integer }
+        gross_minor: { type: integer }
+        currency: { type: string }
+        hardware_enabled: { type: boolean, const: false }
+    InventoryList:
+      type: object
+      required: [items, count, hardware_control_enabled]
+      properties:
+        items: { type: array, items: { type: object } }
+        count: { type: integer }
+        hardware_control_enabled: { type: boolean, const: false }
+    DevPaymentEvent:
+      type: object
+      required: [event_type, rental_id, payment_ref, event_ref, amount_minor, currency]
+      properties:
+        event_type: { type: string, const: payment.succeeded }
+        rental_id: { type: string }
+        payment_ref: { type: string, minLength: 1 }
+        event_ref: { type: string, minLength: 1 }
+        amount_minor: { type: integer, minimum: 0 }
+        currency: { type: string }
 paths:
   /health:
     get:
@@ -68,8 +144,16 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200': { description: Machine and active prices }
-        '404': { description: Machine not found or disabled }
+        '200':
+          description: Machine and active prices
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MachinePricing' }
+        '404':
+          description: Machine not found or disabled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/rentals/quote:
     post:
       summary: Create a five-minute rental quote
@@ -79,9 +163,21 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/QuoteRequest' }
       responses:
-        '201': { description: Quote created }
-        '400': { description: Invalid machine or duration }
-        '404': { description: Machine or price not found }
+        '201':
+          description: Quote created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        '400':
+          description: Invalid machine or duration
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Machine or price not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/rentals:
     post:
       summary: Create a rental awaiting payment
@@ -96,11 +192,31 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/RentalCreate' }
       responses:
-        '201': { description: Rental created }
-        '200': { description: Matching idempotent retry returned }
-        '400': { description: Missing idempotency key or customer reference }
-        '404': { description: Quote not found }
-        '409': { description: Quote expired, consumed, or key reused for different request }
+        '201':
+          description: Rental created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rental' }
+        '200':
+          description: Matching idempotent retry returned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rental' }
+        '400':
+          description: Missing idempotency key or customer reference
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Quote not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Quote expired, consumed, or key reused for different request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/rentals/{rental_id}:
     get:
       summary: Read limited rental status
@@ -110,8 +226,16 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200': { description: Rental status }
-        '404': { description: Rental not found }
+        '200':
+          description: Rental status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rental' }
+        '404':
+          description: Rental not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/rentals/{rental_id}/payment-intent:
     post:
       summary: Payment integration placeholder
@@ -122,7 +246,11 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '501': { description: Payment provider adapter not configured }
+        '501':
+          description: Payment provider adapter not configured
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentPlaceholder' }
   /api/v1/rentals/{rental_id}/return:
     post:
       summary: Return placeholder
@@ -133,7 +261,11 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '409': { description: Hardware return confirmation unavailable }
+        '409':
+          description: Hardware return confirmation unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/payments/webhooks/dev:
     post:
       summary: Local-only simulated payment event
@@ -143,16 +275,33 @@ paths:
           name: X-JUICED-Signature
           required: true
           schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DevPaymentEvent' }
       responses:
         '200': { description: Development event accepted }
-        '401': { description: Invalid signature }
+        '401':
+          description: Invalid signature
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/admin/overview:
     get:
       security: [{ AdminBearer: [] }]
       summary: Network overview
       responses:
-        '200': { description: Rental counts, machines, and gross totals }
-        '401': { description: Administrator authentication required }
+        '200':
+          description: Rental counts, machines, and gross totals
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminOverview' }
+        '401':
+          description: Administrator authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/admin/locations:
     get:
       security: [{ AdminBearer: [] }]
@@ -183,7 +332,11 @@ paths:
       security: [{ AdminBearer: [] }]
       summary: List power-bank inventory records
       responses:
-        '200': { description: Software inventory; not verified physical telemetry }
+        '200':
+          description: Software inventory; not verified physical telemetry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InventoryList' }
   /api/v1/admin/banks/register:
     post:
       security: [{ AdminBearer: [] }]
@@ -488,4 +641,8 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200': { description: Targeted, currently active creatives }
+        '200':
+          description: Targeted, currently active creatives
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KioskAds' }
