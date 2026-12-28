@@ -43,3 +43,9 @@ The owner upload endpoint now validates file structure before making a creative 
 - Asset responses use the recorded content type, `X-Content-Type-Options: nosniff`, and serve PDFs as attachments.
 
 This is the validation/storage/serving slice of issue #43. Orphaned-upload retention and cleanup are deliberately not implemented here yet; do not run bulk deletion or assume this PR completes the entire media lifecycle. Existing legacy assets without sidecar metadata remain served only through a fixed extension-to-MIME allowlist.
+
+### Orphaned-upload retention
+
+Use `python backend/cleanup_orphaned_media.py` to preview uploads older than the configured retention period that are not referenced by any campaign. The default retention is 72 hours and can be changed with `JUICED_ORPHAN_MEDIA_RETENTION_HOURS`. The command checks every campaign status, not just active campaigns, and serializes cleanup with campaign creation and upload writes using the same filesystem lock.
+
+The command is **dry-run by default**. It prints candidate filenames and byte sizes without deleting anything. Actual deletion requires the explicit `--apply` flag, for example `python backend/cleanup_orphaned_media.py --older-than-hours 168 --apply`. Review a dry-run report before using `--apply`; do not schedule automatic deletion until retention policy and backup/recovery procedures are approved. This command is not run by application startup or by CI.
