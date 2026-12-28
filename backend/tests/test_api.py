@@ -1144,3 +1144,36 @@ def test_admin_inventory_register_is_read_only_filtered_and_does_not_claim_prese
     assert db.query(main_module.Battery).count() == before
     assert db.get(main_module.Battery,"BAT-INV-1").status == "available"
     db.close()
+
+
+def test_request_correlation_and_access_log_exclude_sensitive_url_data(client, caplog):
+    import json
+    import logging
+
+    c, _ = client
+    caplog.set_level(logging.INFO, logger="juiced.access")
+    response = c.get(
+        "/api/v1/rental-plans?email=customer@example.test&token=do-not-log-this",
+        headers={"X-Request-ID": "attacker-controlled-id"},
+    )
+
+    assert response.status_code == 200
+    request_id = response.headers.get("X-Request-ID")
+    assert request_id
+    assert request_id != "attacker-controlled-id"
+    records = [
+        record for record in caplog.records
+        if record.name == "juiced.access" and "http_request_complete" in record.message
+    ]
+    assert len(records) == 1
+    event = json.loads(records[0].message)
+    assert event["request_id"] == request_id
+    assert event["method"] == "GET"
+    assert event["route"] == "/api/v1/rental-plans"
+    assert event["status"] == 200
+    assert event["outcome"] == "success"
+    assert event["duration_ms"] >= 0
+    assert "customer@example.test" not in records[0].message
+    assert "do-not-log-this" not in records[0].message
+    assert "attacker-controlled-id" not in records[0].message
+    assert "authorization" not in records[0].message.lower()
