@@ -163,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
             path = urlparse(self.path).path
             if path.startswith("/uploads/ads/"):
                 name=Path(path).name
-                if not re.fullmatch(r"[0-9a-f]{32}\\.(jpg|png|webp|gif|mp4|webm|pdf)",name):
+                if not re.fullmatch(r"[0-9a-f]{32}\.(jpg|png|webp|gif|mp4|webm|pdf)",name):
                     raise APIError(404,"File not found")
                 media=ROOT/"uploads"/"ads"/name
                 if not media.is_file(): raise APIError(404,"File not found")
