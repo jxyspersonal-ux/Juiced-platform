@@ -136,7 +136,7 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Security-Policy-Report-Only",
             "default-src 'self'; base-uri 'self'; object-src 'none'; "
             "frame-ancestors 'none'; form-action 'self'; "
-            "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            "script-src 'self'; style-src 'self'; "
             "img-src 'self' data: blob: https:; media-src 'self' blob: https:; "
             "connect-src 'self'; font-src 'self' data:; frame-src 'none'",
         )
