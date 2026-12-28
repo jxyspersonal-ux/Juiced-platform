@@ -10,7 +10,7 @@ import app
 from app import Handler, ThreadingHTTPServer
 from PIL import Image
 from pypdf import PdfWriter
-from media_validation import save_media_upload, MediaQuotaExceeded, cleanup_orphaned_media, cleanup_orphaned_media
+from media_validation import save_media_upload, MediaQuotaExceeded, cleanup_orphaned_media
 app.init_db()
 with app.db() as c:
     import uuid
@@ -177,24 +177,6 @@ class FlowTests(unittest.TestCase):
             self.assertFalse(orphan.with_suffix(".json").exists())
             self.assertTrue(referenced.exists())
             self.assertTrue(referenced.with_suffix(".json").exists())
-
-    def test_orphan_media_cleanup_dry_run_and_referenced_asset_protection(self):
-        with tempfile.TemporaryDirectory() as directory:
-            folder=Path(directory)
-            orphan=folder/("a"*32+".png")
-            referenced=folder/("b"*32+".png")
-            orphan.write_bytes(b"orphan"); referenced.write_bytes(b"referenced")
-            (orphan.with_suffix(".json")).write_text('{"content_type":"image/png"}')
-            old=1_700_000_000
-            os.utime(orphan,(old,old)); os.utime(referenced,(old,old))
-            urls={"https://example.test/uploads/ads/"+referenced.name+"?cache=1"}
-            dry=cleanup_orphaned_media(folder,urls,60,apply=False,now_timestamp=old+3600)
-            self.assertEqual([item["filename"] for item in dry],[orphan.name])
-            self.assertTrue(orphan.exists()); self.assertTrue(referenced.exists())
-            removed=cleanup_orphaned_media(folder,urls,60,apply=True,now_timestamp=old+3600)
-            self.assertEqual([item["filename"] for item in removed],[orphan.name])
-            self.assertFalse(orphan.exists()); self.assertFalse(orphan.with_suffix(".json").exists())
-            self.assertTrue(referenced.exists())
 
     def test_orphan_media_cleanup_ignores_non_uuid_and_symlink_paths(self):
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
