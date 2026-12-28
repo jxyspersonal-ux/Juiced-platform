@@ -35,6 +35,13 @@ async def security_headers(request: Request, call_next):
             else "server_error"
         )
         response.headers["X-Request-ID"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'"
+        if request.url.path.startswith("/api/") or request.url.path == "/admin/dashboard":
+            response.headers["Cache-Control"] = "no-store"
         return response
     finally:
         route = request.scope.get("route")
