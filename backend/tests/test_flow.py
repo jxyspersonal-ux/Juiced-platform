@@ -1,4 +1,4 @@
-import json, os, tempfile, unittest, threading, urllib.request, urllib.error, hmac, hashlib
+import json, os, re, tempfile, unittest, threading, urllib.request, urllib.error, hmac, hashlib
 from pathlib import Path
 sys_path = str(Path(__file__).resolve().parents[1])
 import sys
@@ -97,6 +97,16 @@ class FlowTests(unittest.TestCase):
 
     def test_health_hardware_off(self):
         s,b=req("/health"); self.assertEqual(s,200); self.assertFalse(b["hardware_enabled"])
+
+    def test_dashboard_dynamic_actions_do_not_interpolate_into_inline_handlers(self):
+        dashboard=(app.ROOT/"dashboard.html").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r'onclick\\s*=\\s*["\\'][^"\\']*\\$\\{',dashboard))
+        for action in ("edit-price","delete-price","edit-location","toggle-location",
+                       "rental-extension","assign-machine","set-bank-status","assign-bank",
+                       "set-campaign-status"):
+            self.assertIn('data-action="'+action+'"',dashboard)
+        self.assertIn("document.addEventListener('click'",dashboard)
+
     def test_quote_rental_payment_and_dedupe(self):
         s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30})
         self.assertEqual(s,201); self.assertEqual(q["amount_minor"],600)
