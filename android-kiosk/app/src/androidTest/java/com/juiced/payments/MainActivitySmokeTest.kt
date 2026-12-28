@@ -39,6 +39,16 @@ class MainActivitySmokeTest {
     }
 
     @Test
+    fun displaysExplicitCiEnvironmentAndConfiguredApiHost() {
+        withActivity { activity ->
+            assertTrue(
+                "Diagnostic screen must show the configured build environment and actual API host",
+                containsText(contentRoot(activity), "CI · ci.invalid")
+            )
+        }
+    }
+
+    @Test
     fun displaysSandboxOnlySafetyBoundary() {
         withActivity { activity ->
             assertTrue(
