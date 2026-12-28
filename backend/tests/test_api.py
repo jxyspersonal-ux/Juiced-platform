@@ -1076,3 +1076,108 @@ def test_security_headers_apply_to_success_and_error_responses(client, path, exp
     assert "https:" not in csp
     # TLS termination is deployment-specific; local HTTP must not advertise HSTS.
     assert "Strict-Transport-Security" not in response.headers
+
+def test_admin_fee_reconciliation_uses_actual_fee_and_is_idempotent(client, monkeypatch):
+    c, sessions = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-fee-actual", "name": "Fee Actual", "station_did": "DID-FEE-ACTUAL"
+    })
+    c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-fee-actual", "machine_id": "machine-fee-actual",
+        "amount_minor": 600, "duration_minutes": 30
+    })
+    db = sessions()
+    rental = db.get(Rental, "rental-fee-actual")
+    rental.payment_intent_id = "pi_fee_actual"
+    rental.payment_status = "succeeded"
+    db.commit()
+    db.close()
+
+    calls = []
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    def actual_fee(payment_intent_id):
+        calls.append(payment_intent_id)
+        return 75
+    monkeypatch.setattr(main_module, "retrieve_stripe_fee_minor", actual_fee)
+
+    response = c.post("/api/v1/admin/rentals/rental-fee-actual/reconcile-fees", headers=admin)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["status"] == "reconciled"
+    assert data["gross_minor"] == 600
+    assert data["stripe_fee_minor"] == 75
+    assert data["net_after_stripe_minor"] == 525
+    assert data["location_commission_minor"] == 79
+    assert data["juiced_net_minor"] == 446
+
+    duplicate = c.post("/api/v1/admin/rentals/rental-fee-actual/reconcile-fees", headers=admin)
+    assert duplicate.status_code == 200
+    assert duplicate.json()["duplicate"] is True
+    assert calls == ["pi_fee_actual"]
+
+    summary = c.get("/api/v1/admin/summary", headers=admin)
+    assert summary.status_code == 200
+    assert summary.json()["stripe_fee_minor"] == 75
+    assert summary.json()["location_commission_minor"] == 79
+    assert summary.json()["juiced_net_minor"] == 446
+    assert summary.json()["fee_reconciliation_pending_count"] == 0
+
+
+def test_admin_fee_reconciliation_stays_pending_until_balance_transaction_exists(client, monkeypatch):
+    c, sessions = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-fee-pending", "name": "Fee Pending", "station_did": "DID-FEE-PENDING"
+    })
+    c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-fee-pending", "machine_id": "machine-fee-pending",
+        "amount_minor": 900, "duration_minutes": 60
+    })
+    db = sessions()
+    rental = db.get(Rental, "rental-fee-pending")
+    rental.payment_intent_id = "pi_fee_pending"
+    rental.payment_status = "succeeded"
+    db.commit()
+    db.close()
+
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    monkeypatch.setattr(main_module, "retrieve_stripe_fee_minor", lambda payment_intent_id: None)
+    response = c.post("/api/v1/admin/rentals/rental-fee-pending/reconcile-fees", headers=admin)
+    assert response.status_code == 200
+    assert response.json()["status"] == "pending"
+
+    db = sessions()
+    saved = db.get(Rental, "rental-fee-pending")
+    assert saved.fee_reconciliation_status == "pending"
+    assert saved.stripe_fee_minor is None
+    assert saved.location_commission_minor is None
+    db.close()
+
+
+def test_admin_fee_reconciliation_rejects_fee_above_gross_without_guessing(client, monkeypatch):
+    c, sessions = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-fee-invalid", "name": "Fee Invalid", "station_did": "DID-FEE-INVALID"
+    })
+    c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-fee-invalid", "machine_id": "machine-fee-invalid",
+        "amount_minor": 600, "duration_minutes": 30
+    })
+    db = sessions()
+    rental = db.get(Rental, "rental-fee-invalid")
+    rental.payment_intent_id = "pi_fee_invalid"
+    rental.payment_status = "succeeded"
+    db.commit()
+    db.close()
+
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    monkeypatch.setattr(main_module, "retrieve_stripe_fee_minor", lambda payment_intent_id: 601)
+    response = c.post("/api/v1/admin/rentals/rental-fee-invalid/reconcile-fees", headers=admin)
+    assert response.status_code == 502
+    db = sessions()
+    saved = db.get(Rental, "rental-fee-invalid")
+    assert saved.fee_reconciliation_status == "pending"
+    assert saved.stripe_fee_minor is None
+    db.close()
