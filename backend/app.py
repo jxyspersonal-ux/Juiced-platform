@@ -3,7 +3,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from pathlib import Path
-import sqlite3, json, os, uuid, hmac, hashlib, ipaddress, mimetypes
+import sqlite3, json, os, uuid, hmac, hashlib, ipaddress, mimetypes, socket, re
 from datetime import datetime, timezone, timedelta
 from contextlib import contextmanager
 
@@ -122,8 +122,60 @@ class APIError(Exception):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "JUICED/0.1"
+    REQUEST_READ_TIMEOUT_SECONDS = 10
+
+    def setup(self):
+        # Bound idle time while reading request headers and bodies.
+        self.connection.settimeout(self.REQUEST_READ_TIMEOUT_SECONDS)
+        super().setup()
+
+    def handle_one_request(self):
+        try:
+            return super().handle_one_request()
+        except socket.timeout:
+            self.close_connection = True
+            try:
+                self.send_error(408, "Request read timed out")
+            except (OSError, ValueError):
+                pass
+
     def log_message(self, fmt, *args):
         print("%s - %s" % (self.address_string(), fmt % args))
+
+    def _reject_framing(self, status, message):
+        self.close_connection = True
+        raise APIError(status, message)
+
+    def request_body_length(self, *, upload=False):
+        transfer_encodings = self.headers.get_all("Transfer-Encoding", [])
+        content_lengths = self.headers.get_all("Content-Length", [])
+        if transfer_encodings and content_lengths:
+            self._reject_framing(400, "Conflicting request framing headers")
+        if transfer_encodings:
+            self._reject_framing(501, "Transfer-Encoding is not supported")
+        if len(content_lengths) != 1:
+            self._reject_framing(411 if not content_lengths else 400,
+                                 "Exactly one Content-Length header is required")
+        value = content_lengths[0].strip()
+        if not re.fullmatch(r"[0-9]+", value):
+            self._reject_framing(400, "Invalid Content-Length")
+        length = int(value)
+        limit = 50 * 1024 * 1024 if upload else 64_000
+        if length > limit:
+            self._reject_framing(413, "File exceeds the 50 MB limit" if upload
+                                 else "Request body too large")
+        if upload and length == 0:
+            self._reject_framing(400, "Choose a file to upload")
+        return length
+
+    def read_request_body(self, length):
+        try:
+            raw = self.rfile.read(length)
+        except socket.timeout:
+            self._reject_framing(408, "Request body read timed out")
+        if len(raw) != length:
+            self._reject_framing(400, "Request body was incomplete")
+        return raw
 
     def send_json(self, status, payload):
         data = json.dumps(payload).encode()
@@ -131,6 +183,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
 
@@ -151,11 +205,12 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/v1/admin/") and not self.admin_authorized():
             raise APIError(401, "Administrator authentication required")
 
-    def body(self):
-        n = int(self.headers.get("Content-Length", "0"))
-        if n > 64_000: raise APIError(413, "Request body too large")
-        try: return json.loads(self.rfile.read(n) or b"{}")
-        except Exception: raise APIError(400, "Invalid JSON")
+    def body(self, length):
+        raw = self.read_request_body(length)
+        try:
+            return json.loads(raw or b"{}")
+        except Exception:
+            raise APIError(400, "Invalid JSON")
 
     def do_GET(self):
         try:
@@ -339,16 +394,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             path = urlparse(self.path).path
+            is_upload = path == "/api/v1/admin/ads/upload"
+            length = self.request_body_length(upload=is_upload)
             self.require_admin(path)
-            if path == "/api/v1/admin/ads/upload":
-                length=int(self.headers.get("Content-Length","0"))
-                if length < 1: raise APIError(400,"Choose a file to upload")
-                if length > 50*1024*1024: raise APIError(413,"File exceeds the 50 MB limit")
+            if is_upload:
                 mime=self.headers.get("Content-Type","").split(";",1)[0].strip().lower()
                 allowed={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","video/mp4":"mp4","video/webm":"webm","application/pdf":"pdf"}
                 if mime not in allowed: raise APIError(415,"Supported files: JPG, PNG, WEBP, GIF, MP4, WEBM, PDF")
-                raw=self.rfile.read(length)
-                if len(raw)!=length: raise APIError(400,"Upload was incomplete")
+                raw=self.read_request_body(length)
                 if mime.startswith("image/") and not raw.startswith((b"\xff\xd8\xff",b"\x89PNG\r\n\x1a\n",b"GIF87a",b"GIF89a",b"RIFF")):
                     raise APIError(415,"The file content does not match its image type")
                 if mime=="application/pdf" and not raw.startswith(b"%PDF-"): raise APIError(415,"Invalid PDF file")
@@ -357,7 +410,7 @@ class Handler(BaseHTTPRequestHandler):
                 (folder/filename).write_bytes(raw)
                 media_type="video" if mime.startswith("video/") else ("file" if mime=="application/pdf" else "image")
                 return self.send_json(201,{"url":"/uploads/ads/"+filename,"media_type":media_type,"content_type":mime,"size_bytes":len(raw)})
-            data = self.body()
+            data = self.body(length)
             if path == "/api/v1/admin/customers":
                 cref=str(data.get("customer_ref","")).strip(); name=str(data.get("display_name","")).strip() or None
                 email=str(data.get("email","")).strip().lower() or None; phone=str(data.get("phone","")).strip() or None
