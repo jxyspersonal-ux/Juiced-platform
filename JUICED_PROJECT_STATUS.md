@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 003  
-**Last updated:** 2026-12-28 03:32 UTC  
+**Status revision:** 004  
+**Last updated:** 2026-12-28 03:34 UTC  
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -54,6 +54,7 @@ GitHub is the shared auditable coordination surface. The linked repository does 
 | Customer kiosk shell / checkout recovery / UI tests | PRs #85/#86/#77 | Existing active work; do not duplicate. |
 | Station-bound Stripe integration and tests | PRs #99/#100/#103 | Stacked/overlapping work; reconcile before merge or new implementation. |
 | Campaign impression/click analytics | Issue #49 and design PR #83 | Implementation gap identified; legacy admin-only ingest cannot be exposed to kiosk. Requires reviewed station-authenticated design and active-service compatibility. |
+| Render staging credential/service split | Issue #23; PRs #87/#92/#99/#103 | The latest issue audit confirms `juiced-stripe-staging` (branch `feature/stripe-terminal-sandbox`) uses `JUICED_PAYMENT_DEVICE_TOKEN` as a payment-device bearer token but lacks the newer station identity/provisioning routes. `juiced-api-5pii` has the newer station identity flow but is a separate service/database without the matching Stripe secret/webhook configuration. The integration branch contains the station credential provisioning endpoint and identity route; no one coherent staging deployment is verified to contain both. Do not alias or copy credentials, and do not deploy without explicit owner approval. |
 | Stripe fees and adjustments | PRs #76/#97 and Issue #18/#95 | Dependent work; actual BalanceTransaction fee evidence required before reporting net/commission. |
 
 ## Physical testing decision
@@ -114,3 +115,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Physical testing required:** No for this audit. Physical battery acceptance remains NO-GO.
 - **Files changed:** `JUICED_PROJECT_STATUS.md`.
 - **Commit / PR:** This revision 003 update on `main`; verify commit SHA and refreshed content after push.
+
+
+## Session record — Render staging identity and credential boundary audit (revision 004)
+
+- **Task:** Verify the exact semantics of the staging payment-device token and compare the deployed Render services with the station-bound FastAPI integration.
+- **Responsible area:** Backend/API, Payments & Stripe, deployment integration.
+- **Status:** Audit completed; service-selection and provisioning dependency remains open.
+- **Completion evidence:** Read all four comments on issue #23, including the latest Render audit. Confirmed `juiced-stripe-staging` uses `JUICED_PAYMENT_DEVICE_TOKEN` as a payment-device bearer token on the legacy Stripe staging branch; that deployment lacks `/api/v1/device/identity` and the newer station-bound provisioning flow. The separate `juiced-api-5pii` service runs the newer station identity/provisioning branch but is not the same deployment/database and does not show the Stripe secret/webhook configuration. Reviewed PR #99 and `integration/pricing-webhook-safe`: the FastAPI implementation has `/api/v1/admin/machines/{machine_id}/device-credentials`, stores only the SHA-256 token hash, returns the raw token once, and exposes a non-secret identity endpoint returning machine ID and station DID. This is source evidence, not proof of deployed configuration.
+- **Tests performed:** Read-only issue #23 comment audit; reviewed PR #87 documentation, PR #92 rejection test, PR #99 implementation diff, and the active integration branch's `backend/app/main.py`, `backend/app/models.py`, and `backend/tests/test_device_auth.py`.
+- **Test results:** No tests rerun. Relevant backend CI runs previously passed on their recorded heads: PR #99 `52210752545`, PR #100 `52214887643`, PR #103 `52212147524`. No credential values were read, copied, rotated, or revoked.
+- **Remaining dependencies:** Owner must select and approve one canonical staging service/database containing both station-bound device identity and Stripe Terminal configuration. Provision the station DID/credential on that exact service and verify the non-secret identity response and wrong-station rejection. Do not copy/alias credentials between services.
+- **Physical testing required:** No for this audit. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md`.
+- **Commit / PR:** Revision 004 committed to `main`; verify the returned commit SHA and refresh the file after update.
