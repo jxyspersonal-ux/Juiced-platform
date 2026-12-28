@@ -445,3 +445,7 @@ paths:
       responses:
         '200': { description: Stored media bytes with explicit media type and nosniff header }
         '404': { description: File not found }
+
+x-placeholder-operations:
+  - "post /api/v1/rentals/{rental_id}/payment-intent"
+  - "post /api/v1/rentals/{rental_id}/return"
