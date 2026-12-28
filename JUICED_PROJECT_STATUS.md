@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 035  
-**Last updated:** 2026-12-28 03:41:33 UTC
+**Status revision:** 034  
+**Last updated:** 2026-12-28 03:41 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -693,3 +693,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Review comment ID `8138175780` on PR #119; canonical status update on `main`, revision 035.
 - **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; review feedback is not implementation or test completion.
+
+
+## Session record — exact-head CI completion for PRs #116, #117 and #64 (revision 034)
+
+- **Task:** Reconcile the latest completed Android/backend/backup CI gates and verify that the previously identified source/test findings are covered by the corrected heads.
+- **Responsible area:** Android & kiosk; Backend & API; QA & security; deployment reliability.
+- **Status:** Three exact-head workflows completed successfully. PRs remain open; no merge or deployment performed.
+- **Completion evidence:** Re-fetched canonical status from `main` at blob `e746d121a76dfeb8067269782fe46157c239348c`, revision 033. Confirmed PR #116 exact head `5760c8175444507976139f2009b4c79506f13b36`, PR #117 exact head `5082ff501a96a04a8634f624c450929af6ed41ef`, and PR #64 exact head `53b2ead31543a69bb07b2c3cb6ddc3c51378758c`. PR #117's latest code now validates lookup-index name-to-column mappings, rejects nullable non-PK required fields, and validates the primary key separately, addressing the semantic index and SQLite primary-key reflection findings raised during this session. PR #64's corrected failure-injection test uses a real SQLite destination connection and the exact-name/valid-manifest retention rule remains in place.
+- **Tests performed:** Fetched exact-head workflow summaries and inspected every job step for runs `52218021039`, `52218561913`, and `52218480408`.
+- **Test results:** PR #116 Android run `52218021039` passed all steps on exact head `5760c8175444507976139f2009b4c79506f13b36`, including TS58 ABI/APK build, protocol unit tests, emulator smoke test, and instrumentation report upload. PR #117 backend run `52218561913` passed all steps on exact head `5082ff501a96a04a8634f624c450929af6ed41ef`, including backend tests, real HTTP station API smoke test, container build, and Docker Compose validation/model check. PR #64 backup/restore run `52218480408` passed all 11 backup tests on exact head `53b2ead31543a69bb07b2c3cb6ddc3c51378758c`. PR #119's latest exact-head Android run `52218635852` remains in progress on `0bd21321f0d5825c6b564727c7d81ba5efccdbb6`; no pass is claimed for it.
+- **Remaining dependencies:** PR #116 still needs broader backend station isolation/revocation, migration rollout, and physical TS58 Android 10 validation; CI does not replace physical acceptance. PR #117 remains draft/open and must be reconciled with PR #25 station isolation and PR #27 migration parity on the same integration base before Issue #20 closure; no migration was applied to a deployed database. PR #64 remains open and not mergeable against its current main base; reconcile the base and review stack before merge. Await PR #119 exact-head Android CI.
+- **Physical testing required:** No for these CI checks. No real credential provisioning, Bluetooth pairing, live Stripe call/charge, UART access, serial write, battery release, staging/production deployment, or database migration occurred. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this synchronization/review session; source fixes were authored on existing PR branches.
+- **Git commit / PR:** Existing PRs #116, #117, and #64; PR #117 review finding ID `6525682763` is addressed in the corrected source/test commit. Canonical status update committed to `main`.
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1%; successful CI on open PRs is not merged integration or physical acceptance. Physical acceptance remains 0%.
