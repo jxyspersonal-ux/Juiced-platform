@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 079  
-**Last updated:** 2026-12-28 04:02:39 UTC
+**Status revision:** 80  
+**Last updated:** 2026-12-28 04:06:00 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1602,3 +1602,18 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Physical testing required:** No. Reconciliation is observational and uses operator-entered synthetic records. Physical battery testing remains NO-GO; no hardware commands or inventory mutation were performed.
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Commit / PR:** Canonical status update on `main`; verify commit SHA and resulting content after write.
+
+
+## Session record — inventory reconciliation workstream 8 acceptance review (revision 80)
+
+- **Task:** Continue Workstream 8 for Issue #34; review existing PR #52 and PR #82, avoid duplicate implementation, and identify remaining acceptance gaps.
+- **Responsible area:** Backend/API; dashboard/business inventory; QA/security.
+- **Status:** Existing implementation reviewed; evidence-backed blockers posted to both active PRs. No competing branch or duplicate implementation created.
+- **Completion evidence:** Refreshed canonical status revision 078, Issue #34, all open PRs/issues, branch inventory, PR #52 and PR #82. Issue #34 remains open. PR #52 is draft/open at 3bee72739505a1420d0683db50d6e1ff3bfa8bd8 and adds reasoned manual status/slot adjustments with audit events. Its current power_banks schema has no database-level unique constraint/index for non-null (machine_id, slot_number); assignment checks occupancy with a SELECT before UPDATE, and no concurrency test is present. PR #82 is draft/open at 9d7376cabb7d299c4ed9d1597d3497429fd2deb2; it creates/listens reconciliation snapshots, classifies missing/unexpected/duplicate operator observations, writes audit history, and explicitly labels actor references as self-reported/unverified. Its exact-head backend workflow 52220013586 passed all job steps. Each reconciliation POST still generates a new UUID and creates a new audit event; no idempotency key or same-key/concurrent retry coverage exists. Expected serials are all records assigned to a machine regardless of inventory status, so the current snapshot is a serial-assignment comparison, not category-aware status reconciliation or verified physical truth.
+- **Tests performed:** Read-only review of PR #52 and #82 diffs, source, schema, OpenAPI, regression tests, workflow definition and exact-head run jobs; re-queried workflow runs for both exact PR heads.
+- **Test results:** PR #82 exact head 9d7376cabb7d299c4ed9d1597d3497429fd2deb2: workflow 52220013586 completed SUCCESS; backend regression test step passed. PR #52 exact head 3bee72739505a1420d0683db50d6e1ff3bfa8bd8: no workflow runs returned for that SHA; CI is unverified. No local or physical inventory tests were executed.
+- **Remaining dependencies:** PR #82: add request idempotency (unique scoped key, payload fingerprint, exact retry returns original snapshot, changed-payload reuse rejected, concurrent duplicate tests); document or implement category-aware status snapshot semantics without promoting operator observations to verified telemetry; keep receiving/removal and discrepancy resolution tracked separately. PR #52: enforce unique non-null (machine_id, slot_number) at database level, handle conflicts as 409, add concurrent assignment and cross-station/invalid-slot tests, and obtain exact-head CI. Both branches touch backend/app.py and backend/openapi.yaml while independently based on main; reconcile/rebase in a deliberate merge order rather than merging overlapping stale branches blindly. Preserve PR #52 manual-adjustment audit work and PR #82 observational-only boundary. Issue #34 remains open until receiving/removal, discrepancy resolution, filters/exports, category totals, and all acceptance tests are addressed.
+- **Physical testing required:** Yes for actual physical counts and inventory acceptance. No for this code review. Do not claim stock is physically verified. No hardware commands, serial writes, battery release, live payments, or production deployment. Physical battery testing remains NO-GO.
+- **Files changed:** JUICED_PROJECT_STATUS.md only.
+- **Git commit / PR:** Review comments 8138610396 on PR #82 and 8138610864 on PR #52; canonical status update on main, revision 80.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; existing open PR code and passing CI do not establish complete inventory reconciliation or physical stock verification.
