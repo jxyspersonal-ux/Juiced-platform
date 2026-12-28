@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 063  
+**Status revision:** 064  
 **Last updated:** 2026-12-28 03:51 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -1123,3 +1123,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/dashboard.html`, `backend/tests/test_dashboard_safe_rendering.py`, and `.github/workflows/dashboard-safe-rendering.yml` on PR #84 branch; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** CSV fix `8e3ad9d5e3164ab6fb24abf32bc14d4648a54272`; correction `c2eb9d12578015905b11727398ed976e46ec9971`; assertion cleanup `dca8d27eb1614d8b5d4e5e1bd348f4767f72618a`; workflow `8992e51ce80c1d001459967f0110fe89ceab02ef`; selector assertion fix `be1969bd3bec7088493ad69c2ddb4b4ee264806b`; PR #84; workflow `52219818311`; comment ID `8138364472`.
 - **Progress impact:** No weighted area or overall completion increase. The dashboard PR remains unmerged and browser-level verification remains outstanding. Official overall remains 60.1%.
+
+
+## Session record — PR #124 exact-status amount assertion hardening (revision 064)
+
+- **Task:** Strengthen the selected-plan amount assertion so it verifies the rental confirmation status itself rather than any visible UI text.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Test assertion hardened in the existing stacked PR; exact-head Android CI is running on the updated commit.
+- **Completion evidence:** Re-fetched canonical status revision 063 at blob `608567376104ce44492c9ba481ed914001118e6b`. During review of PR #124's first patch, identified that the generic `awaitStatus("9.00")` helper scans every TextView, including the plan spinner; that could pass on the catalog's $9.00 label even if the confirmation status still displayed $6.00. Replaced it with a focused lookup of the TextView whose text begins `Rental confirmed:`, then asserted that this exact confirmation contains `9.00`. Commit: `34357dc3fa31ad9859a6d073427ec77de6bcc74e`.
+- **Tests performed:** Reviewed the exact PR #124 diff and the `MainActivity.show()` confirmation rendering; checked the prior workflow and the new exact-head workflow.
+- **Test results:** The prior workflow `52219706431` on superseded head `21cc973048e5fe62c076870c4924c3002f4b3fee` was cancelled when the assertion was tightened. New workflow `52219886763` is in progress on exact head `34357dc3fa31ad9859a6d073427ec77de6bcc74e`; Gradle setup was running at the latest check. No Android CI pass is claimed yet.
+- **Remaining dependencies:** Await workflow `52219886763`, inspect full instrumentation reports and all customer UI tests, and keep PR #124 stacked/draft until its base PR #119 is accepted. Issue #62 remains open until the complete customer UI test suite passes and is integrated.
+- **Physical testing required:** No. Disposable local HTTPS MockWebServer only. No live Stripe request/charge, production API, real station credential, UART, serial write, hardware dispatch, battery release, or deployment. Physical battery testing remains NO-GO.
+- **Files changed:** `android-kiosk/app/src/androidTest/java/com/juiced/payments/CustomerRentalUiTest.kt` on branch `fix/android-customer-rental-ui-threading-and-price-fixture`; canonical status file on `main`.
+- **Git commit / PR:** Commit `34357dc3fa31ad9859a6d073427ec77de6bcc74e`; draft PR #124 https://github.com/jxyspersonal-ux/Juiced-platform/pull/124, base PR #119; workflow `52219886763`.
+- **Progress impact:** No weighted completion increase pending exact-head Android CI and integration review. Official overall remains 60.1%; physical acceptance remains 0%.
