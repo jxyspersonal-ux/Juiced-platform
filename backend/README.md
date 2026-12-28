@@ -16,8 +16,10 @@ cd backend
 python -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
-export JUICED_ADMIN_TOKEN='$(python -c "import secrets; print(secrets.token_urlsafe(48))")'
-export JUICED_DEVICE_TOKEN='$(python -c "import secrets; print(secrets.token_urlsafe(48))")'
+export JUICED_ADMIN_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+# Station credentials are provisioned per machine through the admin API.
+# Do not set JUICED_DEVICE_TOKEN; it is legacy-only and grants no station identity.
+export JUICED_ALLOW_LEGACY_DEVICE_TOKEN=false
 export STRIPE_SECRET_KEY='sk_test_...'
 export STRIPE_WEBHOOK_SECRET='whsec_...'
 export STRIPE_TERMINAL_LOCATION_ID='tml_...'
