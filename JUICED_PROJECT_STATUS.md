@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 082  
-**Last updated:** 2026-12-28 04:05:08 UTC
+**Status revision:** 083  
+**Last updated:** 2026-12-28 04:05:29 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -54,6 +54,9 @@ GitHub is the shared auditable coordination surface. The linked repository does 
 | OpenAPI route/auth and request/response contract conformance | PR #122 / Issue #55 | Current head `6598a30c86e302ea6d0e73f73d904858602f3390`; previous exact-head workflow `52219682416` passed. New C2 additions specify location-create, machine-register, and pricing-upsert request/response/error schemas with tests; workflow `52220500253` failed due to malformed YAML in the initial schema edit; repaired by commit `6d575af429fb870c56cafbe820a4696cfe2e28cf`. Current exact-head workflow `52220635616` passed (63 tests, OK). Earlier C1 route/auth/path-param/status/idempotency/placeholder checks remain on branch. Broader remaining route schemas and observed-runtime conformance remain open. |
 | Android Keystore station credential storage tests | PR #116 | Current head `5760c8175444507976139f2009b4c79506f13b36`; Android workflow `52218021039` remains in progress. Partial IV/ciphertext records now trigger cleanup of both preferences and Keystore alias, with IV-only and ciphertext-only instrumentation tests. Do not count as passed until exact-head CI completes. |
 | SQLite backup/restore retention safety | PR #64; duplicate stacked PR #121 | PR #64 head `c3977dbebc2c103d11869982af772ca96dd4dd1c` includes SQLite online backup, manifest/integrity/foreign-key checks, retention, non-destructive restore with atomic no-clobber publication, failure cleanup, systemd/alert host-prerequisite instructions, and two added missing-file tests; exact-head workflow `52221358356` passed all 15 targeted backup/restore tests. PR #121 `f4d898a066e2d27362c9a69598ed06ccfe2bb16a` still duplicates the earlier no-clobber change, is stacked on older PR #64 head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`, and has no exact-head workflow run. Issue #51 remains open: no selected-host timer, encrypted/off-host backup destination, failure-alert delivery, approved cadence/RPO/RTO, or operational restore rehearsal is evidenced. Reconcile/close duplicate #121 only with owner approval. |
+| Customer rental idempotency concurrency/restart and migration preflight | PR #117 | Current head `2f1f001bef5729dad4d9b6926f87d0e089912a13`; exact-head backend workflow `52219036347` passed. Preserve its migration/idempotency scope and reconcile branch dependencies before merging. |
+| Owner dashboard safe rendering | PR #42 → PR #84 | PR #84 current head `81ed2c152252d37fb0cd3a8f5fa4ce8ec0418ee1`; exact-head browser workflow `52220770142` passed. PR #84 remains stacked on open/draft parent PR #42 (`3d476e67cb66ed6d0bc78ec21c111bd6ce4da9f0)); CSP validation remains outstanding. |
+| Customer kiosk shell / checkout recovery / UI tests | PRs #85/#86/#77 | Existing active work; do not duplicate. |
 | Station-bound Stripe integration and tests | PRs #99/#100/#103 | Stacked/overlapping work; reconcile before merge or new implementation. |
 | Campaign impression/click analytics | Issue #49 and design PR #83 | Implementation gap identified; legacy admin-only ingest cannot be exposed to kiosk. Requires reviewed station-authenticated design and active-service compatibility. |
 | Render staging credential/service split | Issue #23; PRs #87/#92/#99/#103 | The latest issue audit confirms `juiced-stripe-staging` (branch `feature/stripe-terminal-sandbox`) uses `JUICED_PAYMENT_DEVICE_TOKEN` as a payment-device bearer token but lacks the newer station identity/provisioning routes. `juiced-api-5pii` has the newer station identity flow but is a separate service/database without the matching Stripe secret/webhook configuration. The integration branch contains the station credential provisioning endpoint and identity route; no one coherent staging deployment is verified to contain both. Do not alias or copy credentials, and do not deploy without explicit owner approval. |
@@ -1648,3 +1651,18 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** `backend/openapi.yaml`, `backend/tests/test_openapi_contract.py`, and `backend/tests/test_flow.py` on PR #122 branch; this canonical status file on main.
 - **Git commit / PR:** OpenAPI commits `897e31ebd6c0ede19e37caf16cdac3ee374fa834` and `b1fb65ca4e8e0595bb0fba8b63ae504c9c91ea8b`; contract-test commit `089c56cff37a74e8bec4c38ad1ffa530501a5566`; runtime-test/current PR #122 head `d64f65c845ca93ce1bff32d5ed189b21274d4fc4`; workflow `52221391606`; job `161487909241`; Issue #55 comment `8138624916`.
 - **Progress impact:** No weighted area or overall completion increase. C2 remains partial and PR #122 remains open/draft. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — active workstream table integrity repair (revision 083)
+
+- **Task:** Restore adjacent active workstream entries while preserving the updated backup/restore row.
+- **Responsible area:** Project coordination / canonical status integrity.
+- **Status:** Completed; PR #117, PR #84, and customer kiosk workstream rows are restored in the active-workstream table.
+- **Completion evidence:** Re-fetched canonical revision 082 before updating. Reinserted the latest previously recorded customer rental idempotency/migration row, owner dashboard security row, and customer kiosk shell row adjacent to the updated PR #64 / PR #121 entry. This is a documentation reconciliation only; no task state, owner, or completion estimate was changed.
+- **Tests performed:** Re-read canonical status and verified the active workstream table content after update.
+- **Test results:** Documentation-only integrity repair. No runtime test required.
+- **Remaining dependencies:** Refresh all referenced PR heads and CI before future work on those assignments.
+- **Physical testing required:** No. No hardware or production operations.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Canonical status update revision 083 on `main`.
+- **Progress impact:** No weighted area or overall completion change; official overall remains 60.1%.
