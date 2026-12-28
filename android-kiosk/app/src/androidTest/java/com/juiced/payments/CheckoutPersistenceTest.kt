@@ -98,6 +98,29 @@ class CheckoutPersistenceTest {
     }
 
     @Test
+    fun dispenseExceptionKeepsCheckoutIdentityForOperatorReconciliation() {
+        val scenario = launchVerifiedActivity(clearPreferences = true)
+        try {
+            loadCatalog(scenario, expectPending = false)
+            server.enqueue(response(201, """{"rental_id":"rental-persist-exception-001","status":"awaiting_payment","amount_minor":600,"currency":"USD"}"""))
+            onActivity(scenario) { button(it, "CREATE CUSTOMER RENTAL").performClick() }
+            waitForStatus("Rental created: rental-persist-exception-001")
+            server.takeRequest(5, TimeUnit.SECONDS)
+
+            server.enqueue(response(200, """{"id":"rental-persist-exception-001","status":"dispense_exception","payment_status":"succeeded"}"""))
+            onActivity(scenario) { button(it, "CHECK EXISTING RENTAL STATUS").performClick() }
+            assertEquals("/api/v1/rentals/rental-persist-exception-001", server.takeRequest(5, TimeUnit.SECONDS)?.path)
+            waitForStatus("operator reconciliation")
+            val prefs = preferences(scenario)
+            assertEquals("payment_pending", prefs.getString("checkout_state", null))
+            assertNotNull(prefs.getString("idempotency_key", null))
+            assertFalse("A new rental stays blocked while dispense reconciliation is unresolved", buttonEnabled(scenario, "CREATE CUSTOMER RENTAL"))
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
     fun appRestartRestoresPendingCheckoutAndKeepsPaymentRetryAvailable() {
         val firstScenario = launchVerifiedActivity(clearPreferences = true)
         var savedKey = ""
