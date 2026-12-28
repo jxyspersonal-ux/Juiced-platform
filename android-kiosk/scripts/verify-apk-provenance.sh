@@ -27,10 +27,10 @@ fi
 
 BADGING="$("$AAPT" dump badging "$APK")"
 PACKAGE_LINE="$(grep -m1 "^package:" <<< "$BADGING")"
-APP_ID="$(sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" <<< "$PACKAGE_LINE")"
-VERSION_CODE="$(sed -n "s/^package:.*versionCode='\\([^']*\\)'.*/\\1/p" <<< "$PACKAGE_LINE")"
-VERSION_NAME="$(sed -n "s/^package:.*versionName='\\([^']*\\)'.*/\\1/p" <<< "$PACKAGE_LINE")"
-if [[ ! "$APP_ID" =~ ^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)+$ ]]; then
+APP_ID="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$PACKAGE_LINE")"
+VERSION_CODE="$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<< "$PACKAGE_LINE")"
+VERSION_NAME="$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$PACKAGE_LINE")"
+if [[ ! "$APP_ID" =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$ ]]; then
   echo "::error::Extracted application ID is not a valid Android package name: $APP_ID"
   exit 1
 fi
