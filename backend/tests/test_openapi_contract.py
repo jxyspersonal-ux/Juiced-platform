@@ -113,7 +113,13 @@ class OpenAPIContractTests(unittest.TestCase):
             for method in operations
             if method.lower() in HTTP_METHODS
         }
-        planned = set(self.spec.get("x-placeholder-operations", [])) | set(self.spec.get("x-planned-operations", []))
+        planned = {
+            tuple(item.split(" ", 1))
+            for item in (
+                list(self.spec.get("x-placeholder-operations", []))
+                + list(self.spec.get("x-planned-operations", []))
+            )
+        }
         exclusions = {
             ("get", path) for path in STATIC_UI_EXCLUSIONS
         }
