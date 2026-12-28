@@ -1,0 +1,29 @@
+name: Kiosk accessibility regression tests
+
+on:
+  pull_request:
+    paths:
+      - "backend/kiosk.html"
+      - "backend/tests/test_kiosk_accessibility.py"
+      - ".github/workflows/kiosk-accessibility-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/kiosk.html"
+      - "backend/tests/test_kiosk_accessibility.py"
+      - ".github/workflows/kiosk-accessibility-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kiosk-accessibility:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run kiosk accessibility regression tests
+        run: python -m unittest discover -s backend/tests -p "test_kiosk_accessibility.py" -v
