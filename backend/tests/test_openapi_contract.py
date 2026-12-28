@@ -274,6 +274,37 @@ class OpenAPIContractTests(unittest.TestCase):
         self.assertEqual(schemas["AdminOverview"]["properties"]["hardware_enabled"]["const"], False)
         self.assertEqual(schemas["InventoryList"]["properties"]["hardware_control_enabled"]["const"], False)
 
+    def test_admin_create_and_update_requests_match_handler_contracts(self):
+        expected = {
+            "/api/v1/admin/locations": ("LocationCreateRequest", {"name"}, {"name": 120, "timezone": 80}),
+            "/api/v1/admin/machines/register": ("MachineRegisterRequest", {"public_code", "display_name"}, {"public_code": 40, "display_name": 120}),
+            "/api/v1/admin/pricing": ("PricingUpsertRequest", {"machine_code", "duration_minutes", "amount_minor"}, {}),
+        }
+        schemas = self.document["components"]["schemas"]
+        for path, (schema_name, required, max_lengths) in expected.items():
+            with self.subTest(path=path):
+                operation = self.paths[path]["post"]
+                self.assertTrue(operation["requestBody"]["required"])
+                schema_ref = operation["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+                self.assertEqual(schema_ref, f"#/components/schemas/{schema_name}")
+                schema = schemas[schema_name]
+                self.assertEqual(set(schema["required"]), required)
+                for field, maximum in max_lengths.items():
+                    self.assertEqual(schema["properties"][field]["maxLength"], maximum)
+
+        location = self.paths["/api/v1/admin/locations"]["post"]
+        self.assertEqual(location["responses"]["201"]["content"]["application/json"]["schema"]["$ref"], "#/components/schemas/LocationCreated")
+        self.assertIn("400", location["responses"])
+        self.assertIn("409", location["responses"])
+
+        machine = self.paths["/api/v1/admin/machines/register"]["post"]
+        self.assertEqual(machine["responses"]["201"]["content"]["application/json"]["schema"]["$ref"], "#/components/schemas/MachineRegistered")
+        self.assertTrue({"400", "404", "409"}.issubset(machine["responses"]))
+
+        pricing = self.paths["/api/v1/admin/pricing"]["post"]
+        self.assertEqual(pricing["responses"]["200"]["content"]["application/json"]["schema"]["$ref"], "#/components/schemas/PricingRule")
+        self.assertTrue({"400", "404"}.issubset(pricing["responses"]))
+
     def test_customer_rental_contract_preserves_idempotency_and_placeholders(self):
         rental_create = self.paths["/api/v1/rentals"]["post"]
         headers = {p["name"]: p for p in rental_create.get("parameters", []) if p.get("in") == "header"}
