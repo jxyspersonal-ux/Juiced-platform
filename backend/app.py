@@ -167,14 +167,14 @@ class Handler(BaseHTTPRequestHandler):
                     raise APIError(404,"File not found")
                 media=ROOT/"uploads"/"ads"/name
                 if not media.is_file(): raise APIError(404,"File not found")
+                content=media.read_bytes()
                 try:
-                    metadata=load_media_metadata(media)
+                    metadata=load_media_metadata(media,content)
                 except MediaValidationError:
                     raise APIError(404,"File not found")
                 legacy_types={"jpg":"image/jpeg","png":"image/png","webp":"image/webp","gif":"image/gif",
                               "mp4":"video/mp4","webm":"video/webm","pdf":"application/pdf"}
                 mime=metadata["content_type"] if metadata else legacy_types[media.suffix.lstrip(".")]
-                content=media.read_bytes()
                 self.send_response(200); self.send_header("Content-Type",mime); self.send_header("Content-Length",str(len(content)))
                 self.send_header("X-Content-Type-Options","nosniff"); self.send_header("Cache-Control","public, max-age=3600")
                 self.send_header("Content-Disposition","attachment; filename=juiced-ad.pdf" if mime=="application/pdf" else "inline")
