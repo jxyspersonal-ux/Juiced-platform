@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 016  
+**Status revision:** 017  
 **Last updated:** 2026-12-28 03:44 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -352,3 +352,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/scripts/check_customer_rental_idempotency_migration.py`, `backend/tests/test_customer_rental_idempotency_migration_preflight.py`, and `backend/README.md` on `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** Final code commit `882419bfead9cbd90df1bffabbfc7888a42247bb`; draft PR #117: https://github.com/jxyspersonal-ux/Juiced-platform/pull/117.
 - **Progress impact:** No weighted completion increase until the latest exact-head CI passes and PRs are reviewed/merged in dependency order. Official weighted completion remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — SQLite backup retention safety review (revision 017)
+
+- **Task:** Independently review the active SQLite backup/restore implementation for accidental deletion or source-database mutation risks.
+- **Responsible area:** Backend & API; QA & security; deployment reliability.
+- **Status:** Review completed; additional safety finding submitted to PR #64.
+- **Completion evidence:** Inspected PR #64 exact head `00c9fdcab0996640da06bf705fde24fae38d1ad9`, complete `backend/backup.py`, backup tests, README operating procedure, and exact-head workflow `52198736967`. Found the retention loop at `backend/backup.py:52-53` deletes all files matching `juiced-*.sqlite3` beyond the retention count, while the documented tool-generated naming format is narrower (`juiced-YYYYMMDDTHHMMSSZ-<8 hex>.sqlite3`). An unrelated operator-managed file with the same broad prefix could therefore be deleted. Also confirmed the initial SQLite online-copy phase at lines 40-42 is outside the cleanup exception handler; a copy failure can leave a temporary `.sqlite3.tmp` artifact.
+- **Tests performed:** Read-only source and test inspection; reviewed exact-head GitHub Actions workflow status.
+- **Test results:** Exact-head workflow `52198736967` completed successfully. Existing tests cover normal backup/restore, existing-target refusal, corrupt backup, persistent-volume guard, manifest checksum tampering, modified backup file, missing manifest, Render environment detection, and development behavior. No test currently asserts that unrelated prefix-matching files survive retention or that a failed online copy removes its temp file. No new tests were executed in this review.
+- **Remaining dependencies:** PR #64 author should restrict retention candidates to the exact generated filename format (preferably also requiring a valid matching sidecar), add a regression test preserving unrelated prefix-matching files, and include the online-copy operation in the temp-cleanup scope with a failure-injection test. Restore still must remain non-destructive; no production restore or live database replacement.
+- **Physical testing required:** No. This is backup utility source review only. Physical battery testing remains NO-GO.
+- **Files changed:** No runtime files changed by this review; inspected `backend/backup.py`, `backend/tests/test_backup.py`, `backend/app.py`, and `backend/README.md`.
+- **Git commit / PR:** Review comment ID `6525667647` on draft PR #64: https://github.com/jxyspersonal-ux/Juiced-platform/pull/64. Canonical status update committed separately to `main`.
+- **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; this is a review finding, not an implemented or verified fix.
