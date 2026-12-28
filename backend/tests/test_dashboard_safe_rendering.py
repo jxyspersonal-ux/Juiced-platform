@@ -41,6 +41,11 @@ class DashboardSafeRenderingTests(unittest.TestCase):
         self.assertIn("encodeURIComponent(id)", self.source)
         self.assertIn("encodeURIComponent(code)", self.source)
 
+    def test_csv_export_neutralizes_formula_like_api_venue_names(self):
+        self.assertIn("function csvCell(value,untrustedText=false)", self.source)
+        self.assertIn("untrustedText&&/^[\\\\t\\\\n\\\\r ]*[=+\\\\-@]/.test(raw)", self.source)
+        self.assertIn("csvCell(v,i>0&&j===0)", self.source)
+
     def test_location_status_update_encodes_the_api_derived_identifier(self):
         self.assertIn(
             "'/api/v1/admin/locations/'+encodeURIComponent(id)+'/update'",
