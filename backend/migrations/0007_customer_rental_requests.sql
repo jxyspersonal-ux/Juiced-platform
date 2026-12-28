@@ -3,7 +3,7 @@
 -- POST /api/v1/device/rentals implementation. Fresh databases also receive this
 -- table from SQLAlchemy metadata creation at API startup.
 CREATE TABLE customer_rental_requests (
-    id BIGSERIAL PRIMARY KEY,
+    id SERIAL PRIMARY KEY,
     station_did VARCHAR(120) NOT NULL,
     idempotency_key VARCHAR(120) NOT NULL,
     request_fingerprint VARCHAR(64) NOT NULL,
