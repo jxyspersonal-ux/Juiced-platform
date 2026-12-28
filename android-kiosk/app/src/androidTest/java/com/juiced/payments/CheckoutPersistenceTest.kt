@@ -85,6 +85,8 @@ class CheckoutPersistenceTest {
 
             server.enqueue(response(200, """{"id":"rental-persist-active-001","status":"active","payment_status":"succeeded","expires_at":"2026-12-28T12:00:00Z"}"""))
             onActivity(scenario) { button(it, "CHECK EXISTING RENTAL STATUS").performClick() }
+            val statusRequest = server.takeRequest(5, TimeUnit.SECONDS)
+            assertEquals("/api/v1/rentals/rental-persist-active-001", statusRequest?.path)
             waitForStatus("Rental is ACTIVE")
             assertFalse(prefs.contains("checkout_state"))
             assertFalse(prefs.contains("idempotency_key"))
@@ -98,8 +100,8 @@ class CheckoutPersistenceTest {
     @Test
     fun appRestartRestoresPendingCheckoutAndKeepsPaymentRetryAvailable() {
         val firstScenario = launchVerifiedActivity(clearPreferences = true)
-        val savedKey: String
-        val savedRentalId: String
+        var savedKey = ""
+        var savedRentalId = ""
         try {
             loadCatalog(firstScenario, expectPending = false)
             server.enqueue(response(201, """{"rental_id":"rental-persist-restart-001","status":"awaiting_payment","amount_minor":600,"currency":"USD"}"""))
