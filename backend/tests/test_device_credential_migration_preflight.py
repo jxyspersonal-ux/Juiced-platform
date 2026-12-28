@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "scripts" / "check_device_credentials_migration.py"
+SCRIPT = ROOT / "backend" / "scripts" / "check_device_credentials_migration.py"
 
 
 def make_database(path: Path, *, credential_table: bool = True, unique_hash: bool = True,
