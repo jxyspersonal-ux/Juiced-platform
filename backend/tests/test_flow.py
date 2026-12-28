@@ -434,6 +434,64 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(s,200)
         self.assertEqual([(x['duration_minutes'],x['amount_minor']) for x in d['pricing']],[(15,300),(30,600),(60,800),(1440,2000)])
 
+    def test_pricing_rejects_non_usd_and_lowercase_currency_codes(self):
+        for currency in ("ABC","EUR","usd","eur"):
+            status, payload = req("/api/v1/admin/pricing", {
+                "machine_code":"TEST-01","duration_minutes":37,
+                "amount_minor":700,"currency":currency,
+            })
+            self.assertEqual(status,400,currency)
+            self.assertIn("currency='USD'",payload["error"])
+
+    def test_quote_refuses_legacy_non_usd_or_duplicate_active_prices(self):
+        with app.db() as c:
+            c.execute(
+                "INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency,active) VALUES(?,?,?,?,?,1)",
+                (str(uuid.uuid4()),mid,30,900,"EUR"),
+            )
+            c.commit()
+        status, payload = req("/api/v1/rentals/quote", {
+            "machine_id":mid,"duration_minutes":30,
+        })
+        self.assertEqual(status,409)
+        self.assertIn("ambiguous or not USD",payload["error"])
+
+    def test_financial_aggregates_do_not_add_unlike_currency_minor_units(self):
+        stamp = app.now()
+        usd_quote, eur_quote = str(uuid.uuid4()), str(uuid.uuid4())
+        usd_rental, eur_rental = str(uuid.uuid4()), str(uuid.uuid4())
+        with app.db() as c:
+            baseline = c.execute(
+                "SELECT COALESCE(SUM(amount_minor),0) FROM rentals WHERE status IN ('paid','active','returned') AND currency='USD'"
+            ).fetchone()[0]
+            eur_baseline = c.execute(
+                "SELECT COALESCE(SUM(amount_minor),0) FROM rentals WHERE status IN ('paid','active','returned') AND currency='EUR'"
+            ).fetchone()[0]
+            for quote_id, amount, currency in ((usd_quote,777,"USD"),(eur_quote,888,"EUR")):
+                c.execute(
+                    "INSERT INTO quotes(id,machine_id,pricing_rule_id,duration_minutes,amount_minor,currency,expires_at,consumed) VALUES(?,?,?,?,?,?,?,1)",
+                    (quote_id,mid,rid,30,amount,currency,stamp),
+                )
+            for rental_id, quote_id, amount, currency, key in (
+                (usd_rental,usd_quote,777,"USD","agg-usd-"+uuid.uuid4().hex),
+                (eur_rental,eur_quote,888,"EUR","agg-eur-"+uuid.uuid4().hex),
+            ):
+                c.execute(
+                    """INSERT INTO rentals(id,customer_ref,machine_id,quote_id,status,amount_minor,currency,duration_minutes,idempotency_key,created_at,paid_at)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                    (rental_id,"currency-test",mid,quote_id,"paid",amount,currency,30,key,stamp,stamp),
+                )
+            c.commit()
+        status, overview = req("/api/v1/admin/overview")
+        self.assertEqual(status,200)
+        self.assertEqual(overview["gross_minor"],baseline+777)
+        self.assertEqual(overview["gross_by_currency"]["EUR"],eur_baseline+888)
+        status, report = req("/api/v1/admin/reports")
+        self.assertEqual(status,200)
+        self.assertEqual(report["totals"]["gross_minor"],baseline+777)
+        self.assertEqual(report["gross_by_currency"]["EUR"],eur_baseline+888)
+        self.assertEqual(report["totals"]["non_usd_paid_rentals"],1)
+
     def test_pricing_can_be_edited_and_deleted(self):
         s,m=req('/api/v1/admin/machines/register',{'public_code':'PRICE-CRUD','display_name':'Price CRUD'})
         s,d=req('/api/v1/machines/PRICE-CRUD/pricing')
