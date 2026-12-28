@@ -117,56 +117,56 @@ class FlowTests(unittest.TestCase):
         with app.db() as db:
             before=db.execute("SELECT COUNT(*) FROM quotes").fetchone()[0]
         cases=[
-            ("Content-Length: -1\\r\\n",400),
-            ("Content-Length: +1\\r\\n",400),
-            ("Content-Length: nope\\r\\n",400),
-            ("Content-Length: 1\\r\\nContent-Length: 1\\r\\n",400),
+            ("Content-Length: -1\r\n",400),
+            ("Content-Length: +1\r\n",400),
+            ("Content-Length: nope\r\n",400),
+            ("Content-Length: 1\r\nContent-Length: 1\r\n",400),
             ("",411),
-            ("Content-Length: 64001\\r\\n",413),
-            ("Transfer-Encoding: chunked\\r\\n",501),
-            ("Transfer-Encoding: chunked\\r\\nContent-Length: 2\\r\\n",400),
+            ("Content-Length: 64001\r\n",413),
+            ("Transfer-Encoding: chunked\r\n",501),
+            ("Transfer-Encoding: chunked\r\nContent-Length: 2\r\n",400),
         ]
         for headers,expected in cases:
             with self.subTest(headers=headers):
-                raw=("POST /api/v1/rentals/quote HTTP/1.1\\r\\nHost: localhost\\r\\n"
-                     "Content-Type: application/json\\r\\n"+headers+
-                     "Connection: close\\r\\n\\r\\n{}").encode()
+                raw=("POST /api/v1/rentals/quote HTTP/1.1\r\nHost: localhost\r\n"
+                     "Content-Type: application/json\r\n"+headers+
+                     "Connection: close\r\n\r\n{}").encode()
                 response=raw_req(raw)
-                self.assertIn(("HTTP/1.1 %d"%expected).encode(),response.split(b"\\r\\n",1)[0])
+                self.assertIn(("HTTP/1.0 %d"%expected).encode(),response.split(b"\r\n",1)[0])
                 self.assertIn(b"Connection: close",response)
         with app.db() as db:
             after=db.execute("SELECT COUNT(*) FROM quotes").fetchone()[0]
         self.assertEqual(after,before)
 
     def test_truncated_request_body_is_rejected_and_connection_closed(self):
-        raw=(b"POST /api/v1/rentals/quote HTTP/1.1\\r\\nHost: localhost\\r\\n"
-             b"Content-Type: application/json\\r\\nContent-Length: 10\\r\\n"
-             b"Connection: close\\r\\n\\r\\n{}")
+        raw=(b"POST /api/v1/rentals/quote HTTP/1.1\r\nHost: localhost\r\n"
+             b"Content-Type: application/json\r\nContent-Length: 10\r\n"
+             b"Connection: close\r\n\r\n{}")
         with socket.create_connection(("127.0.0.1",server.server_port),timeout=2) as sock:
             sock.settimeout(2); sock.sendall(raw); sock.shutdown(socket.SHUT_WR)
             response=sock.recv(4096)
-        self.assertIn(b"HTTP/1.1 400",response)
+        self.assertIn(b"HTTP/1.0 400",response)
         self.assertIn(b"Connection: close",response)
 
     def test_slow_incomplete_request_body_times_out(self):
         previous=Handler.REQUEST_READ_TIMEOUT_SECONDS
         Handler.REQUEST_READ_TIMEOUT_SECONDS=0.2
         try:
-            raw=(b"POST /api/v1/rentals/quote HTTP/1.1\\r\\nHost: localhost\\r\\n"
-                 b"Content-Type: application/json\\r\\nContent-Length: 20\\r\\n"
-                 b"Connection: close\\r\\n\\r\\n{")
+            raw=(b"POST /api/v1/rentals/quote HTTP/1.1\r\nHost: localhost\r\n"
+                 b"Content-Type: application/json\r\nContent-Length: 20\r\n"
+                 b"Connection: close\r\n\r\n{")
             response=raw_req(raw,pause=0.35)
-            self.assertIn(b"HTTP/1.1 408",response)
+            self.assertIn(b"HTTP/1.0 408",response)
             self.assertIn(b"Connection: close",response)
         finally:
             Handler.REQUEST_READ_TIMEOUT_SECONDS=previous
 
     def test_media_upload_uses_separate_50_mib_limit(self):
-        raw=(b"POST /api/v1/admin/ads/upload HTTP/1.1\\r\\nHost: localhost\\r\\n"
-             b"Content-Type: image/png\\r\\nContent-Length: 52428801\\r\\n"
-             b"Connection: close\\r\\n\\r\\n")
+        raw=(b"POST /api/v1/admin/ads/upload HTTP/1.1\r\nHost: localhost\r\n"
+             b"Content-Type: image/png\r\nContent-Length: 52428801\r\n"
+             b"Connection: close\r\n\r\n")
         response=raw_req(raw)
-        self.assertIn(b"HTTP/1.1 413",response)
+        self.assertIn(b"HTTP/1.0 413",response)
 
     def test_quote_rental_payment_and_dedupe(self):
         s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30})
