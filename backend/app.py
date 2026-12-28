@@ -211,7 +211,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200,{"items":rows,"count":len(rows)})
             if path == "/api/v1/admin/inventory/reconciliations":
                 with db() as c:
-                    rows=[rowdict(r) for r in c.execute("""SELECT ir.id,ir.actor_ref,ir.reason,ir.expected_count,
+                    rows=[rowdict(r) for r in c.execute("""SELECT ir.id reconciliation_id,ir.actor_ref,ir.reason,ir.expected_count,
                         ir.observed_count,ir.discrepancy_count,ir.created_at,m.public_code machine_code,
                         ir.expected_serials,ir.observed_serials,ir.discrepancies
                         FROM inventory_reconciliations ir JOIN machines m ON m.id=ir.machine_id
