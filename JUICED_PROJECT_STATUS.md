@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 042  
-**Last updated:** 2026-12-28 03:42:36 UTC
+**Status revision:** 043  
+**Last updated:** 2026-12-28 03:43:24 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -798,3 +798,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Existing PR #116; exact-head run `52218021039`; canonical status update on `main`, revision 042.
 - **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; CI success on an open PR is not physical acceptance or merged release verification.
+
+## Session record — port station-isolation acceptance into current idempotency PR (revision 043)
+
+- **Task:** Reconcile Issue #20's station-isolation test with the current integration base and avoid relying on a stale, non-mergeable companion branch.
+- **Responsible area:** Backend & API; QA & security; project coordination.
+- **Status:** Ported the station-scoped same-key/different-station test into PR #117; exact-head backend CI is running. Supersession notes posted to stale companion PRs.
+- **Completion evidence:** Compared PR #25 base/head and PR #27 base/head against the current integration base used by PR #117. The current integration branch contains migration 0007 with the ORM-aligned `SERIAL PRIMARY KEY`, required NOT NULL fields, named station/idempotency unique constraint, and both lookup indexes. PR #27's one-commit diff is a comment/formatting re-expression of that schema, so no functional migration delta remains on the current integration base. PR #25's station-isolation test is not present in the current integration branch. Ported its acceptance case into `backend/tests/test_customer_rental_idempotency_concurrency.py` on PR #117, using the existing `provision_station` helper and asserting the same idempotency key yields independent rentals and request rows for two authenticated station identities. Added coordination comments to PR #25 (comment `8138204074`) and PR #27 (comment `8138204528`) explaining the ported test and the already-present migration schema; no PR was closed or merged.
+- **Tests performed:** Compared commit ancestry and changed-file summaries for PRs #25, #27, #117; fetched current integration-base migration and station test; reviewed the ported test source. Queried exact-head backend workflow `52218855435` for new PR #117 head `9c650e5670d274f1e734307fe932aa31aa837a13`.
+- **Test results:** On exact head `9c650e5670d274f1e734307fe932aa31aa837a13`, backend tests and real HTTP station API smoke test passed; container image build is still running and Compose checks are pending. Do not call the full workflow green yet. Prior PR #117 head `5082ff501a96a04a8634f624c450929af6ed41ef` passed all workflow steps before this additional station-isolation test was added.
+- **Remaining dependencies:** Await workflow `52218855435` and inspect all remaining steps. PR #25/#27 owners should confirm whether the stale companion PRs can be closed as superseded; do not merge their diverged branches without rebasing/review. Issue #20 remains open until exact-head CI and the integrated acceptance matrix are reviewed.
+- **Physical testing required:** No. No database migration, staging/production deployment, Stripe request/charge, UART access, serial write, hardware dispatch, or physical battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/tests/test_customer_rental_idempotency_concurrency.py` on branch `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Commit `9c650e5670d274f1e734307fe932aa31aa837a13`; existing draft PR #117. PR #25/#27 coordination comments `8138204074` and `8138204528`.
+- **Progress impact:** No weighted completion increase until full exact-head CI and integration review. Official overall remains 60.1%; physical acceptance remains 0%.
