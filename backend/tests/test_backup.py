@@ -76,6 +76,7 @@ class BackupRestoreTests(unittest.TestCase):
     def test_retention_preserves_unrelated_prefix_matching_files(self):
         backup_dir = self.root / "backups"
         first_backup, first_manifest = create_backup(self.source, backup_dir, retention=14)
+        os.utime(first_backup, (1, 1))
         unrelated = backup_dir / "juiced-important.sqlite3"
         unrelated.write_bytes(b"operator-managed file")
         os.utime(unrelated, (1, 1))
