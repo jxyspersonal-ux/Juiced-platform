@@ -1738,5 +1738,5 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Remaining dependencies:** All blockers above; canonical overall completion remains 60.1% and physical acceptance remains 0%.
 - **Physical testing required:** No for this audit. Physical battery testing remains NO-GO; no serial writes, hardware dispatch, battery release, live charges, production deployment, or production database changes were performed.
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
-- **Git commit / PR:** Canonical status revision 087 on `main`; commit SHA to be recorded after GitHub confirms the update.
+- **Git commit / PR:** Canonical status revision 087 on `main`; status commit `3a3a13e188a58eaf6485d731cc724dcc0b6c43bf` (superseded only by this metadata correction).
 - **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; physical acceptance remains 0%.
