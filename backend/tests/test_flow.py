@@ -72,6 +72,8 @@ class FlowTests(unittest.TestCase):
     def test_oversized_json_and_media_are_rejected_before_body_read(self):
         status,_=raw_post(headers=b"Content-Length: 64001\r\n")
         self.assertEqual(status,413)
+        status,_=raw_post(headers=b"Content-Length: "+b"9"*5000+b"\r\n")
+        self.assertEqual(status,413)
         status,_=raw_post(path="/api/v1/admin/ads/upload",headers=b"Content-Length: 52428801\r\nContent-Type: image/png\r\n")
         self.assertEqual(status,413)
 
