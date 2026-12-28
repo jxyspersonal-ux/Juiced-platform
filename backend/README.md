@@ -30,3 +30,31 @@ The backend currently uses the Python standard library for its core runtime. The
 - Physical battery release is disabled by default. Do not enable it until the TS58 cabinet-controller protocol and acknowledgements are verified on the actual hardware.
 - The smart-bank module is a policy reference, not a USB power-switch driver.
 - Do not commit Stripe keys, webhook secrets, signing keys, customer records, or production credentials.
+
+
+## SQLite backup and restore
+
+The authoritative database is `JUICED_DB` (default: `backend/juiced.sqlite3`). In production, set both `JUICED_ENV=production` and `JUICED_PERSISTENT_ROOT` to the actual mounted persistent-volume directory. Startup refuses to initialize the database if the root is missing, does not exist, or does not contain `JUICED_DB`. Development keeps the local default.
+
+Create a consistent backup while the service is running using SQLite's online backup API:
+
+```bash
+JUICED_DB=/var/data/juiced.sqlite3 \
+JUICED_BACKUP_DIR=/secure-backups/juiced \
+JUICED_BACKUP_RETENTION=14 \
+python backend/backup.py backup
+```
+
+The destination directory and files are restricted to owner permissions where supported. Each backup is checked with SQLite `integrity_check` and `foreign_key_check`, and receives a JSON sidecar containing UTC creation time, byte size, SHA-256, SQLite user_version, and table count. Retention removes only older files matching the tool's own `juiced-*.sqlite3` naming pattern. Store the destination on a separate, access-controlled, encrypted backup volume or encrypted backup service; the utility does not implement encryption or off-site replication.
+
+Restore rehearsal is deliberately non-destructive and refuses to overwrite an existing target:
+
+```bash
+python backend/backup.py restore-check \
+  --backup /secure-backups/juiced/juiced-YYYYMMDDTHHMMSSZ-xxxxxxxx.sqlite3 \
+  --target /var/data/restore-rehearsal/juiced.sqlite3
+```
+
+The restored copy is checked before it is published at the new target path. This command does not change `JUICED_DB`, restart the service, or replace a live database. An operator must separately review the restored copy, confirm schema/application compatibility, and follow an approved maintenance procedure before any live database replacement.
+
+Set the backup cadence and retention based on the location's accepted recovery-point and recovery-time objectives. Until those values, encryption/access ownership, and off-site replication are configured and rehearsed for the selected host, do not claim a guaranteed RPO/RTO or treat local backups as disaster recovery.
