@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 044  
-**Last updated:** 2026-12-28 03:43:46 UTC
+**Status revision:** 045  
+**Last updated:** 2026-12-28 03:44 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -826,3 +826,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/tests/test_customer_rental_idempotency_concurrency.py` on branch `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** Commit `9c650e5670d274f1e734307fe932aa31aa837a13`; draft PR #117; PR #25/#27 coordination comments `8138204074` and `8138204528`.
 - **Progress impact:** No weighted completion increase until code is integrated in the correct base and rollout preflight is operationally exercised. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — adjustment-ledger migration runbook gap (revision 045)
+
+- **Task:** Audit the active Stripe adjustment-ledger foundation for safe existing-database rollout documentation and close the missing migration-sequence instruction.
+- **Responsible area:** Backend & API; Payments & Stripe; QA & security (database rollout safety).
+- **Status:** Documentation-only follow-up completed; draft PR opened and stacked on PR #97, itself stacked on PR #76.
+- **Completion evidence:** Reviewed PR #97 exact head `819c93f1ff869e584c4ef037b277fd52a75ab158`, its model, migration `0009_stripe_adjustment_ledger.sql`, tests, and PR #76's README baseline. The existing-database migration instructions ended at migration 0007 and the fee-reconciliation section separately mentioned 0008; migration 0009 was omitted. The 0009 patch creates only adjustment and event-receipt tables; it does not implement webhook processing, BalanceTransaction reconciliation, allocation deltas, or adjustment-aware settlement reporting. Updated the README sequence to 0002–0009 and documented the dependency/functional limits.
+- **Tests performed:** Read-only review of exact PR #97 source/migration and existing README; verified new branch commit and PR metadata.
+- **Test results:** Documentation-only change; no runtime tests applicable. PR #97 backend workflow run `52210134435` passed on its recorded exact head, covering backend tests, HTTP station API smoke test, container build, and Compose validation. This does not verify the migration was applied to a deployed database or that adjustment processing exists.
+- **Remaining dependencies:** PR #76 then #97 must be reviewed/merged in stack order before this PR. Future adjustment processing and reconciliation remain incomplete. Existing databases must be backed up and migrations applied only through an approved, verified rollout; no migration was run here.
+- **Physical testing required:** No. No database migration, Stripe request/charge/refund, production deployment, UART access, serial write, hardware dispatch, or battery release occurred. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/README.md`.
+- **Git commit / PR:** Commit `894d6017e41ce8bcf552a8d4da459947a1dcf284`; draft PR #120: https://github.com/jxyspersonal-ux/Juiced-platform/pull/120 (base `feature/refund-adjustment-ledger`, head `docs/adjustment-ledger-migration-runbook`).
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1%; migration documentation is not migration execution or completed adjustment processing.
