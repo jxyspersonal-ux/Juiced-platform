@@ -37,6 +37,11 @@ The endpoint is admin-authenticated and does not return display name, email, pho
 
 The response explicitly marks itself `preview_only`; it does not modify customer, rental, payment, support, or audit data. The blocker list is intentionally conservative and must be reviewed as the payment and support state machines evolve.
 
+### Dispute-coverage limitation
+
+The current backend schema has no dedicated dispute or chargeback record/state, and the privacy-preview query does not retrieve dispute status from Stripe. A payment's provider reference and ordinary payment status are not evidence that no dispute exists or that a dispute is resolved. Consequently, the preview currently cannot detect open or unresolved disputes. Until dispute state is persisted and reconciled into the backend, **a preview response with `eligible: true` is not a complete eligibility determination and must not authorize anonymization**. The future protected-record check must include open, under-review, and otherwise unresolved disputes, with tests for both blocking and resolved states. Do not make a live Stripe request during a privacy preview or infer dispute status from a missing local record.
+
+
 ## Next implementation gate
 
 Before adding an apply-anonymization endpoint, define and approve:
