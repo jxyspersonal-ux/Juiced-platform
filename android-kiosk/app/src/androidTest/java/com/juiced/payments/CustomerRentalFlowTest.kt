@@ -194,7 +194,7 @@ class CustomerRentalFlowTest {
 
     private fun catalogJson() = """{"plans":[
         {"plan_id":"30_minutes","label":"30 Minutes","amount_minor":600,"duration_minutes":30},
-        {"plan_id":"60_minutes","label":"1 hour","amount_minor":900,"duration_minutes":60},
+        {"plan_id":"1_hour","label":"1 hour","amount_minor":900,"duration_minutes":60},
         {"plan_id":"120_minutes","label":"2 hours","amount_minor":1500,"duration_minutes":120}
     ],"currency":"usd"}"""
 
