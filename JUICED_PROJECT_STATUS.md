@@ -723,3 +723,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Existing PR #117; exact-head CI run `52218561913`; canonical status update on `main`, revision 035.
 - **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; successful CI on an open branch is not merged release verification.
+
+## Session record — Android Keystore instrumentation CI verification (revision 036)
+
+- **Task:** Verify Android Keystore credential-storage instrumentation tests on their exact PR head and reconcile the successful result.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** PR #116 exact-head automated verification completed successfully; PR remains open/draft pending integration review.
+- **Completion evidence:** Confirmed PR #116 head `5760c8175444507976139f2009b4c79506f13b36` and workflow run `52218021039` completed successfully. Downloaded and inspected artifact `juiced-android-instrumentation-reports` (artifact ID `18019356436`). Its JUnit XML reports 32 tests, 0 failures, 0 errors, 0 skipped. `DeviceCredentialStoreTest` specifically passed all six tests: blank credential rejection, corrupted ciphertext cleanup, save/load without plaintext persistence, missing ciphertext cleanup, missing IV cleanup, and clearing encrypted data plus Keystore key.
+- **Tests performed:** Inspected exact-head workflow job steps and downloaded/parsed the instrumentation JUnit XML report.
+- **Test results:** PR #116 Android workflow `52218021039`: SUCCESS on exact head `5760c8175444507976139f2009b4c79506f13b36`; 32 instrumentation tests passed, including all six DeviceCredentialStore tests. This is emulator CI evidence, not physical TS58 Android 10 acceptance.
+- **Remaining dependencies:** PR #116 still needs normal review/integration with the backend station-credential flow and physical TS58 validation at the appropriate later gate. PR #119 current exact head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6` remains in Android CI run `52218635852`; at last check the ABI/APK build step was in progress.
+- **Physical testing required:** No for CI verification. No real station credential provisioned, no live Stripe, production deployment, UART access, serial writes, hardware dispatch, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** No runtime files changed in this verification; canonical status file only.
+- **Git commit / PR:** PR #116 exact-head workflow `52218021039`; artifact `18019356436`; canonical status revision 036 on main.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; successful open-PR CI is not merged integration or physical acceptance.
