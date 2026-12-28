@@ -5,7 +5,7 @@ from fastapi import FastAPI, Depends, Header, HTTPException, Request, Background
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import select, func
+from sqlalchemy import select, func, inspect, text
 from sqlalchemy.exc import IntegrityError
 import stripe
 from .database import Base, engine, get_db
@@ -112,8 +112,37 @@ def get_rental_plans():
     return {"plans": list_rental_plans(), "currency": "usd"}
 
 
+@app.get("/health/live")
+def health_live():
+    """Process liveness only; deliberately independent of databases and vendors."""
+    return {"status": "alive", "service": "juiced-api"}
+
+
+@app.get("/health/ready")
+def health_ready():
+    """Dependency readiness without exposing database or vendor internals."""
+    required_tables = {"machines", "rentals", "device_credentials", "stripe_events"}
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+            present_tables = set(inspect(connection).get_table_names())
+    except Exception:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "reason": "database_unavailable"},
+        )
+    if not required_tables.issubset(present_tables):
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "reason": "schema_incomplete"},
+        )
+    return {"status": "ready", "service": "juiced-api"}
+
+
 @app.get("/health")
 def health():
+    # Retained for existing probes; use /health/live and /health/ready for
+    # orchestration because vendor readiness is intentionally a separate signal.
     return {"ok":True,"service":"juiced-api","version":"0.2.0","vendor":vendor.readiness()}
 
 @app.get("/api/v1/device/identity")
