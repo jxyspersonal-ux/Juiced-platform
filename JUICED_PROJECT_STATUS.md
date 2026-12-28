@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 051  
-**Last updated:** 2026-12-28 03:46:05 UTC
+**Status revision:** 52  
+**Last updated:** 2026-12-28 03:46:00 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -930,3 +930,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Review comment `8138259578` on existing PR #119; canonical status update on `main`, revision 051.
 - **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; an open PR with failed exact-head CI is not verified completion. Physical acceptance remains 0%.
+
+
+## Session record — PR #64 restore failure-path and no-clobber review (revision 52)
+
+- **Task:** Continue independent acceptance review of the SQLite backup/restore implementation against Issue #51.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Review completed; two additional restore-safety gaps reported on the existing PR. No duplicate implementation branch or runtime code change created.
+- **Completion evidence:** Refreshed PR #64 current head `53b2ead31543a69bb07b2c3cb6ddc3c51378758c` and inspected `backend/backup.py`, `backend/tests/test_backup.py`, the runbook, and the exact-head workflow. Existing CI run `52218480408` passed, and earlier review fixes now validate backup manifests, constrain retention to tool-owned names, and clean up failed backup-copy temporary files. Two restore-path gaps remain: target publication uses an existence precheck followed by `os.replace`, which can overwrite a target created in the race window; and a failure during the restore-side `src.backup(out)` phase closes connections but can leave the temporary restore database behind.
+- **Tests performed:** Read-only review of current PR source/tests/docs and exact-head workflow; posted focused PR comment `8138263258` requesting atomic no-clobber publication and cleanup coverage for failed restore-side online copies.
+- **Test results:** Exact-head workflow `52218480408` succeeded on `53b2ead31543a69bb07b2c3cb6ddc3c51378758c`. The two newly identified restore paths are not covered by that run; no new tests were executed by this review.
+- **Remaining dependencies:** Use an atomic create-if-absent publication primitive and deterministic race test; wrap restore copy/validation/publication in cleanup scope and inject a failing source backup; rerun backup/restore CI on the updated exact head. Issue #51 also remains open until the selected host's backup schedule and failure-notification path are configured and tested. Keep PR #64 draft pending these gates.
+- **Physical testing required:** No. Disposable SQLite backup/restore tests only; no production restore, payment, deployment, hardware, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment `8138263258` on PR #64; canonical status update on `main`, revision 52.
+- **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; an open PR and passing existing CI do not establish recovery acceptance.
