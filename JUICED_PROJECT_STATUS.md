@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 023  
-**Last updated:** 2026-12-28 03:39:20 UTC
+**Status revision:** 024  
+**Last updated:** 2026-12-28 03:39:40 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -473,3 +473,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Review comment ID `8138132080` on PR #53; canonical status update on `main`, revision 023.
 - **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; this is a review finding, not an implemented or verified fix.
+
+## Session record — customer idempotency preflight fail-closed hardening (revision 024)
+
+- **Task:** Implement outstanding review fixes in PR #117's read-only customer-rental migration preflight.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Code and regression tests committed to the existing PR branch; exact-head CI pending.
+- **Completion evidence:** Re-fetched canonical revision 023 from `main`. Confirmed PR #117 remained open on head `882419bfead9cbd90df1bffabbfc7888a42247bb` before editing. Updated `backend/scripts/check_customer_rental_idempotency_migration.py` to fail closed when any required column is nullable and to verify each named lookup index actually covers its expected column(s), rather than checking names alone. Added regression tests for nullable `station_did` and expected index names attached to the wrong columns. Changes committed sequentially to the existing branch; new head is `9e80b49a19fc1adf22fb31b6c83c5117d6b93449`.
+- **Tests performed:** Re-read the updated script and full preflight test file from the branch. Queried exact-head Actions state for `9e80b49a19fc1adf22fb31b6c83c5117d6b93449`; pull_request run `52218431119` is pending. Earlier PR #117 head `7ce500aa09675e86a0b051589f52c1b26222a5ca` passed all backend workflow steps but does not validate the added preflight hardening.
+- **Test results:** No local test execution claimed. Exact-head run `52218431119` is pending; do not count the preflight hardening as CI-verified until it completes.
+- **Remaining dependencies:** Await PR #117 run `52218431119`; inspect any failure before further edits. PR #116 Android run `52218021039` remains on emulator smoke test at latest check. Issue #20 still requires review/integration of migration PR #27 and station-isolation PR #25, and the full acceptance checklist before closure.
+- **Physical testing required:** No. No database migration was applied, no staging/production deployment, Stripe request/charge, UART access, serial write, hardware dispatch, or physical battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/scripts/check_customer_rental_idempotency_migration.py` and `backend/tests/test_customer_rental_idempotency_migration_preflight.py` on branch `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Commits `c745b94b7007307446fc5d26b4179b804dd1025d` and `9e80b49a19fc1adf22fb31b6c83c5117d6b93449`; existing draft PR #117.
+- **Progress impact:** No weighted area or overall completion increase pending exact-head CI and integration review. Official overall remains 60.1%; physical acceptance remains 0%.
