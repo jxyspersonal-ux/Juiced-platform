@@ -1,9 +1,9 @@
 import os, sqlite3, tempfile, unittest, sys
 from pathlib import Path
 from unittest.mock import patch
-import backup as backup_module
 BACKEND=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(BACKEND))
+import backup as backup_module
 from backup import create_backup, restore_to_new_target, validate_persistent_storage, verify, deployment_environment
 
 class BackupRestoreTests(unittest.TestCase):
