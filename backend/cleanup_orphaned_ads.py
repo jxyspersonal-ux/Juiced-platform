@@ -19,17 +19,19 @@ def main() -> int:
     if args.older_than_seconds < 0:
         parser.error("--older-than-seconds must be non-negative")
 
-    # Read the authoritative reference set before asking the cleanup routine
-    # to take the shared storage lock and evaluate file age.
-    with app.db() as connection:
-        referenced = {
-            row["creative_url"] for row in connection.execute(
-                "SELECT creative_url FROM campaigns WHERE creative_url IS NOT NULL"
-            )
-        }
+    def load_references():
+        with app.db() as connection:
+            return {
+                row["creative_url"] for row in connection.execute(
+                    "SELECT creative_url FROM campaigns WHERE creative_url IS NOT NULL"
+                )
+            }
+
+    # The reference query runs inside the same lock used by upload and campaign
+    # creation, preventing cleanup from racing a newly saved campaign reference.
     candidates = cleanup_orphaned_media(
         app.ROOT / "uploads" / "ads",
-        referenced,
+        load_references,
         args.older_than_seconds,
         apply=args.apply,
     )
