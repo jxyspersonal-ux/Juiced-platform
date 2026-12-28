@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 041  
-**Last updated:** 2026-12-28 03:42:17 UTC
+**Status revision:** 042  
+**Last updated:** 2026-12-28 03:42:36 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -783,3 +783,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only; reviewed `backend/app.py`, `backend/openapi.yaml`, `backend/tests/test_flow.py`, and the workflow file.
 - **Git commit / PR:** PR #82 exact head `00b0bbe1f46ccc60a79580ce05d562671e689a75`; workflow `52199110000`; review `6525691281`. Canonical status update committed to `main`.
 - **Progress impact:** No weighted completion increase. CI verifies the code path, but physical inventory reconciliation and trustworthy operator attribution remain separate acceptance requirements. Official overall remains 60.1%; physical battery acceptance remains 0%.
+
+
+## Session record — PR #116 exact-head Android instrumentation CI confirmation (revision 042)
+
+- **Task:** Verify the Android Keystore credential-store instrumentation tests on the latest PR #116 head.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Exact-head Android CI verification completed successfully; PR remains open/draft and broader station credential acceptance remains incomplete.
+- **Completion evidence:** Confirmed PR #116 current head `5760c8175444507976139f2009b4c79506f13b36`. Workflow run `52218021039` completed successfully on that exact SHA. Inspected the complete job: debug APK build, TS58 native ABI check, TS58 protocol unit tests, emulator smoke test, and instrumentation report upload all passed. The PR's instrumentation suite now includes round-trip encryption/no plaintext, clear/key deletion, corrupt ciphertext cleanup, missing-ciphertext cleanup, missing-IV cleanup, and blank-token rejection.
+- **Tests performed:** Fetched exact PR head, exact-head workflow metadata, and all job/step conclusions.
+- **Test results:** PR #116 Android run `52218021039`: SUCCESS on exact head `5760c8175444507976139f2009b4c79506f13b36`; every listed job step passed. This verifies the instrumentation test slice in CI, not physical TS58 Android 10 acceptance or complete backend station credential isolation/revocation.
+- **Remaining dependencies:** Review/merge PR #116 with its correct base; complete backend station identity isolation/revocation and migration rollout; verify actual station provisioning and Android 10 compatibility on TS58 under a supervised plan. No real station credential was provisioned in this run.
+- **Physical testing required:** No for CI. Physical TS58 Android 10 validation remains a separate required gate; physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Existing PR #116; exact-head run `52218021039`; canonical status update on `main`, revision 042.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; CI success on an open PR is not physical acceptance or merged release verification.
