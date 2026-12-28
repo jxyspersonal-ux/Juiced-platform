@@ -466,4 +466,50 @@ class FlowTests(unittest.TestCase):
         bank=next(x for x in b['items'] if x['serial_number']=='BANK-HEALTH-01')
         self.assertEqual(bank['battery_percent'],78); self.assertEqual(bank['battery_health_percent'],93); self.assertEqual(bank['health_status'],'good')
 
-if __name__=="__main__": unittest.main()
+
+    def test_inventory_reconciliation_records_missing_unexpected_and_duplicate_observations(self):
+        req("/api/v1/admin/banks/register",{"serial_number":"REC-A","model":"TP6000","machine_code":"TEST-01","slot_number":31})
+        req("/api/v1/admin/banks/register",{"serial_number":"REC-B","model":"TP6000","machine_code":"TEST-01","slot_number":32})
+        s,result=req("/api/v1/admin/inventory/reconciliations",{
+            "machine_code":"TEST-01","actor_ref":"operator-1","reason":"Opening stock count",
+            "observed_serials":["REC-A","REC-A","REC-C"]
+        })
+        self.assertEqual(s,201)
+        self.assertEqual(result["expected_count"],2)
+        self.assertEqual(result["observed_count"],3)
+        self.assertEqual(result["discrepancies"],{
+            "missing":["REC-B"],"unexpected":["REC-C"],"duplicate_observations":["REC-A"]
+        })
+        self.assertFalse(result["inventory_mutated"])
+        s,history=req("/api/v1/admin/inventory/reconciliations")
+        self.assertEqual(s,200)
+        self.assertTrue(any(x["reconciliation_id"]==result["reconciliation_id"] for x in history["items"]))
+        s,inventory=req("/api/v1/admin/banks")
+        self.assertEqual(s,200)
+        self.assertTrue(any(x["serial_number"]=="REC-B" and x["status"]=="available" for x in inventory["items"]))
+
+    def test_inventory_reconciliation_requires_operator_reason_and_bounded_serials(self):
+        for payload in (
+            {"machine_code":"TEST-01","actor_ref":"operator-1","observed_serials":[]},
+            {"machine_code":"TEST-01","reason":"count","observed_serials":[]},
+            {"machine_code":"TEST-01","actor_ref":"operator-1","reason":"count","observed_serials":"REC-A"}
+        ):
+            s,_=req("/api/v1/admin/inventory/reconciliations",payload)
+            self.assertEqual(s,400)
+        s,_=req("/api/v1/admin/inventory/reconciliations",{
+            "machine_code":"NO-SUCH-MACHINE","actor_ref":"operator-1","reason":"count","observed_serials":[]
+        })
+        self.assertEqual(s,404)
+
+    def test_inventory_reconciliation_is_audited_with_operator_identity(self):
+        s,result=req("/api/v1/admin/inventory/reconciliations",{
+            "machine_code":"TEST-01","actor_ref":"operator-2","reason":"Cycle count","observed_serials":[]
+        })
+        self.assertEqual(s,201)
+        s,audit=req("/api/v1/admin/audit")
+        self.assertEqual(s,200)
+        event=next(x for x in audit["items"] if x["entity_id"]==mid and x["action"]=="inventory.reconciled")
+        self.assertEqual(event["actor_type"],"operator")
+        self.assertEqual(event["actor_ref"],"operator-2")
+
+if __name__=="__main__": unittest.main()if __name__=="__main__": unittest.main()
