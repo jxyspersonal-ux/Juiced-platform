@@ -1007,3 +1007,37 @@ def test_customer_rental_requires_idempotency_key(client):
         "id":"rental-idempotency-required","plan_id":"30_minutes"
     })
     assert response.status_code == 422
+
+def test_customer_rental_idempotency_key_is_scoped_to_authenticated_station(client):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    for machine_id, station_did in [
+        ("machine-idem-station-a", "DID-IDEM-STATION-A"),
+        ("machine-idem-station-b", "DID-IDEM-STATION-B"),
+    ]:
+        created=c.post("/api/v1/admin/machines",headers=admin,json={
+            "id":machine_id,"name":machine_id,"station_did":station_did
+        })
+        assert created.status_code == 200, created.text
+
+    station_a=station_device_headers(c,admin,"machine-idem-station-a")
+    station_b=station_device_headers(c,admin,"machine-idem-station-b")
+    shared_key="same-checkout-key-across-stations"
+    payload_a={"id":"rental-idem-station-a","plan_id":"1_hour","slot_number":1,"cable_type":3}
+    payload_b={"id":"rental-idem-station-b","plan_id":"1_hour","slot_number":2,"cable_type":3}
+
+    first=c.post("/api/v1/device/rentals",
+        headers={**station_a,"Idempotency-Key":shared_key},json=payload_a)
+    second=c.post("/api/v1/device/rentals",
+        headers={**station_b,"Idempotency-Key":shared_key},json=payload_b)
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["id"] == "rental-idem-station-a"
+    assert second.json()["id"] == "rental-idem-station-b"
+    assert first.json()["id"] != second.json()["id"]
+
+    db=sessions()
+    assert db.query(Rental).filter_by(machine_id="machine-idem-station-a").count() == 1
+    assert db.query(Rental).filter_by(machine_id="machine-idem-station-b").count() == 1
+    db.close()
