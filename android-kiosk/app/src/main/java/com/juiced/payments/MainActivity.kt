@@ -305,6 +305,13 @@ class MainActivity : Activity() {
         })
         locationId = field("Stripe TEST Terminal Location ID (tml_…)")
         rentalId = field("Existing JUICED rental ID")
+        content.addView(TextView(this).apply {
+            text = "Payment confirmation is not a battery-release command."
+            textSize = 13f
+            setTextColor(0xFFFFD166.toInt())
+            gravity = Gravity.CENTER
+            setPadding(8, 8, 8, 12)
+        }, LinearLayout.LayoutParams(-1, -2))
         content.addView(Button(this).apply {
             text = "ENABLE LOCATION PERMISSION"
             setOnClickListener { requestReaderPermission() }
