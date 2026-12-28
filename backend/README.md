@@ -53,9 +53,3 @@ python cleanup_orphaned_ads.py --apply
 Review the dry-run output before using `--apply`. Schedule it through the deployment host's approved scheduler only after persistent upload storage is configured. Existing legacy assets without sidecar metadata remain served only through a fixed extension-to-MIME allowlist.
 
 This is the first implementation slice of issue #43. It adds validation, quota enforcement, safe serving, and a guarded orphan-cleanup command; external media URL lifecycle and deployment-specific scheduler configuration remain separate review items.
-
-### Orphaned-upload retention
-
-Use `python backend/cleanup_orphaned_media.py` to preview uploads older than the configured retention period that are not referenced by any campaign. The default retention is 72 hours and can be changed with `JUICED_ORPHAN_MEDIA_RETENTION_HOURS`. The command checks every campaign status, not just active campaigns, and serializes cleanup with campaign creation and upload writes using the same filesystem lock.
-
-The command is **dry-run by default**. It prints candidate filenames and byte sizes without deleting anything. Actual deletion requires the explicit `--apply` flag, for example `python backend/cleanup_orphaned_media.py --older-than-hours 168 --apply`. Review a dry-run report before using `--apply`; do not schedule automatic deletion until retention policy and backup/recovery procedures are approved. This command is not run by application startup or by CI.
