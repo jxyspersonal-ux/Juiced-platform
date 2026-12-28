@@ -1007,3 +1007,59 @@ def test_customer_rental_requires_idempotency_key(client):
         "id":"rental-idempotency-required","plan_id":"30_minutes"
     })
     assert response.status_code == 422
+
+
+def test_health_liveness_does_not_depend_on_database(client, monkeypatch):
+    c, _ = client
+
+    class UnavailableEngine:
+        def connect(self):
+            raise RuntimeError("private database connection details")
+
+    monkeypatch.setattr(main_module, "engine", UnavailableEngine())
+    response = c.get("/health/live")
+    assert response.status_code == 200
+    assert response.json() == {"status": "alive", "service": "juiced-api"}
+    assert "private" not in response.text
+
+
+def test_health_readiness_requires_database_and_core_schema(client, monkeypatch):
+    c, sessions = client
+    monkeypatch.setattr(main_module, "engine", sessions.bind)
+
+    ready = c.get("/health/ready")
+    assert ready.status_code == 200
+    assert ready.json() == {"status": "ready", "service": "juiced-api"}
+
+    from sqlalchemy import create_engine
+    incomplete_engine = create_engine("sqlite://")
+    try:
+        monkeypatch.setattr(main_module, "engine", incomplete_engine)
+        incomplete = c.get("/health/ready")
+        assert incomplete.status_code == 503
+        assert incomplete.json() == {
+            "status": "not_ready",
+            "reason": "schema_incomplete",
+        }
+        assert "sqlite" not in incomplete.text.lower()
+        assert "sql" not in incomplete.text.lower()
+    finally:
+        incomplete_engine.dispose()
+
+
+def test_health_readiness_hides_database_connection_errors(client, monkeypatch):
+    c, _ = client
+
+    class UnavailableEngine:
+        def connect(self):
+            raise RuntimeError("postgres://secret-user:secret-password@db.internal/private")
+
+    monkeypatch.setattr(main_module, "engine", UnavailableEngine())
+    response = c.get("/health/ready")
+    assert response.status_code == 503
+    assert response.json() == {
+        "status": "not_ready",
+        "reason": "database_unavailable",
+    }
+    assert "secret" not in response.text
+    assert "db.internal" not in response.text
