@@ -221,13 +221,7 @@ class CustomerRentalCatalogUiTest {
 
     private fun findStatus(activity: Activity): TextView =
         findViews(activity).filterIsInstance<TextView>().first {
-            it.text.toString().contains("TS58 target") ||
-                it.text.toString().contains("Station verified") ||
-                it.text.toString().contains("Loading") ||
-                it.text.toString().contains("Unable to load") ||
-                it.text.toString().contains("The server returned") ||
-                it.text.toString().contains("Loaded") ||
-                it.text.toString().contains("Rental created")
+            it.contentDescription == "JUICED station and checkout status"
         }
 
     private fun clickButton(activity: Activity, label: String) {
