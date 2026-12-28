@@ -122,6 +122,47 @@ class APIError(Exception):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "JUICED/0.1"
+    request_timeout_seconds = 15
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(self.request_timeout_seconds)
+
+    def read_request_body(self, max_bytes, *, allow_empty=False):
+        """Validate unambiguous HTTP/1.x framing before reading any request bytes."""
+        lengths = self.headers.get_all("Content-Length", [])
+        transfer_encodings = self.headers.get_all("Transfer-Encoding", [])
+        if transfer_encodings:
+            self.close_connection = True
+            raise APIError(400, "Transfer-Encoding is not supported")
+        if len(lengths) != 1:
+            self.close_connection = True
+            raise APIError(400, "Exactly one Content-Length header is required")
+        raw_length = lengths[0].strip()
+        if not raw_length or any(ch < "0" or ch > "9" for ch in raw_length):
+            self.close_connection = True
+            raise APIError(400, "Content-Length must be a non-negative decimal integer")
+        # Bound digit count before int() to avoid parsing attacker-sized numeric strings.
+        if len(raw_length) > 12:
+            self.close_connection = True
+            raise APIError(413, "Request body too large")
+        length = int(raw_length)
+        if length == 0 and not allow_empty:
+            self.close_connection = True
+            raise APIError(400, "Request body is required")
+        if length > max_bytes:
+            self.close_connection = True
+            raise APIError(413, "Request body too large")
+        try:
+            body = self.rfile.read(length) if length else b""
+        except (TimeoutError, OSError):
+            self.close_connection = True
+            raise APIError(408, "Request body read timed out or was incomplete")
+        if len(body) != length:
+            self.close_connection = True
+            raise APIError(400, "Request body was incomplete")
+        return body
+
     def log_message(self, fmt, *args):
         print("%s - %s" % (self.address_string(), fmt % args))
 
@@ -152,10 +193,12 @@ class Handler(BaseHTTPRequestHandler):
             raise APIError(401, "Administrator authentication required")
 
     def body(self):
-        n = int(self.headers.get("Content-Length", "0"))
-        if n > 64_000: raise APIError(413, "Request body too large")
-        try: return json.loads(self.rfile.read(n) or b"{}")
-        except Exception: raise APIError(400, "Invalid JSON")
+        raw = self.read_request_body(64_000, allow_empty=True)
+        try:
+            return json.loads(raw or b"{}")
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self.close_connection = True
+            raise APIError(400, "Invalid JSON")
 
     def do_GET(self):
         try:
@@ -341,14 +384,13 @@ class Handler(BaseHTTPRequestHandler):
             path = urlparse(self.path).path
             self.require_admin(path)
             if path == "/api/v1/admin/ads/upload":
-                length=int(self.headers.get("Content-Length","0"))
-                if length < 1: raise APIError(400,"Choose a file to upload")
-                if length > 50*1024*1024: raise APIError(413,"File exceeds the 50 MB limit")
+                # Uploads retain their intentional 50 MB cap but use the same
+                # strict framing validation as JSON requests.
+                raw=self.read_request_body(50*1024*1024, allow_empty=False)
+                length=len(raw)
                 mime=self.headers.get("Content-Type","").split(";",1)[0].strip().lower()
                 allowed={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","video/mp4":"mp4","video/webm":"webm","application/pdf":"pdf"}
                 if mime not in allowed: raise APIError(415,"Supported files: JPG, PNG, WEBP, GIF, MP4, WEBM, PDF")
-                raw=self.rfile.read(length)
-                if len(raw)!=length: raise APIError(400,"Upload was incomplete")
                 if mime.startswith("image/") and not raw.startswith((b"\xff\xd8\xff",b"\x89PNG\r\n\x1a\n",b"GIF87a",b"GIF89a",b"RIFF")):
                     raise APIError(415,"The file content does not match its image type")
                 if mime=="application/pdf" and not raw.startswith(b"%PDF-"): raise APIError(415,"Invalid PDF file")
