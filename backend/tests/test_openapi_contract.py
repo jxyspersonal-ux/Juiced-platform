@@ -446,6 +446,52 @@ class OpenAPIContractTests(unittest.TestCase):
         )
         self.assertIs(result["properties"]["hardware_control_enabled"]["const"], False)
 
+    def test_campaign_status_and_ad_event_contracts_match_handler(self):
+        schemas = self.document["components"]["schemas"]
+
+        status = self.paths["/api/v1/admin/campaigns/{id}/status"]["post"]
+        self.assertTrue(status["requestBody"]["required"])
+        self.assertEqual(
+            status["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/CampaignStatusUpdateRequest",
+        )
+        self.assertEqual(
+            schemas["CampaignStatusUpdateRequest"]["required"],
+            ["status"],
+        )
+        allowed_statuses = ["draft", "scheduled", "active", "paused", "completed"]
+        self.assertEqual(
+            schemas["CampaignStatusUpdateRequest"]["properties"]["status"]["enum"],
+            allowed_statuses,
+        )
+        self.assertEqual(
+            status["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/CampaignStatusUpdated",
+        )
+        self.assertTrue({"400", "404"}.issubset(status["responses"]))
+
+        event = self.paths["/api/v1/admin/ad-events"]["post"]
+        self.assertTrue(event["requestBody"]["required"])
+        self.assertEqual(
+            event["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/AdEventCreateRequest",
+        )
+        event_request = schemas["AdEventCreateRequest"]
+        self.assertEqual(
+            set(event_request["required"]),
+            {"campaign_id", "machine_code", "event_type"},
+        )
+        self.assertEqual(
+            event_request["properties"]["event_type"]["enum"],
+            ["impression", "click"],
+        )
+        self.assertEqual(event_request["properties"]["session_ref"]["maxLength"], 120)
+        self.assertEqual(
+            event["responses"]["201"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/AdEventCreated",
+        )
+        self.assertTrue({"400", "403", "404", "409"}.issubset(event["responses"]))
+
     def test_customer_rental_contract_preserves_idempotency_and_placeholders(self):
         rental_create = self.paths["/api/v1/rentals"]["post"]
         headers = {p["name"]: p for p in rental_create.get("parameters", []) if p.get("in") == "header"}
