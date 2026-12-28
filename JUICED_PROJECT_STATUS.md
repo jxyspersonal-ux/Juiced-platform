@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 011  
-**Last updated:** 2026-12-28 03:36 UTC
+**Status revision:** 012  
+**Last updated:** 2026-12-28 03:37 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -249,3 +249,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `docs/CUSTOMER_DATA_RETENTION_AND_PRIVACY.md`.
 - **Git commit / PR:** Commit `2803306e8c449847080ea10e410e35adb9ea36f3`; draft PR #118: https://github.com/jxyspersonal-ux/Juiced-platform/pull/118 (base `fix/privacy-preview-blocks-unreturned-rentals`, head `docs/privacy-dispute-coverage-gap`).
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1%; documentation clarifies an existing verification limitation but does not implement dispute tracking or anonymization.
+
+
+## Session record — owner dashboard dynamic path review (revision 012)
+
+- **Task:** Independently review the active owner-dashboard XSS/safe-DOM hardening PR for remaining dynamic identifier handling gaps.
+- **Responsible area:** Dashboard & business features; QA & security.
+- **Status:** Review completed; one narrow security-hardening finding submitted to the active PR.
+- **Completion evidence:** Inspected PR #84 exact head `493f6c989ab1830564e9c8c45b6dd228cdaff9ac`, changed-file list, complete `backend/dashboard.html`, and `backend/tests/test_dashboard_safe_rendering.py`. Confirmed zero occurrences of `.innerHTML`, `.outerHTML`, `.insertAdjacentHTML`, `document.write`, `eval(`, or `new Function` in the reviewed dashboard. Found `toggleLocation(id)` still concatenates an API-derived location ID directly into `/api/v1/admin/locations/{id}/update`, whereas the adjacent `editLocation(id)` encodes the same identifier. Submitted inline review comment and general review ID `6525657975` requesting `encodeURIComponent(id)` and a regression check that covers every dynamic identifier path call site.
+- **Tests performed:** Read-only static scan of dashboard dangerous sinks and inline handlers; inspected the five static regression tests; reviewed exact-head CI availability.
+- **Test results:** Static scan found no HTML-string insertion/eval sinks. Existing tests are static source assertions and do not check every dynamic URL construction; browser-level hostile-payload tests remain pending per PR description. No CI pass is claimed for PR #84; no workflow run was returned for the reviewed exact head.
+- **Remaining dependencies:** PR #84 author should encode the identifier in `toggleLocation()` and strengthen the test to cover all dynamic path identifiers. Browser-level hostile-payload validation remains desirable before considering the XSS issue fully verified. PR #84 is stacked on PR #42 and must not merge ahead of its base.
+- **Physical testing required:** No. Dashboard source review only; no hardware, payment, production, or deployment operation.
+- **Files changed:** No runtime files changed by this review; inspected `backend/dashboard.html`, `backend/tests/test_dashboard_safe_rendering.py`, and `docs/DASHBOARD_SAFE_RENDERING.md`.
+- **Git commit / PR:** Inline/general review on draft PR #84: https://github.com/jxyspersonal-ux/Juiced-platform/pull/84 (review ID `6525657975`). Status update committed separately to `main`.
+- **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; this is a review finding, not an implemented or verified fix.
