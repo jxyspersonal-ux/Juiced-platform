@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 004  
-**Last updated:** 2026-12-28 03:34 UTC  
+**Status revision:** 005  
+**Last updated:** 2026-12-28 03:35 UTC  
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -51,6 +51,7 @@ GitHub is the shared auditable coordination surface. The linked repository does 
 | Stripe M2 physical reader selection | PR #111 | Current head observed: `208abeef79799c697bd8b7578bf004d2ecb91467`; checkpoint reports Android CI passed. |
 | M2 discovery UI safety tests | PR #107 | Current head observed: `293a4287aced8521c3183581fd3884bc99a48db2`; Android CI run `52216827133` was queued at the latest check. |
 | API liveness/readiness | PR #114 | Current head CI failed: 61 passed, 1 failed. Failure: test_readiness_passes_when_database_and_required_schema_are_available expected 200 but received 503 with SQLite sqlite:// under TestClient thread handling. The PR remains active; do not duplicate its implementation. Owner should inspect the readiness function and test-engine threading before changing expected behavior. |
+| Android Keystore station credential storage tests | PR #116 | Current head `1751cbffc758f0ab821d00a31282dad8358ec702`; Android instrumentation run `52217683752` is queued. Tests cover save/load round-trip, absence of plaintext in preferences, clearing ciphertext/key, corrupted-state fail-closed cleanup, and blank-token rejection. Do not count as passed until exact-head CI completes. |
 | Customer kiosk shell / checkout recovery / UI tests | PRs #85/#86/#77 | Existing active work; do not duplicate. |
 | Station-bound Stripe integration and tests | PRs #99/#100/#103 | Stacked/overlapping work; reconcile before merge or new implementation. |
 | Campaign impression/click analytics | Issue #49 and design PR #83 | Implementation gap identified; legacy admin-only ingest cannot be exposed to kiosk. Requires reviewed station-authenticated design and active-service compatibility. |
@@ -143,3 +144,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Physical testing required:** No for this audit. Physical battery testing remains NO-GO.
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Commit / PR:** This revision 005 status update on `main`; verify the returned commit SHA and refresh the file after commit.
+
+
+## Session record — Android Keystore station credential verification (revision 005)
+
+- **Task:** Add Android instrumentation tests for the existing station-specific credential store as a focused verification slice of issue #4.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Implementation committed to a dedicated draft PR; exact-head Android CI is queued, so verification is pending.
+- **Completion evidence:** Confirmed no existing Android instrumentation test targeted `DeviceCredentialStore` on the selected integration base. Added tests for encrypted save/load, absence of raw bearer token in SharedPreferences, clearing the ciphertext and Android Keystore key, fail-closed cleanup after corrupted ciphertext, and rejection of blank credentials.
+- **Tests performed:** Source review of `DeviceCredentialStore.kt`, Android Gradle test dependencies and existing instrumentation conventions. GitHub Actions workflow triggered for PR #116.
+- **Test results:** No local execution is available in this session. Android instrumentation run `52217683752` for exact head `1751cbffc758f0ab821d00a31282dad8358ec702` is queued; no pass is claimed.
+- **Remaining dependencies:** Wait for exact-head Android CI. If green, review test output and retain this as a verification slice only. Full issue #4 still requires backend isolation/revocation and migration rollout evidence, plus physical TS58 Android 10 validation before pilot.
+- **Physical testing required:** No for automated emulator coverage; physical TS58 validation remains a separate required gate.
+- **Files changed:** `android-kiosk/app/src/androidTest/java/com/juiced/payments/security/DeviceCredentialStoreTest.kt`.
+- **Git commit / PR:** Commit `1751cbffc758f0ab821d00a31282dad8358ec702`; draft PR #116: https://github.com/jxyspersonal-ux/Juiced-platform/pull/116.
+- **Progress impact:** No area or overall percentage increase until CI passes and the test evidence is reviewed. Official overall remains 60.1%.
