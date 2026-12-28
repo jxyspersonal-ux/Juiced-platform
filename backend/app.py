@@ -208,14 +208,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/v1/admin/locations":
                 with db() as c:
                     rows = [rowdict(r) for r in c.execute("""SELECT l.id,l.name,l.timezone,l.status,
-                        COUNT(DISTINCT m.id) machine_count,
-                        COUNT(DISTINCT b.id) bank_count,
-                        COUNT(DISTINCT r.id) rental_count,
-                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
-                        FROM locations l LEFT JOIN machines m ON m.location_id=l.id
-                        LEFT JOIN power_banks b ON b.machine_id=m.id
-                        LEFT JOIN rentals r ON r.machine_id=m.id
-                        GROUP BY l.id ORDER BY l.name COLLATE NOCASE""")]
+                        (SELECT COUNT(*) FROM machines m WHERE m.location_id=l.id) machine_count,
+                        (SELECT COUNT(*) FROM power_banks b JOIN machines m ON m.id=b.machine_id WHERE m.location_id=l.id) bank_count,
+                        (SELECT COUNT(*) FROM rentals r JOIN machines m ON m.id=r.machine_id WHERE m.location_id=l.id) rental_count,
+                        (SELECT COALESCE(SUM(r.amount_minor),0) FROM rentals r JOIN machines m ON m.id=r.machine_id
+                         WHERE m.location_id=l.id AND r.status IN ('paid','active','returned')) gross_minor
+                        FROM locations l ORDER BY l.name COLLATE NOCASE""")]
                 return self.send_json(200,{"items":rows,"count":len(rows)})
             if path == "/api/v1/admin/machines":
                 with db() as c:
@@ -293,9 +291,11 @@ class Handler(BaseHTTPRequestHandler):
                         SUM(CASE WHEN r.status IN ('paid','active','returned') THEN 1 ELSE 0 END) paid_rental_count,
                         COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
                         FROM rentals r WHERE 1=1"""+where,args).fetchone())
-                    by_location=[rowdict(r) for r in c.execute("""SELECT l.id location_id,l.name,COUNT(r.id) rental_count,
-                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
-                        FROM locations l LEFT JOIN machines m ON m.location_id=l.id LEFT JOIN rentals r ON r.machine_id=m.id"""+where+" GROUP BY l.id ORDER BY gross_minor DESC",args)]
+                    by_location=[rowdict(r) for r in c.execute("""SELECT l.id location_id,l.name,
+                        (SELECT COUNT(*) FROM rentals r JOIN machines m ON m.id=r.machine_id WHERE m.location_id=l.id"""+where+""") rental_count,
+                        (SELECT COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0)
+                         FROM rentals r JOIN machines m ON m.id=r.machine_id WHERE m.location_id=l.id"""+where+""") gross_minor
+                        FROM locations l ORDER BY gross_minor DESC""",args+args)]
                     bank_status={r['status']:r['n'] for r in c.execute("SELECT status,COUNT(*) n FROM power_banks GROUP BY status")}
                     rental_status={r['status']:r['n'] for r in c.execute("SELECT status,COUNT(*) n FROM rentals GROUP BY status")}
                     campaign_stats=[rowdict(r) for r in c.execute("""SELECT ca.id,ca.name,
