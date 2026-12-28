@@ -122,6 +122,27 @@ class APIError(Exception):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "JUICED/0.1"
+
+    def end_headers(self):
+        # Centralized browser defense-in-depth headers for JSON, HTML, media,
+        # and BaseHTTPRequestHandler-generated error responses.
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), usb=()")
+        # Report-only first: existing HTML contains inline scripts/styles and
+        # kiosk ads may use HTTPS media. No remote script origin is allowed.
+        self.send_header(
+            "Content-Security-Policy-Report-Only",
+            "default-src 'self'; base-uri 'self'; object-src 'none'; "
+            "frame-ancestors 'none'; form-action 'self'; "
+            "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob: https:; media-src 'self' blob: https:; "
+            "connect-src 'self'; font-src 'self' data:; frame-src 'none'",
+        )
+        # HSTS is intentionally omitted here. TLS termination must be verified
+        # and HSTS configured at the HTTPS edge, never on local HTTP.
+        super().end_headers()
     def log_message(self, fmt, *args):
         print("%s - %s" % (self.address_string(), fmt % args))
 
@@ -167,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not media.is_file(): raise APIError(404,"File not found")
                 content=media.read_bytes(); mime=mimetypes.guess_type(name)[0] or "application/octet-stream"
                 self.send_response(200); self.send_header("Content-Type",mime); self.send_header("Content-Length",str(len(content)))
-                self.send_header("X-Content-Type-Options","nosniff"); self.send_header("Cache-Control","public, max-age=3600")
+                self.send_header("Cache-Control","public, max-age=3600")
                 self.end_headers(); self.wfile.write(content); return
             self.require_admin(path)
             if path == "/health":
