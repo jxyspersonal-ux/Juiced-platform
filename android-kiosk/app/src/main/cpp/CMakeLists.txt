@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(juiced_ts58_uart LANGUAGES CXX)
+add_library(juiced_ts58_uart SHARED ts58_uart.cpp)
+target_compile_features(juiced_ts58_uart PRIVATE cxx_std_17)
+target_compile_options(juiced_ts58_uart PRIVATE -Wall -Wextra -Werror)

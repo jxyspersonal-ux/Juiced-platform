@@ -14,7 +14,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -34,6 +34,8 @@ jobs:
       - name: Run backend tests
         working-directory: backend
         run: python -m pytest -q
+      - name: Run real HTTP station API smoke test
+        run: python backend/tests/http_smoke.py
       - name: Build backend container image
         run: docker build -f backend/Dockerfile -t juiced-api:ci .
       - name: Validate Docker Compose configuration

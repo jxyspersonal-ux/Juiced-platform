@@ -6,7 +6,7 @@
 - SQLAlchemy persistence for machines, rentals, device callbacks and Stripe webhook event IDs.
 - Stripe Terminal connection-token endpoint, server-created card-present PaymentIntents and signature-verified webhooks.
 - TERMS HTTPS POST client and parser for JSON, form and raw device key:value callbacks.
-- Owner dashboard MVP for machine/rental registration, revenue/activity, station query and guarded dispense actions.
+- Owner dashboard MVP for machine/rental registration, revenue/activity, tracked battery inventory, station query and guarded dispense actions.
 - PostgreSQL Docker Compose deployment with separate durable command worker; SQLite for local tests.
 
 ## Run locally
@@ -16,8 +16,8 @@ cd backend
 python -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
-export JUICED_ADMIN_TOKEN='long-random-admin-token'
-export JUICED_DEVICE_TOKEN='different-long-random-device-token'
+export JUICED_ADMIN_TOKEN='$(python -c "import secrets; print(secrets.token_urlsafe(48))")'
+export JUICED_DEVICE_TOKEN='$(python -c "import secrets; print(secrets.token_urlsafe(48))")'
 export STRIPE_SECRET_KEY='sk_test_...'
 export STRIPE_WEBHOOK_SECRET='whsec_...'
 export STRIPE_TERMINAL_LOCATION_ID='tml_...'
@@ -38,6 +38,10 @@ Open `/admin/dashboard` for the owner console. Copy `.env.example` to `.env` and
 
 The outbox worker locks each command, persists its one-shot attempt before network I/O and never automatically retries an ambiguous response. Docker Compose runs the API and worker as separate processes. The vendor requires more than 11 seconds between cable rental calls; JUICED enforces a 12-second station interval.
 
+## Hardware release master safety gate
+
+`JUICED_HARDWARE_RELEASE_ENABLED` defaults to `false` and must remain false during development, offline protocol validation, and sandbox payment testing. This master lock blocks command creation, worker dispatch, station command polling, and station acknowledgement even if a vendor or local transport flag is accidentally enabled. Do not enable it until supplier-approved protocol evidence, station mapping, physical safety review, and explicit release authorization are complete. `JUICED_LOCAL_HARDWARE_ENABLED` is a separate transport-mode switch and is not sufficient to authorize a release.
+
 ## Vendor live-dispatch gates
 
 The TERMS adapter uses the documented POST URL pattern `/index.php?mod=controllers&act=mini_api_v2&opt=...` and fields AppID, SecretKey, did, cable and numeric orderid. Live dispatch remains blocked unless HTTPS endpoint, account credentials, POST form encoding and callback authentication have all been verified. Set `JUICED_VENDOR_ENABLED=true`, `JUICED_VENDOR_REQUEST_FORMAT_VERIFIED=true` and `JUICED_VENDOR_CALLBACK_AUTH_VERIFIED=true` only after supplier confirmation. The callback token must be agreed with the supplier.
@@ -48,4 +52,4 @@ The TERMS adapter uses the documented POST URL pattern `/index.php?mod=controlle
 python -m pytest -q
 ```
 
-Docker Compose starts PostgreSQL and the API. For existing databases, apply migrations `0002_vendor_dispense_fields.sql`, `0003_dispense_request_state.sql` and `0004_device_command_outbox.sql` once. Production still requires TLS termination, managed secrets, proper admin identity/MFA/roles, monitoring, backup and restore drills, and physical station verification.
+Docker Compose starts PostgreSQL and the API. For an existing database, take and verify a restorable backup first. Confirm the database is on the expected pre-migration schema and that the target tables/columns from each migration are not already partially applied. Apply these migrations once, in this exact order: `0002_vendor_dispense_fields.sql`, `0003_dispense_request_state.sql`, `0004_device_command_outbox.sql`, `0005_battery_inventory.sql`, `0006_device_credentials.sql`, and `0007_machine_hardware_identity.sql`. Stop if any migration fails; do not blindly rerun a partially applied migration. Afterward, verify that `batteries` and `device_credentials` exist, `machines.hardware_model` and `machines.hardware_serial_number` exist, and the unique hardware-serial index is present before starting the API or provisioning station credentials. Record the applied migration names and schema verification result in the deployment change record. Admin and device bearer tokens must each be independently generated random values of at least 32 characters; do not reuse them. Production still requires TLS termination, managed secrets, proper admin identity/MFA/roles, monitoring, backup and restore drills, and physical station verification.

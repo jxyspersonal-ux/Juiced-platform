@@ -8,16 +8,52 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, func
 import stripe
 from .database import Base, engine, get_db
-from .models import Rental, DeviceEvent, StripeEvent, Machine, utcnow
-from .security import require_admin, require_device
+from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, DeviceCredential, utcnow
+from .security import require_admin, require_station_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
 from .dispatch import queue_dispense_command, process_device_command
 
 app = FastAPI(title="JUICED API", version="0.2.0")
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'"
+    if request.url.path.startswith("/api/") or request.url.path == "/admin/dashboard":
+        response.headers["Cache-Control"] = "no-store"
+    return response
 Base.metadata.create_all(bind=engine)
 stripe.api_key = os.getenv("STRIPE_SECRET_KEY", "")
 vendor = VendorTermsClient()
+
+
+class SerialDiagnostics(BaseModel):
+    station_did: str = Field(min_length=2, max_length=120)
+    diagnostic: dict
+
+class HardwareEventCreate(BaseModel):
+    station_did: str = Field(min_length=2, max_length=120)
+    event_id: str = Field(min_length=8, max_length=120)
+    event_type: str = Field(min_length=3, max_length=40)
+    rental_id: str | None = Field(default=None, max_length=80)
+    battery_id: str | None = Field(default=None, max_length=120)
+    slot_number: int | None = Field(default=None, ge=1, le=1000)
+    payload: dict = Field(default_factory=dict)
+
+class HardwareReconciliationCreate(BaseModel):
+    station_did: str = Field(min_length=2, max_length=120)
+    event_id: str = Field(min_length=8, max_length=120)
+    decision: str = Field(pattern="^(confirm_dispense|confirm_no_dispense)$")
+    evidence_type: str = Field(pattern="^(manual_inspection)$")
+    evidence_reference: str = Field(min_length=3, max_length=160)
+    slot_number: int | None = Field(default=None, ge=1, le=1000)
+    battery_id: str | None = Field(default=None, max_length=120)
+    notes: str | None = Field(default=None, max_length=1000)
 
 class RentalCreate(BaseModel):
     id: str = Field(min_length=8, max_length=80)
@@ -33,6 +69,11 @@ class MachineCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     location_name: str = Field(default="Unassigned", max_length=160)
     station_did: str | None = None
+    hardware_model: str | None = Field(default=None, max_length=80)
+    hardware_serial_number: str | None = Field(default=None, max_length=120)
+
+class DeviceCredentialCreate(BaseModel):
+    label: str | None = Field(default=None, max_length=120)
 
 def serialize_rental(r):
     return {"id":r.id,"machine_id":r.machine_id,"station_did":r.station_did,"slot_number":r.slot_number,"battery_id":r.battery_id,"cable_type":r.cable_type,
@@ -61,11 +102,65 @@ def reconcile_rental(r):
 def health():
     return {"ok":True,"service":"juiced-api","version":"0.2.0","vendor":vendor.readiness()}
 
+@app.get("/api/v1/device/identity")
+def device_identity(device: Machine = Depends(require_station_device)):
+    if device is None:
+        raise HTTPException(409, "A station-specific credential is required; legacy shared tokens cannot verify station identity")
+    return {"machine_id": device.id, "station_did": device.station_did}
+
 @app.post("/api/v1/admin/machines", dependencies=[Depends(require_admin)])
 def create_machine(body: MachineCreate, db: Session=Depends(get_db)):
     if db.get(Machine,body.id): raise HTTPException(409,"Machine already exists")
-    row=Machine(**body.model_dump()); db.add(row); db.commit()
-    return {"id":row.id,"name":row.name,"location_name":row.location_name,"station_did":row.station_did,"status":row.status}
+    data=body.model_dump()
+    serial=(data.get("hardware_serial_number") or "").strip().upper() or None
+    if serial and db.scalar(select(Machine).where(Machine.hardware_serial_number == serial)):
+        raise HTTPException(409,"Hardware serial number is already assigned to another machine")
+    data["hardware_serial_number"]=serial
+    data["hardware_model"]=(data.get("hardware_model") or "").strip() or None
+    row=Machine(**data); db.add(row); db.commit()
+    return {"id":row.id,"name":row.name,"location_name":row.location_name,"station_did":row.station_did,
+            "hardware_model":row.hardware_model,"hardware_serial_number":row.hardware_serial_number,"status":row.status}
+
+
+@app.post("/api/v1/admin/machines/{machine_id}/device-credentials", dependencies=[Depends(require_admin)])
+def provision_device_credential(machine_id: str, body: DeviceCredentialCreate, db: Session=Depends(get_db)):
+    machine = db.get(Machine, machine_id)
+    if not machine or not machine.station_did:
+        raise HTTPException(404, "Registered machine with a station DID not found")
+    # Rotation is atomic: all prior credentials for this machine are revoked
+    # before the replacement token is committed and returned once.
+    now = utcnow()
+    active = db.scalars(select(DeviceCredential).where(
+        DeviceCredential.machine_id == machine_id,
+        DeviceCredential.revoked_at.is_(None)
+    )).all()
+    for old in active:
+        old.revoked_at = now
+    raw_token = secrets.token_urlsafe(48)
+    credential = DeviceCredential(
+        id=secrets.token_hex(16),
+        machine_id=machine_id,
+        token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+        label=body.label,
+        created_by="admin",
+        created_at=now,
+    )
+    db.add(credential)
+    db.commit()
+    return {"credential_id": credential.id, "machine_id": machine.id,
+            "station_did": machine.station_did, "token": raw_token,
+            "created_at": now.isoformat(), "warning": "Store this token securely; it will not be shown again."}
+
+@app.post("/api/v1/admin/device-credentials/{credential_id}/revoke", dependencies=[Depends(require_admin)])
+def revoke_device_credential(credential_id: str, db: Session=Depends(get_db)):
+    credential = db.get(DeviceCredential, credential_id)
+    if not credential:
+        raise HTTPException(404, "Device credential not found")
+    if credential.revoked_at is None:
+        credential.revoked_at = utcnow()
+        db.commit()
+    return {"credential_id": credential.id, "revoked": True,
+            "revoked_at": credential.revoked_at.isoformat()}
 
 @app.post("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
 def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
@@ -85,19 +180,328 @@ def list_rentals(limit: int=100, db: Session=Depends(get_db)):
     rows=db.scalars(select(Rental).order_by(Rental.created_at.desc()).limit(min(max(limit,1),500))).all()
     return [serialize_rental(r) for r in rows]
 
+@app.get("/api/v1/admin/batteries", dependencies=[Depends(require_admin)])
+def list_batteries(db: Session=Depends(get_db)):
+    rows=db.scalars(select(Battery).order_by(Battery.last_seen_at.desc()).limit(500)).all()
+    return [{"id":b.id,"station_did":b.station_did,"machine_id":b.machine_id,
+             "slot_number":b.slot_number,"status":b.status,"last_rental_id":b.last_rental_id,
+             "last_seen_at":b.last_seen_at.isoformat() if b.last_seen_at else None}
+            for b in rows]
+
+
 @app.get("/api/v1/admin/machines", dependencies=[Depends(require_admin)])
 def list_machines(db: Session=Depends(get_db)):
     rows=db.scalars(select(Machine).order_by(Machine.name)).all()
-    return [{"id":m.id,"name":m.name,"location_name":m.location_name,"station_did":m.station_did,"status":m.status,"last_heartbeat_at":m.last_heartbeat_at.isoformat() if m.last_heartbeat_at else None} for m in rows]
+    timeout_seconds=max(15, int(os.getenv("JUICED_HEARTBEAT_TIMEOUT_SECONDS", "90")))
+    now=utcnow()
+    result=[]
+    for machine in rows:
+        last=machine.last_heartbeat_at
+        if last is not None and last.tzinfo is None:
+            # SQLite may return naive UTC datetimes while PostgreSQL returns aware values.
+            last=last.replace(tzinfo=timezone.utc)
+        age=(now-last).total_seconds() if last is not None else None
+        status=("online" if age is not None and age <= timeout_seconds else "offline") if machine.station_did else "unconfigured"
+        result.append({"id":machine.id,"name":machine.name,"location_name":machine.location_name,
+            "station_did":machine.station_did,"hardware_model":machine.hardware_model,
+            "hardware_serial_number":machine.hardware_serial_number,"status":status,
+            "last_heartbeat_at":machine.last_heartbeat_at.isoformat() if machine.last_heartbeat_at else None,
+            "heartbeat_age_seconds":max(0, int(age)) if age is not None else None})
+    return result
 
-@app.get("/api/v1/rentals/{rental_id}", dependencies=[Depends(require_device)])
-def get_rental_status(rental_id: str, db: Session=Depends(get_db)):
+@app.get("/api/v1/rentals/{rental_id}")
+def get_rental_status(rental_id: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
     rental=db.get(Rental,rental_id)
-    if not rental: raise HTTPException(404,"Rental not found")
+    if not rental or (device and rental.machine_id != device.id): raise HTTPException(404,"Rental not found")
     return serialize_rental(rental)
 
-@app.post("/api/v1/terminal/connection-token", dependencies=[Depends(require_device)])
-def terminal_connection_token():
+
+@app.post("/api/v1/device/hardware/serial-diagnostics")
+def upload_serial_diagnostics(body: SerialDiagnostics, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
+    # Metadata-only report. This endpoint never dispatches a serial command.
+    if device and body.station_did != device.station_did:
+        raise HTTPException(403, "Station identity does not match device credential")
+    if body.diagnostic.get("probeMode") != "metadata_only_no_open_no_write":
+        raise HTTPException(400, "Only non-invasive serial diagnostics are accepted")
+    if len(json.dumps(body.diagnostic, separators=(",", ":")).encode("utf-8")) > 16_384:
+        raise HTTPException(413, "Serial diagnostic report exceeds 16 KB")
+    allowed_paths = {
+        "/dev/ttyS7", "/dev/ttyS1", "/dev/ttyHS2", "/dev/ttyBBposUart",
+        "/dev/ttyHSL0", "/dev/ttyMT0", "/dev/ttyMT1", "/dev/ttyMT2",
+        "/dev/ttyMT3", "/dev/ttyST0"
+    }
+    candidates = body.diagnostic.get("candidates", [])
+    if not isinstance(candidates, list) or any(
+        not isinstance(item, dict) or item.get("path") not in allowed_paths
+        for item in candidates
+    ):
+        raise HTTPException(400, "Unexpected serial diagnostic path")
+    canonical=json.dumps({"station_did":body.station_did,"diagnostic":body.diagnostic},sort_keys=True,separators=(",",":"))
+    event_key=hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    existing=db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key))
+    if existing:
+        return {"received":True,"duplicate":True,"event_type":"serial_path_diagnostic"}
+    db.add(DeviceEvent(event_key=event_key,station_did=body.station_did,event_type="serial_path_diagnostic",payload=body.diagnostic))
+    db.commit()
+    return {"received":True,"duplicate":False,"event_type":"serial_path_diagnostic","hardware_commands_sent":False}
+
+
+@app.get("/api/v1/admin/hardware/serial-diagnostics", dependencies=[Depends(require_admin)])
+def list_serial_diagnostics(limit: int=20, db: Session=Depends(get_db)):
+    rows=db.scalars(
+        select(DeviceEvent).where(DeviceEvent.event_type=="serial_path_diagnostic")
+        .order_by(DeviceEvent.received_at.desc()).limit(min(max(limit,1),100))
+    ).all()
+    return [{"station_did":row.station_did,"diagnostic":row.payload,
+             "received_at":row.received_at.isoformat() if row.received_at else None}
+            for row in rows]
+
+
+
+@app.get("/api/v1/device/hardware/commands")
+def poll_local_hardware_commands(station_did: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
+    if os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() != "true":
+        raise HTTPException(503, "JUICED master hardware-release safety gate is locked")
+    if os.getenv("JUICED_LOCAL_HARDWARE_ENABLED", "false").lower() != "true":
+        raise HTTPException(503, "JUICED local hardware queue is disabled")
+    if device and station_did != device.station_did:
+        raise HTTPException(403, "Station identity does not match device credential")
+    if device:
+        station_did = device.station_did
+    machine=db.scalar(select(Machine).where(Machine.station_did==station_did))
+    if not machine:
+        raise HTTPException(404, "Station is not registered")
+    # Polling is deliberately non-consuming. The same stable command ID is
+    # returned until a terminal hardware event is recorded. A lost HTTP response
+    # therefore cannot lose the command or create a second command.
+    rows=db.scalars(
+        select(DeviceCommand)
+        .where(DeviceCommand.station_did==station_did, DeviceCommand.status.in_({"awaiting_station","delivered"}))
+        .order_by(DeviceCommand.created_at)
+        .limit(10)
+    ).all()
+    commands=[
+        {"command_id":row.id,"rental_id":row.rental_id,"operation":row.operation,"params":row.params}
+        for row in rows
+    ]
+    return {"commands":commands}
+
+
+@app.post("/api/v1/device/hardware/commands/{command_id}/ack")
+def acknowledge_local_hardware_command(command_id: str, station_did: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
+    if os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() != "true":
+        raise HTTPException(503, "JUICED master hardware-release safety gate is locked")
+    if os.getenv("JUICED_LOCAL_HARDWARE_ENABLED", "false").lower() != "true":
+        raise HTTPException(503, "JUICED local hardware queue is disabled")
+    if device and station_did != device.station_did:
+        raise HTTPException(403, "Station identity does not match device credential")
+    if device:
+        station_did = device.station_did
+    machine=db.scalar(select(Machine).where(Machine.station_did==station_did))
+    if not machine:
+        raise HTTPException(404, "Station is not registered")
+    command=db.get(DeviceCommand,command_id)
+    if not command or command.station_did != station_did or command.machine_id != machine.id:
+        raise HTTPException(404, "Command does not belong to this station")
+    if command.status == "completed":
+        return {"acknowledged":True,"duplicate":True,"status":"completed"}
+    if command.status == "delivered":
+        return {"acknowledged":True,"duplicate":True,"status":"delivered"}
+    if command.status != "awaiting_station":
+        raise HTTPException(409, "Command is not awaiting station acknowledgement")
+    rental=db.get(Rental,command.rental_id)
+    if not rental or rental.payment_status != "succeeded" or rental.dispense_confirmed:
+        raise HTTPException(409, "Rental is no longer eligible for station execution")
+    # The station must durably persist command_id in its own dedupe journal
+    # BEFORE calling this endpoint and BEFORE actuating the release mechanism.
+    command.status="delivered"
+    command.result_message="Station acknowledged durable receipt; physical outcome remains unconfirmed."
+    command.attempts += 1
+    db.commit()
+    return {"acknowledged":True,"duplicate":False,"status":command.status,
+            "physical_dispense_confirmed":False}
+
+
+@app.post("/api/v1/device/hardware/events")
+def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
+    allowed={"dispense_confirmed","battery_returned","dispense_failed","heartbeat"}
+    if device and body.station_did != device.station_did:
+        raise HTTPException(403, "Station identity does not match device credential")
+    if body.event_type not in allowed:
+        raise HTTPException(400, "Unsupported hardware event type")
+    if len(json.dumps(body.model_dump(), separators=(",", ":")).encode("utf-8")) > 16_384:
+        raise HTTPException(413, "Hardware event exceeds 16 KB")
+    machine=db.scalar(select(Machine).where(Machine.station_did==body.station_did))
+    if not machine:
+        raise HTTPException(404, "Station is not registered")
+    event_key=hashlib.sha256((body.station_did + ":" + body.event_id).encode("utf-8")).hexdigest()
+    if db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key)):
+        return {"received":True,"duplicate":True,"event_type":body.event_type}
+    rental=None
+    command=None
+    if body.event_type == "heartbeat":
+        machine.last_heartbeat_at=utcnow()
+        machine.status="online"
+    else:
+        if not body.rental_id:
+            raise HTTPException(400, "Rental ID is required for this hardware event")
+        rental=db.get(Rental,body.rental_id)
+        if not rental or rental.station_did != body.station_did or rental.machine_id != machine.id:
+            raise HTTPException(404, "Rental does not belong to this station")
+        command=db.scalar(select(DeviceCommand).where(DeviceCommand.rental_id==rental.id))
+        if body.event_type == "dispense_confirmed":
+            if rental.payment_status != "succeeded" or not rental.dispense_requested_at:
+                raise HTTPException(409, "A confirmed Stripe payment and recorded dispense request are required")
+            if not command or command.status not in {"delivered","awaiting_station"}:
+                raise HTTPException(409, "No matching local station command is awaiting confirmation")
+            if body.slot_number is None:
+                raise HTTPException(400, "Verified slot number is required")
+            rental.dispense_confirmed=True
+            rental.slot_number=body.slot_number
+            rental.battery_id=body.battery_id or rental.battery_id
+            if rental.battery_id:
+                battery=db.get(Battery,rental.battery_id)
+                if not battery:
+                    battery=Battery(id=rental.battery_id,station_did=body.station_did,machine_id=machine.id)
+                    db.add(battery)
+                battery.station_did=body.station_did
+                battery.machine_id=machine.id
+                battery.slot_number=body.slot_number
+                battery.status="rented"
+                battery.last_rental_id=rental.id
+                battery.last_seen_at=utcnow()
+            command.status="completed"
+            command.result_message="Local station reported physical dispense confirmation."
+            reconcile_rental(rental)
+        elif body.event_type == "battery_returned":
+            if rental.status not in {"active","expired","expired_pending_cutoff"}:
+                raise HTTPException(409, "Rental is not eligible for a battery return")
+            if not body.battery_id or (rental.battery_id and body.battery_id != rental.battery_id):
+                raise HTTPException(409, "Returned battery ID does not match the rental")
+            rental.status="returned"
+            rental.returned_at=utcnow()
+            battery=db.get(Battery,body.battery_id)
+            if battery:
+                battery.status="available"
+                battery.slot_number=body.slot_number or battery.slot_number
+                battery.last_seen_at=utcnow()
+        elif body.event_type == "dispense_failed":
+            if rental.payment_status != "succeeded" or not rental.dispense_requested_at:
+                raise HTTPException(409, "A confirmed payment and recorded dispense request are required")
+            if not command or command.status not in {"delivered","awaiting_station","uncertain"}:
+                raise HTTPException(409, "No matching local station command is awaiting a failure report")
+            if rental.dispense_confirmed:
+                raise HTTPException(409, "A confirmed dispense cannot be changed to failed")
+            rental.status="dispense_exception"
+            command.status="uncertain"
+            command.result_message="Local station reported a dispense failure; reconcile before retrying."
+    stored_payload={**body.payload,"event_id":body.event_id,"event_type":body.event_type}
+    if body.battery_id:
+        stored_payload["battery_id"]=body.battery_id
+    if body.slot_number is not None:
+        stored_payload["slot_number"]=body.slot_number
+    db.add(DeviceEvent(
+        event_key=event_key,station_did=body.station_did,
+        rental_id=rental.id if rental else None,event_type="hardware_"+body.event_type,
+        payload=stored_payload
+    ))
+    db.commit()
+    return {"received":True,"duplicate":False,"event_type":body.event_type,
+            "rental":serialize_rental(rental) if rental else None}
+
+@app.get("/api/v1/admin/hardware/reconciliation-queue", dependencies=[Depends(require_admin)])
+def list_hardware_reconciliation_queue(limit: int=100, db: Session=Depends(get_db)):
+    rows=db.scalars(
+        select(DeviceCommand)
+        .where(DeviceCommand.status.in_({"uncertain","delivered","awaiting_station"}))
+        .order_by(DeviceCommand.updated_at.desc())
+        .limit(min(max(limit,1),500))
+    ).all()
+    result=[]
+    for command in rows:
+        rental=db.get(Rental, command.rental_id)
+        result.append({
+            "command_id":command.id,"station_did":command.station_did,
+            "machine_id":command.machine_id,"operation":command.operation,
+            "status":command.status,"attempts":command.attempts,
+            "created_at":command.created_at.isoformat() if command.created_at else None,
+            "updated_at":command.updated_at.isoformat() if command.updated_at else None,
+            "result_message":command.result_message,
+            "rental":serialize_rental(rental) if rental else None,
+            "automatic_retry":False
+        })
+    return {"items":result,"automatic_retry":False}
+
+
+@app.post("/api/v1/admin/hardware/commands/{command_id}/reconcile", dependencies=[Depends(require_admin)])
+def reconcile_uncertain_hardware_command(command_id: str, body: HardwareReconciliationCreate, db: Session=Depends(get_db)):
+    """
+    Operator-reviewed resolution for a command whose physical outcome is uncertain.
+    This records evidence and reconciles state; it NEVER sends or retries a hardware command.
+    """
+    machine=db.scalar(select(Machine).where(Machine.station_did==body.station_did))
+    if not machine:
+        raise HTTPException(404, "Station is not registered")
+    command=db.get(DeviceCommand, command_id)
+    if not command or command.station_did != body.station_did or command.machine_id != machine.id:
+        raise HTTPException(404, "Command does not belong to this station")
+    rental=db.get(Rental, command.rental_id)
+    if not rental or rental.station_did != body.station_did or rental.machine_id != machine.id:
+        raise HTTPException(409, "Command rental and station mapping are inconsistent")
+    event_key=hashlib.sha256((body.station_did + ":reconcile:" + body.event_id).encode("utf-8")).hexdigest()
+    audit_payload={
+        "command_id":command.id,"rental_id":rental.id,"decision":body.decision,
+        "evidence_type":body.evidence_type,"evidence_reference":body.evidence_reference,
+        "slot_number":body.slot_number,"battery_id":body.battery_id,"notes":body.notes,
+        "automatic_retry":False
+    }
+    existing=db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key))
+    if existing:
+        if existing.payload != audit_payload:
+            raise HTTPException(409, "Reconciliation event ID was reused with different evidence")
+        return {"reconciled":True,"duplicate":True,"decision":body.decision,"command_status":command.status,
+                "hardware_commands_sent":False}
+    if command.status not in {"uncertain", "delivered", "awaiting_station"}:
+        raise HTTPException(409, "Only an unresolved station command can be reconciled")
+    if rental.dispense_confirmed or command.status == "completed":
+        raise HTTPException(409, "Physical dispense is already confirmed")
+    if rental.payment_status != "succeeded" or not rental.dispense_requested_at:
+        raise HTTPException(409, "A successful payment and recorded dispense request are required")
+    if body.decision == "confirm_dispense":
+        if body.slot_number is None:
+            raise HTTPException(400, "A verified physical slot number is required to confirm dispense")
+        if body.battery_id:
+            battery=db.get(Battery, body.battery_id)
+            if battery and (battery.station_did != body.station_did or battery.machine_id != machine.id):
+                raise HTTPException(409, "Battery is registered to a different station")
+            if not battery:
+                battery=Battery(id=body.battery_id,station_did=body.station_did,machine_id=machine.id)
+                db.add(battery)
+            battery.slot_number=body.slot_number
+            battery.status="rented"
+            battery.last_rental_id=rental.id
+            battery.last_seen_at=utcnow()
+            rental.battery_id=body.battery_id
+        rental.slot_number=body.slot_number
+        rental.dispense_confirmed=True
+        command.status="completed"
+        command.result_message="Operator reconciled physical dispense using recorded manual inspection evidence."
+        reconcile_rental(rental)
+    else:
+        command.status="reconciled_no_dispense"
+        command.result_message="Operator confirmed no physical dispense; automatic replay remains prohibited."
+        rental.status="dispense_exception"
+    db.add(DeviceEvent(
+        event_key=event_key,station_did=body.station_did,rental_id=rental.id,
+        event_type="hardware_command_reconciliation",payload=audit_payload
+    ))
+    db.commit()
+    return {"reconciled":True,"duplicate":False,"decision":body.decision,
+            "command_status":command.status,"rental":serialize_rental(rental),
+            "hardware_commands_sent":False}
+
+@app.post("/api/v1/terminal/connection-token")
+def terminal_connection_token(device: Machine=Depends(require_station_device)):
     if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
     location=os.getenv("STRIPE_TERMINAL_LOCATION_ID")
     if not location: raise HTTPException(503,"Stripe Terminal Location is not configured")
@@ -107,11 +511,11 @@ def terminal_connection_token():
     except Exception as exc:
         raise HTTPException(502,"Stripe Terminal connection token could not be created") from exc
 
-@app.post("/api/v1/rentals/{rental_id}/payment-intent", dependencies=[Depends(require_device)])
-def create_payment_intent(rental_id: str, db: Session=Depends(get_db)):
+@app.post("/api/v1/rentals/{rental_id}/payment-intent")
+def create_payment_intent(rental_id: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
     if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
     rental=db.get(Rental,rental_id)
-    if not rental: raise HTTPException(404,"Rental not found")
+    if not rental or (device and rental.machine_id != device.id): raise HTTPException(404,"Rental not found")
     if rental.payment_intent_id:
         try:
             pi=stripe.PaymentIntent.retrieve(rental.payment_intent_id)
@@ -120,6 +524,10 @@ def create_payment_intent(rental_id: str, db: Session=Depends(get_db)):
             if pi.status=="succeeded":
                 rental.payment_status="succeeded"; reconcile_rental(rental); db.commit()
                 raise HTTPException(409,"Payment already succeeded; reconcile the existing rental")
+            # A terminal or unfamiliar existing intent must never fall through to
+            # PaymentIntent.create with the same idempotency key. Stripe can replay
+            # the original canceled intent instead of creating a retryable payment.
+            raise HTTPException(409,"Existing payment is not reusable; create a new rental to retry")
         except stripe.error.StripeError as exc:
             raise HTTPException(502,"Could not retrieve existing payment") from exc
     if rental.status not in {"awaiting_payment","paid_waiting_for_dispense"}:
@@ -148,7 +556,12 @@ async def stripe_webhook(request: Request, background_tasks: BackgroundTasks, db
         obj=event.data.object; rental_id=(obj.metadata or {}).get("rental_id")
         rental=db.get(Rental,rental_id) if rental_id else None
         if rental and rental.payment_intent_id==obj.id:
-            rental.payment_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
+            incoming_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
+            # Stripe can deliver distinct events out of order. Once funds are
+            # confirmed, a late failure/cancellation event must not downgrade
+            # the rental or make a paid rental appear unpaid.
+            if rental.payment_status != "succeeded" or incoming_status == "succeeded":
+                rental.payment_status=incoming_status
             reconcile_rental(rental)
             if event.type=="payment_intent.succeeded":
                 command,dispatch_message=queue_dispense_command(rental,db)
@@ -164,6 +577,7 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
     if not expected or not hmac.compare_digest(provided,expected):
         raise HTTPException(401,"Vendor callback authentication failed")
     raw=await request.body()
+    if len(raw) > 16_384: raise HTTPException(413,"Vendor callback exceeds 16 KB")
     try: payload=parse_vendor_message(raw,request.headers.get("content-type",""))
     except (ValueError,UnicodeDecodeError): raise HTTPException(400,"Invalid TERMS callback payload")
     did=str(payload.get("DIDINFO") or payload.get("DID") or "")
@@ -173,8 +587,20 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
     raw_status=payload.get("STATUS")
     try: status=int(raw_status) if raw_status is not None else None
     except (ValueError,TypeError): status=None
-    event_key=hashlib.sha256(raw).hexdigest()
-    if db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key)):
+    # Use a supplier event identifier when present. For callbacks without one,
+    # fingerprint state-changing events; heartbeat/login are periodic signals and
+    # must not be suppressed merely because two consecutive payloads are equal.
+    vendor_event_id=str(payload.get("EVENTID") or payload.get("EVENT_ID") or payload.get("MSGID") or "").strip()
+    canonical_payload=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=False,default=str).encode("utf-8")
+    if vendor_event_id:
+        event_key=hashlib.sha256((did + ":" + vendor_event_id).encode("utf-8")).hexdigest()
+    elif act in {"heartbeat","login"}:
+        event_key=secrets.token_hex(32)
+    else:
+        event_key=hashlib.sha256(canonical_payload).hexdigest()
+    if (vendor_event_id or act not in {"heartbeat","login"}) and db.scalar(
+        select(DeviceEvent).where(DeviceEvent.event_key==event_key)
+    ):
         return PlainTextResponse("success")
     machine=db.scalar(select(Machine).where(Machine.station_did==did))
     rental=None
@@ -189,16 +615,49 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
         machine.last_heartbeat_at=utcnow()
         machine.status="online"
     if rental and act in {"rent_confirm","popup_confirm_with_cable"} and status==1 and rental.station_did==did:
+        # A vendor callback is only valid after JUICED has durably recorded a
+        # dispense request for this rental. Never accept unsolicited/stale
+        # success callbacks as proof of a physical release.
+        command=db.scalar(select(DeviceCommand).where(DeviceCommand.rental_id==rental.id))
+        if not rental.dispense_requested_at or not command or command.status not in {"dispatching","accepted","awaiting_station","completed"}:
+            raise HTTPException(409,"No matching JUICED dispense request is awaiting station confirmation")
+        if rental.dispense_confirmed:
+            # A repeated success callback must not overwrite the battery/slot
+            # identity already correlated to this rental.
+            db.rollback()
+            return PlainTextResponse("success")
         rental.dispense_confirmed=True
         rental.battery_id=battery_id or rental.battery_id
         try: rental.slot_number=int(payload.get("SLOT")) if payload.get("SLOT") is not None else rental.slot_number
         except (ValueError,TypeError): pass
+        if rental.battery_id and machine:
+            battery=db.get(Battery,rental.battery_id)
+            if not battery:
+                battery=Battery(id=rental.battery_id,station_did=did,machine_id=machine.id)
+                db.add(battery)
+            battery.station_did=did
+            battery.machine_id=machine.id
+            battery.slot_number=rental.slot_number
+            battery.status="rented"
+            battery.last_rental_id=rental.id
+            battery.last_seen_at=utcnow()
         reconcile_rental(rental)
     elif rental and act=="return_back" and rental.station_did==did:
         rental.status="returned"
         rental.returned_at=utcnow()
-    elif rental and status in {3,7,8,30,31,32}:
-        rental.status="dispense_exception"
+        battery=db.get(Battery,battery_id) if battery_id else None
+        if battery:
+            battery.status="available"
+            battery.last_seen_at=utcnow()
+    elif rental and rental.station_did == did and status in {3,7,8,30,31,32}:
+        # Exception callbacks must be correlated to a JUICED-originated request
+        # just like success callbacks. An unrelated/stale device event must not
+        # mutate the state of a paid rental.
+        command=db.scalar(select(DeviceCommand).where(DeviceCommand.rental_id==rental.id))
+        if rental.dispense_requested_at and command and command.status in {"dispatching","accepted","awaiting_station","completed"}:
+            rental.status="dispense_exception"
+            command.status="uncertain"
+            command.result_message=f"Vendor reported dispense exception status {status}."
     db.commit()
     # TERMS requires this exact plain-text acknowledgement to complete the callback.
     return PlainTextResponse("success")
@@ -208,7 +667,8 @@ def admin_summary(db: Session=Depends(get_db)):
     counts=dict(db.query(Rental.status,func.count(Rental.id)).group_by(Rental.status).all())
     machines=db.scalar(select(func.count(Machine.id))) or 0
     revenue=db.scalar(select(func.coalesce(func.sum(Rental.amount_minor),0)).where(Rental.payment_status=="succeeded")) or 0
-    return {"machines":machines,"rentals_total":sum(counts.values()),"rentals_by_status":counts,"revenue_minor":revenue,"currency":"usd","vendor":vendor.readiness()}
+    return {"machines":machines,"rentals_total":sum(counts.values()),"rentals_by_status":counts,"revenue_minor":revenue,"currency":"usd","vendor":vendor.readiness(),
+            "hardware_release_enabled":os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() == "true"}
 
 @app.get("/api/v1/admin/vendor-status", dependencies=[Depends(require_admin)])
 def vendor_status(): return vendor.readiness()

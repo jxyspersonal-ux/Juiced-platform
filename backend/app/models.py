@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import String, Integer, DateTime, Boolean, JSON, func
+from sqlalchemy import String, Integer, DateTime, Boolean, JSON, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 from .database import Base
 
@@ -50,6 +50,8 @@ class Machine(Base):
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
     station_did: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+    hardware_model: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    hardware_serial_number: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
     location_name: Mapped[str] = mapped_column(String(160), default="Unassigned")
     status: Mapped[str] = mapped_column(String(40), default="unconfigured")
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -68,3 +70,27 @@ class DeviceCommand(Base):
     result_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class Battery(Base):
+    __tablename__ = "batteries"
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    station_did: Mapped[str] = mapped_column(String(120), index=True)
+    machine_id: Mapped[str] = mapped_column(String(80), index=True)
+    slot_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(40), default="available", index=True)
+    last_rental_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DeviceCredential(Base):
+    __tablename__ = "device_credentials"
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    machine_id: Mapped[str] = mapped_column(String(80), ForeignKey("machines.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="admin")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

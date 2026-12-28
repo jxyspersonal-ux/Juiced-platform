@@ -1,6 +1,5 @@
 name: Android kiosk build
-# CI validates the Android 10 / armeabi-v7a payment companion.\n# Kotlin compile fixes are verified on every source update.\n# Re-run after API client syntax correction.
-
+# CI validates the Android 10 / armeabi-v7a payment companion.
 on:
   push:
     branches: [main]
@@ -13,8 +12,10 @@ on:
       - ".github/workflows/android-kiosk.yml"
   workflow_dispatch:
 
+# PRs #2 and #3 share one source commit. Build the exact head SHA once,
+# regardless of which associated PR event GitHub surfaces for that commit.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: android-kiosk-${{ github.repository }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -23,9 +24,12 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
-      - name: Check out source
+      - name: Check out exact source head
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -38,40 +42,113 @@ jobs:
         with:
           gradle-version: "8.13"
 
-      # Use the Android SDK already provisioned on GitHub's hosted runner.
-      # Do not automatically accept additional Google SDK license agreements.
       - name: Verify preinstalled Android SDK 35
         shell: bash
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
           test -d "$ANDROID_HOME/platforms/android-35" || {
-            echo "::error::Android SDK Platform 35 is not preinstalled. A maintainer must review and accept the required Android SDK license before installing it."
+            echo "::error::Android SDK Platform 35 is not preinstalled."
             exit 1
           }
           test -d "$ANDROID_HOME/build-tools/35.0.0" || {
-            echo "::error::Android Build Tools 35.0.0 are not preinstalled. A maintainer must review and accept the required Android SDK license before installing them."
+            echo "::error::Android Build Tools 35.0.0 are not preinstalled."
             exit 1
           }
+
+      # Hosted Ubuntu runners provide KVM but the runner user is not in the kvm
+      # group. Grant access for this ephemeral job so QEMU uses hardware
+      # virtualization instead of the extremely slow and unstable TCG fallback.
+      - name: Enable KVM for Android emulator
+        shell: bash
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::KVM is unavailable on this runner; refusing a slow, unstable software-emulation run."
+            exit 1
+          fi
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          ls -l /dev/kvm
+          echo "KVM is accessible to the emulator process."
+
+      - name: Test fail-closed UART byte-preservation policy
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Iandroid-kiosk/app/src/main/cpp android-kiosk/app/src/test/cpp/ts58_termios_policy_test.cpp -o "$RUNNER_TEMP/ts58_termios_policy_test"
+          "$RUNNER_TEMP/ts58_termios_policy_test"
 
       - name: Verify TS58 native ABI and build debug APK
         run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon
 
-      - name: Run Android emulator smoke test
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 29
-          target: default
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          disable-animations: true
-          script: gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon
+      - name: Run TS58 protocol unit tests
+        run: gradle -p android-kiosk :app:testDebugUnitTest --no-daemon
 
+      # Preserve the installable artifact even if emulator startup or smoke tests fail.
       - name: Upload debug APK
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: juiced-android-kiosk-debug
           path: android-kiosk/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Verify TS58 APK signature and emit provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          TS58_APK="$(find android-kiosk/app/build/outputs/apk/debug -name "*.apk" -print -quit)"
+          test -n "$TS58_APK"
+          JUICED_EXPECTED_APPLICATION_ID=com.juiced.payments \
+          JUICED_BUILD_COMMIT="${{ github.event.pull_request.head.sha || github.sha }}" \
+          JUICED_PR_HEAD_COMMIT="${{ github.event.pull_request.head.sha || github.sha }}" \
+          JUICED_PR_BASE_COMMIT="${{ github.event.pull_request.base.sha || 'not_pull_request' }}" \
+          JUICED_EVENT_NAME="${{ github.event_name }}" \
+            bash android-kiosk/scripts/verify-apk-provenance.sh "$TS58_APK" armeabi-v7a ts58-apk-provenance.txt
+
+      - name: Upload TS58 APK provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: juiced-ts58-apk-provenance
+          path: ts58-apk-provenance.txt
+          if-no-files-found: error
+          retention-days: 90
+      - name: Install disposable backend integration dependencies
+        run: python -m pip install -r backend/requirements.txt
+
+      - name: Run Android emulator smoke test
+        timeout-minutes: 30
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save
+          disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 600
+          script: |
+            set -eu
+            adb wait-for-device
+            # Keep readiness logic in one command: this action invokes script
+            # lines independently, so multiline shell if/then blocks are unsafe.
+            python -c 'import subprocess,time,sys; checks=[(["adb","shell","getprop","sys.boot_completed"],lambda s:s.strip()=="1","Android boot"),(["adb","shell","cmd","package","list","packages"],lambda s:"package:" in s,"Package Manager")]; exec("for cmd,ok,label in checks:\n deadline=time.monotonic()+180\n while time.monotonic()<deadline:\n  p=subprocess.run(cmd,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)\n  if p.returncode==0 and ok(p.stdout): print(label+\" ready\"); break\n  time.sleep(3)\n else:\n  print(label+\" failed readiness check\",file=sys.stderr); subprocess.run([\"adb\",\"devices\",\"-l\"]); subprocess.run([\"adb\",\"logcat\",\"-d\",\"-b\",\"all\",\"-t\",\"4000\"]); sys.exit(1)")'
+            adb devices -l
+            test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = "x86_64"
+            adb shell pm path android
+            # Keep API startup and Gradle instrumentation inside one shell command.
+            # This action isolates script lines and cleans orphan processes after each;
+            # starting Uvicorn on a separate line can kill the API before tests.
+            bash -c 'set -euo pipefail; python backend/tests/android_emulator_api.py; pid=$(cat "$RUNNER_TEMP/juiced-android-api.pid"); trap "kill $pid 2>/dev/null || true" EXIT; set -a; . "$RUNNER_TEMP/juiced-android-api.env"; set +a; test -n "$JUICED_CI_API_BASE"; test -n "$JUICED_CI_DEVICE_TOKEN"; test -n "$JUICED_CI_CERT_B64"; echo "Disposable API configuration loaded (certificate bytes: ${#JUICED_CI_CERT_B64})."; echo "::add-mask::$JUICED_CI_DEVICE_TOKEN"; echo "::add-mask::$JUICED_CI_CERT_B64"; gradle -p android-kiosk :app:connectedDebugAndroidTest --no-daemon --stacktrace --info "-Pandroid.testInstrumentationRunnerArguments.juicedApiBaseUrl=$JUICED_CI_API_BASE" "-Pandroid.testInstrumentationRunnerArguments.juicedDeviceToken=$JUICED_CI_DEVICE_TOKEN" "-Pandroid.testInstrumentationRunnerArguments.juicedApiCertB64=$JUICED_CI_CERT_B64"'
+
+      # Always retain raw JUnit XML and the human-readable Android test report,
+      # including on failure, so emulator regressions can be diagnosed precisely.
+      - name: Upload Android instrumentation test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: juiced-android-instrumentation-reports
+          path: |
+            android-kiosk/app/build/outputs/androidTest-results/connected/**/*.xml
+            android-kiosk/app/build/reports/androidTests/connected/**
+            android-kiosk/app/build/outputs/connected_android_test_additional_output/**
+          if-no-files-found: warn
           retention-days: 14

@@ -15,6 +15,12 @@
 <section class="grid"><div class="stat"><small>Machines</small><strong id="machines">—</strong></div><div class="stat"><small>Total rentals</small><strong id="rentals">—</strong></div><div class="stat"><small>Collected revenue</small><strong id="revenue">—</strong></div><div class="stat"><small>Active rentals</small><strong id="active">—</strong></div></section>
 <section class="panel"><div class="row"><h2>Rental activity</h2><span class="muted">Latest 100 records</span></div><table><thead><tr><th>Rental</th><th>Machine</th><th>Amount</th><th>Payment</th><th>Rental status</th><th>Created</th><th>Action</th></tr></thead><tbody id="rentalRows"><tr><td colspan="7">Connect to load data.</td></tr></tbody></table></section>
 <section class="panel"><div class="row"><h2>Machines</h2><span class="muted">Station connectivity</span></div><table><thead><tr><th>Machine</th><th>Location</th><th>Station DID</th><th>Status</th><th>Heartbeat</th><th>Action</th></tr></thead><tbody id="machineRows"><tr><td colspan="6">Connect to load data.</td></tr></tbody></table></section>
+<section class="panel"><h2>Owner-controlled station credentials</h2>
+<p class="muted">Only your admin token can issue a station credential. Replacing it immediately revokes the previous token. The raw token is shown once and is not saved in this dashboard.</p>
+<textarea id="issuedCredential" rows="3" readonly placeholder="A newly issued station token will appear here once."></textarea>
+<div class="row"><span id="credentialMeta" class="muted">No credential issued in this session.</span><button class="secondary" id="copyCredential" type="button">Copy token</button></div>
+</section>
+<section class="panel"><div class="row"><h2>Battery inventory</h2><span class="muted">Tracked from confirmed station events</span></div><table><thead><tr><th>Battery ID</th><th>Machine</th><th>Station</th><th>Slot</th><th>Status</th><th>Last rental</th><th>Last seen</th></tr></thead><tbody id="batteryRows"><tr><td colspan="7">Connect to load battery inventory.</td></tr></tbody></table></section>
 <section class="panel"><h2>Device integration</h2><p id="vendor" class="muted">Vendor readiness has not been checked.</p></section>
 </main>
 <script>
@@ -23,16 +29,32 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{Authorization:"Bearer "+token,...(options.headers||{})}});const data=await r.json();if(!r.ok)throw Error(data.detail||"API request failed");return data}
 async function post(path,body){return api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})}
 async function refresh(){if(!token){el("message").textContent="Enter admin token first.";return}try{
-const result=await Promise.all([api("/api/v1/admin/summary"),api("/api/v1/admin/rentals?limit=100"),api("/api/v1/admin/machines")]);
-const summary=result[0],rentals=result[1],machines=result[2];
+const result=await Promise.all([api("/api/v1/admin/summary"),api("/api/v1/admin/rentals?limit=100"),api("/api/v1/admin/machines"),api("/api/v1/admin/batteries")]);
+const summary=result[0],rentals=result[1],machines=result[2],batteries=result[3];
 el("machines").textContent=summary.machines;el("rentals").textContent=summary.rentals_total;
 el("revenue").textContent=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(summary.revenue_minor/100);
 el("active").textContent=summary.rentals_by_status.active||0;
 el("rentalRows").innerHTML=rentals.map(r=>"<tr><td>"+esc(r.id)+"</td><td>"+esc(r.machine_id)+"</td><td>"+(r.amount_minor/100).toFixed(2)+" "+esc(r.currency.toUpperCase())+"</td><td><span class='pill'>"+esc(r.payment_status)+"</span></td><td><span class='pill'>"+esc(r.status)+"</span></td><td>"+esc(r.created_at||"")+"</td><td>"+(r.payment_status==="succeeded"&&!r.dispense_confirmed&&!r.dispense_requested_at?"<button class='secondary' data-dispense='"+esc(r.id)+"'>Request dispense</button>":"—")+"</td></tr>").join("")||"<tr><td colspan='7'>No rentals yet.</td></tr>";
-el("machineRows").innerHTML=machines.map(m=>"<tr><td>"+esc(m.name)+" ("+esc(m.id)+")</td><td>"+esc(m.location_name)+"</td><td>"+esc(m.station_did||"Not mapped")+"</td><td>"+esc(m.status)+"</td><td>"+esc(m.last_heartbeat_at||"Never")+"</td><td>"+(m.station_did?"<button class='secondary' data-query='"+esc(m.id)+"'>Query station</button>":"—")+"</td></tr>").join("")||"<tr><td colspan='6'>No machines registered.</td></tr>";
+el("machineRows").innerHTML=machines.map(m=>"<tr><td>"+esc(m.name)+" ("+esc(m.id)+")</td><td>"+esc(m.location_name)+"</td><td>"+esc(m.station_did||"Not mapped")+"</td><td>"+esc(m.status)+"</td><td>"+esc(m.last_heartbeat_at||"Never")+"</td><td>"+(m.station_did?"<button class='secondary' data-query='"+esc(m.id)+"'>Query station</button> <button class='secondary' data-credential='"+esc(m.id)+"'>Issue / rotate token</button>":"Map station DID first")+"</td></tr>").join("")||"<tr><td colspan='6'>No machines registered.</td></tr>";
+el("batteryRows").innerHTML=batteries.map(b=>"<tr><td>"+esc(b.id)+"</td><td>"+esc(b.machine_id)+"</td><td>"+esc(b.station_did)+"</td><td>"+esc(b.slot_number??"—")+"</td><td><span class='pill'>"+esc(b.status)+"</span></td><td>"+esc(b.last_rental_id||"—")+"</td><td>"+esc(b.last_seen_at||"—")+"</td></tr>").join("")||"<tr><td colspan='7'>No battery IDs have been reported by a station yet.</td></tr>";
 document.querySelectorAll("[data-dispense]").forEach(b=>b.onclick=async()=>{try{const x=await post("/api/v1/admin/rentals/"+encodeURIComponent(b.dataset.dispense)+"/dispense",{});el("message").textContent=x.message;refresh()}catch(e){el("message").textContent=e.message}});
 document.querySelectorAll("[data-query]").forEach(b=>b.onclick=async()=>{try{const x=await post("/api/v1/admin/vendor/query/"+encodeURIComponent(b.dataset.query),{});el("message").textContent=x.message}catch(e){el("message").textContent=e.message}});
-const v=summary.vendor;el("vendor").textContent="Configured: "+v.configured+"; HTTPS: "+v.https+"; enabled: "+v.enabled+"; request format verified: "+v.request_format_verified+"; live command allowed: "+v.live_commands_allowed+". "+(v.blocked_reason||"");
+document.querySelectorAll("[data-credential]").forEach(b=>b.onclick=async()=>{
+ if(!confirm("Issue a new token for this station? Its previous token will stop working immediately."))return;
+ try{
+  const x=await post("/api/v1/admin/machines/"+encodeURIComponent(b.dataset.credential)+"/device-credentials",{label:"JUICED TS58 kiosk"});
+  el("issuedCredential").value=x.token;
+  el("credentialMeta").textContent="One-time token for "+x.machine_id+" · "+x.station_did+" · previous token revoked.";
+  el("message").textContent="Station credential issued. Copy it into the matching kiosk now.";
+ }catch(e){el("message").textContent=e.message}
+});
+el("copyCredential").onclick=async()=>{
+ const value=el("issuedCredential").value;
+ if(!value){el("message").textContent="Issue a station credential first.";return}
+ try{await navigator.clipboard.writeText(value);el("message").textContent="Station credential copied to clipboard."}
+ catch(e){el("message").textContent="Clipboard access unavailable; select and copy the token manually."}
+};
+const v=summary.vendor;const releaseEnabled=summary.hardware_release_enabled===true;el("vendor").textContent="Hardware release safety gate: "+(releaseEnabled?"ENABLED":"LOCKED (default)")+". Vendor configured: "+v.configured+"; HTTPS: "+v.https+"; enabled: "+v.enabled+"; request format verified: "+v.request_format_verified+"; live command allowed: "+v.live_commands_allowed+". "+(v.blocked_reason||"");
 el("message").textContent="Dashboard data refreshed.";
 }catch(e){el("message").textContent=e.message}}
 el("machineForm").onsubmit=async e=>{e.preventDefault();try{const f=new FormData(e.target);await post("/api/v1/admin/machines",{id:f.get("id"),name:f.get("name"),location_name:f.get("location_name")||"Unassigned",station_did:f.get("station_did")||null});el("message").textContent="Machine registered.";e.target.reset();refresh()}catch(err){el("message").textContent=err.message}};
