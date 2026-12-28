@@ -1188,3 +1188,51 @@ def test_admin_fee_reconciliation_rejects_fee_above_gross_without_guessing(clien
     assert saved.fee_reconciliation_status == "pending"
     assert saved.stripe_fee_minor is None
     db.close()
+
+
+def test_admin_settlement_report_groups_by_location_and_exposes_stripe_provenance(client, monkeypatch):
+    c, sessions = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines", headers=admin, json={
+        "id":"machine-settlement-report","name":"Report Station",
+        "location_name":"PCB Break Room","station_did":"DID-SETTLEMENT-REPORT"
+    })
+    c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id":"rental-settlement-report","machine_id":"machine-settlement-report",
+        "amount_minor":900,"duration_minutes":60
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-settlement-report")
+    rental.payment_intent_id="pi_settlement_report"
+    rental.payment_status="succeeded"
+    db.commit()
+    db.close()
+    monkeypatch.setattr(main_module.stripe,"api_key","sk_test_juiced")
+    monkeypatch.setattr(main_module,"retrieve_stripe_fee_details",lambda payment_intent_id:{
+        "charge_id":"ch_settlement_report","balance_transaction_id":"txn_settlement_report",
+        "fee_minor":100,"currency":"usd"
+    })
+    reconciled=c.post("/api/v1/admin/rentals/rental-settlement-report/reconcile-fees",headers=admin)
+    assert reconciled.status_code==200,reconciled.text
+
+    report=c.get("/api/v1/admin/settlements?location_name=PCB%20Break%20Room",headers=admin)
+    assert report.status_code==200,report.text
+    data=report.json()
+    assert len(data["locations"])==1
+    location=data["locations"][0]
+    assert location["location_name"]=="PCB Break Room"
+    assert location["gross_minor"]==900
+    assert location["stripe_fee_minor"]==100
+    assert location["net_after_stripe_minor"]==800
+    assert location["location_commission_minor"]==120
+    assert location["juiced_net_minor"]==680
+    assert data["rentals"][0]["stripe_balance_transaction_id"]=="txn_settlement_report"
+    assert data["pending_fee_rental_count"]==0
+
+
+def test_admin_settlement_report_requires_complete_timezone_aware_range(client):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    assert c.get("/api/v1/admin/settlements?start=2026-12-01T00:00:00Z",headers=admin).status_code==400
+    assert c.get("/api/v1/admin/settlements?start=2026-12-02T00:00:00Z&end=2026-12-01T00:00:00Z",headers=admin).status_code==400
+    assert c.get("/api/v1/admin/settlements?start=2026-12-01T00:00:00&end=2026-12-02T00:00:00",headers=admin).status_code==400
