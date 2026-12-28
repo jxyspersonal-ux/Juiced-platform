@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.database import Base, get_db
 from app.main import app
-from app.models import CustomerRentalRequest, Rental
+from app.models import CustomerRentalRequest, DeviceCommand, Rental
 
 
 ADMIN_TOKEN = "test-admin-token-0123456789-abcdefghijklmnop"
@@ -165,6 +165,13 @@ def test_customer_rental_idempotency_key_is_scoped_to_authenticated_station(runt
         ).count() == 1
         assert db.query(Rental).filter_by(station_did=station_a_did).count() == 1
         assert db.query(Rental).filter_by(station_did=station_b_did).count() == 1
+
+        for rental_id in ("rental-idem-station-a", "rental-idem-station-b"):
+            rental = db.get(Rental, rental_id)
+            assert rental is not None
+            assert rental.payment_status == "unpaid"
+            assert rental.payment_intent_id is None
+            assert db.query(DeviceCommand).filter_by(rental_id=rental_id).count() == 0
     finally:
         db.close()
 
