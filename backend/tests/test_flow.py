@@ -466,4 +466,18 @@ class FlowTests(unittest.TestCase):
         bank=next(x for x in b['items'] if x['serial_number']=='BANK-HEALTH-01')
         self.assertEqual(bank['battery_percent'],78); self.assertEqual(bank['battery_health_percent'],93); self.assertEqual(bank['health_status'],'good')
 
+
+    def test_kiosk_accessibility_basics(self):
+        markup = (Path(sys_path) / "kiosk.html").read_text(encoding="utf-8")
+        self.assertNotIn("user-scalable=no", markup)
+        self.assertIn('id="prices" role="group" aria-label="Rental duration and price options"', markup)
+        self.assertIn("setAttribute('aria-pressed','false')", markup)
+        self.assertIn("setAttribute('aria-pressed','true')", markup)
+        self.assertIn('id="priceStatus" role="status" aria-live="polite" aria-atomic="true"', markup)
+        self.assertIn('id="status" role="status" aria-live="polite" aria-atomic="true"', markup)
+        self.assertIn("button:focus-visible,a:focus-visible", markup)
+        self.assertIn("media.controls=true", markup)
+        self.assertIn("media.alt=ad.name", markup)
+        self.assertIn("Learn more about '+ad.name+' (opens in a new tab)", markup)
+
 if __name__=="__main__": unittest.main()
