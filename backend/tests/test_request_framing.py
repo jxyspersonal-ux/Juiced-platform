@@ -103,9 +103,9 @@ class RequestFramingTests(unittest.TestCase):
 
     def test_slow_drip_body_exceeds_total_deadline(self):
         request = (
-            b"POST /api/v1/admin/locations HTTP/1.1\\r\\n"
-            b"Host: localhost\\r\\nContent-Length: 20\\r\\n"
-            b"Content-Type: application/json\\r\\nConnection: close\\r\\n\\r\\n"
+            b"POST /api/v1/admin/locations HTTP/1.1\r\n"
+            b"Host: localhost\r\nContent-Length: 20\r\n"
+            b"Content-Type: application/json\r\nConnection: close\r\n\r\n"
         )
         with socket.create_connection(self.address, timeout=2) as client:
             client.settimeout(2)
