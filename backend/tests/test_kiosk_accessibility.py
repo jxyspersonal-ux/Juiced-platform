@@ -38,5 +38,12 @@ class KioskAccessibilityTests(unittest.TestCase):
         self.assertIn("media.alt=ad.name", self.html)
         self.assertIn("opens in a new tab", self.html)
 
+    def test_ad_rotation_never_removes_focused_media_or_link(self):
+        self.assertIn("panel.addEventListener('focusin'", self.html)
+        self.assertIn("panel.addEventListener('focusout'", self.html)
+        self.assertIn("panel.matches(':focus-within')", self.html)
+        self.assertIn("if(!panel.matches(':focus-within'))showNext()", self.html)
+        self.assertIn("rotationDelay*1000", self.html)
+
 if __name__ == "__main__":
     unittest.main()
