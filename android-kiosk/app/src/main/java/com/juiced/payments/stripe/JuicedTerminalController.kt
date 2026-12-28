@@ -56,15 +56,21 @@ class JuicedTerminalController(
             listener("Disconnect the current reader before starting discovery.")
             return
         }
-        val readerKind = if (simulated) "simulated" else "physical Bluetooth"
-        listener("Searching for Stripe's $readerKind reader…")
+        val readerKind = if (simulated) "simulated" else "physical Stripe Reader M2"
+        listener("Searching for Stripe's $readerKind…")
         discoveryCancelable = Terminal.getInstance().discoverReaders(
             DiscoveryConfiguration.BluetoothDiscoveryConfiguration(timeout = 20, isSimulated = simulated),
             object : DiscoveryListener {
                 override fun onUpdateDiscoveredReaders(readers: List<Reader>) {
-                    val candidate = readers.firstOrNull { it.isSimulated == simulated }
+                    val candidate = readers.firstOrNull {
+                        ReaderDiscoveryPolicy.accepts(
+                            isSimulated = it.isSimulated,
+                            deviceTypeName = it.deviceType.name,
+                            simulatedDiscovery = simulated
+                        )
+                    }
                     if (candidate == null) {
-                        listener("No $readerKind reader found yet.")
+                        listener("No $readerKind found yet.")
                         return
                     }
                     listener("Reader found: ${candidate.label ?: candidate.deviceType.name}. Connecting…")
