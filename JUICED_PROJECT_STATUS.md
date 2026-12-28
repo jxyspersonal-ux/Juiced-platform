@@ -487,3 +487,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/scripts/check_customer_rental_idempotency_migration.py` and `backend/tests/test_customer_rental_idempotency_migration_preflight.py` on branch `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** Commits `c745b94b7007307446fc5d26b4179b804dd1025d` and `9e80b49a19fc1adf22fb31b6c83c5117d6b93449`; existing draft PR #117.
 - **Progress impact:** No weighted area or overall completion increase pending exact-head CI and integration review. Official overall remains 60.1%; physical acceptance remains 0%.
+
+## Session record — PR #117 migration-preflight regression-test review (revision 024)
+
+- **Task:** Re-review the current customer-rental idempotency migration preflight patch after earlier schema-hardening findings.
+- **Responsible area:** Backend & API; QA & security; database migration readiness.
+- **Status:** Review completed; one stale review comment corrected after confirming the latest patch includes the requested regression tests.
+- **Completion evidence:** Re-fetched canonical status revision 023 and PR #117. The current PR head is `9e80b49a19fc1adf22fb31b6c83c5117d6b93449`. The implementation now rejects nullable required columns and validates lookup-index name-to-column mappings. The current test patch includes `test_preflight_rejects_nullable_station_idempotency_columns` and `test_preflight_rejects_lookup_indexes_with_wrong_columns`, alongside missing-table, uniqueness, and missing-index cases. An earlier comment claiming these two regression tests were absent was based on a stale/truncated patch view; a correction was posted in PR conversation comment `8138139900` asking the author to disregard that stale request.
+- **Tests performed:** Read-only inspection of the latest PR #117 diff and review timeline; fetched GitHub Actions runs for exact head `9e80b49a19fc1adf22fb31b6c83c5117d6b93449`.
+- **Test results:** Backend workflow `52218431119` is queued on the exact current head. No pass is claimed and no tests were run locally. PR #117 remains draft/open. Companion migration-parity PR #27 and station-isolation PR #25 still require their own exact-head review and CI reconciliation before Issue #20 can be considered complete.
+- **Remaining dependencies:** Await exact-head workflow `52218431119`; review the current heads and migration/ORM parity of PR #27 and station-isolation coverage in PR #25; reconcile the full Issue #20 acceptance criteria before closure. Do not apply migration 0007 to a deployed database as part of this task.
+- **Physical testing required:** No. Review and CI observation only. No database mutation, deployment, Stripe call, UART access, serial write, hardware dispatch, or physical battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review correction comment `8138139900` on draft PR #117; canonical status update committed to `main`, revision 024.
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1%; physical acceptance remains 0%.
