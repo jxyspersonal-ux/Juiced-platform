@@ -117,7 +117,14 @@ def restore_to_new_target(backup,target):
         checks=verify(temp)
         if _sha(temp) != manifest["sha256"]:
             raise ValueError("Restored copy checksum differs from verified backup manifest")
-        os.chmod(temp,0o600); os.replace(temp,target)
+        os.chmod(temp,0o600)
+        # temp is created in target.parent, so this is a same-filesystem
+        # atomic create-if-absent publication. Unlike os.replace(), os.link()
+        # cannot overwrite a destination created after the earlier exists()
+        # check. If hard links are unavailable, fail closed and preserve temp
+        # cleanup rather than falling back to an overwriting operation.
+        os.link(temp,target)
+        temp.unlink()
         return {**checks,"restored_to":str(target),"size_bytes":target.stat().st_size,"sha256":_sha(target)}
     except Exception: temp.unlink(missing_ok=True); raise
 
