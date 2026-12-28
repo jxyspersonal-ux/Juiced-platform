@@ -52,7 +52,7 @@ class MediaQuotaExceeded(ValueError):
 
 def _reject_trailing_image_payload(raw: bytes, mime: str) -> None:
     # Reject bytes appended after the actual image container.
-    if mime == "image/jpeg" and not raw.endswith(b"\\xff\\xd9"):
+    if mime == "image/jpeg" and not raw.endswith(b"\xff\xd9"):
         raise MediaValidationError("JPEG must end at its EOI marker")
     if mime == "image/gif" and not raw.endswith(b";"):
         raise MediaValidationError("GIF must end at its trailer marker")
@@ -255,7 +255,7 @@ def save_media_upload(raw: bytes, mime: str, folder: Path,
         metadata["filename"] = filename
         try:
             _atomic_write(media_path, raw)
-            _atomic_write(metadata_path, (json.dumps(metadata, sort_keys=True) + "\\n").encode())
+            _atomic_write(metadata_path, (json.dumps(metadata, sort_keys=True) + "\n").encode())
         except Exception:
             for path in (media_path, metadata_path):
                 try:
