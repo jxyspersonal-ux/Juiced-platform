@@ -264,3 +264,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** No runtime files changed by this review; inspected `backend/dashboard.html`, `backend/tests/test_dashboard_safe_rendering.py`, and `docs/DASHBOARD_SAFE_RENDERING.md`.
 - **Git commit / PR:** Inline/general review on draft PR #84: https://github.com/jxyspersonal-ux/Juiced-platform/pull/84 (review ID `6525657975`). Status update committed separately to `main`.
 - **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; this is a review finding, not an implemented or verified fix.
+
+
+## Session record — PR #116 partial-record hardening and exact-head CI restart (revision 012)
+
+- **Task:** Recheck the Android Keystore credential-store review finding and follow the PR author's corrective commit through exact-head CI.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Review finding addressed in source and focused tests added; exact-head Android CI is running.
+- **Completion evidence:** Re-fetched canonical status from `main` at blob `b4c98b839a605a5479307a987215205982bba8e6`, revision 011, preserving the concurrent privacy-dispute documentation record in PR #118. PR #116 advanced from prior head `1751cbffc758f0ab821d00a31282dad8358ec702` to `5760c8175444507976139f2009b4c79506f13b36`. Inspected the new diff: `DeviceCredentialStore.load()` now treats either missing IV or missing ciphertext as an incomplete record, calls `clear()`, and returns null. Added instrumentation tests for both missing-ciphertext/remaining-IV and missing-IV/remaining-ciphertext cases, asserting preference cleanup and Keystore alias removal. This directly addresses review finding `6525647105`.
+- **Tests performed:** Read PR #116 exact current diff, current head metadata, and exact-head Actions runs. The previous run `52217683752` on the superseded head was cancelled while emulator smoke testing; it is not a pass. New run `52218021039` is in progress on the corrected head.
+- **Test results:** PR #116 current-head run `52218021039` has started; only Gradle setup was in progress at the latest check, so no test pass is claimed. PR #107 run `52216827133` passed on exact head `293a4287aced8521c3183581fd3884bc99a48db2`, including emulator smoke test and instrumentation report upload. PR #114 run `52217851871` passed on exact head `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9`, including backend tests, real HTTP station API smoke test, backend container build and Docker Compose validation.
+- **Remaining dependencies:** Await PR #116 run `52218021039` and review its complete job result. PR #107 remains open/draft and stacked on PR #111; PR #116 remains open/draft. Full station credential security still requires backend station isolation/revocation, migration rollout, and physical TS58 Android 10 validation.
+- **Physical testing required:** No for source review and emulator CI. No real station credential was provisioned; no Bluetooth reader connection, Stripe API call, live charge, UART access, serial write, battery release, deployment, or physical test occurred. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session; PR #116 source changes were authored by the existing PR owner.
+- **Git commit / PR:** Existing PR #116, current head `5760c8175444507976139f2009b4c79506f13b36`; canonical status update on `main`.
+- **Progress impact:** No weighted completion increase until exact-head CI completes and the test slice is reviewed. Official overall remains 60.1%; physical acceptance remains 0%.
