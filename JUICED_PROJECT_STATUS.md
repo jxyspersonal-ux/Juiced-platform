@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 009  
+**Status revision:** 010  
 **Last updated:** 2026-12-28 03:36 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -219,3 +219,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Canonical status update on `main`; verify commit SHA and resulting file content after update.
 - **Progress impact:** No completion increase. Official weighted completion remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — PR #107 exact-head Android CI completion (revision 010)
+
+- **Task:** Verify the completed Android emulator/instrumentation workflow for the stacked physical Reader M2 discovery-gate test PR.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Exact-head CI passed; PR remains open/draft and stacked on PR #111.
+- **Completion evidence:** Re-fetched canonical status from `main` at blob `85557bd2a04eb00652e552e029df4ed160afa875`, revision 009. Queried workflow run `52216827133` for PR #107 exact head `293a4287aced8521c3183581fd3884bc99a48db2`; the run is completed with conclusion `success`. Inspected all job steps, including TS58 native ABI/debug APK build, protocol unit tests, artifact upload, Android emulator smoke test, instrumentation report upload, and job cleanup; every step completed successfully.
+- **Tests performed:** Read exact-head workflow run metadata and job/step results. No physical Bluetooth discovery, Stripe API call, reader connection, live payment, UART access, serial write, or battery release was performed.
+- **Test results:** Android workflow `52216827133` passed on exact PR #107 head `293a4287aced8521c3183581fd3884bc99a48db2`. This verifies the test branch on its exact source head; PR #107 remains stacked on PR #111 and is not merged. PR #116 Android run `52217683752` remains in progress on head `1751cbffc758f0ab821d00a31282dad8358ec702`. PR #114 backend run `52217851871` passed on exact head `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9`.
+- **Remaining dependencies:** PR #116 emulator workflow and the outstanding partial-record cleanup review finding remain. PR #107 still requires review/integration with its base PR #111; no production or physical acceptance claim is made.
+- **Physical testing required:** No for emulator CI. Physical Reader M2 connection validation and TS58 battery hardware acceptance remain separate and gated. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Canonical status update on `main`; verify resulting commit SHA and file content.
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1%; passing stacked CI is evidence for this test slice, not a merged end-to-end feature.
