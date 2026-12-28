@@ -1265,3 +1265,35 @@ def test_admin_operations_status_uses_configured_thresholds_and_omits_station_id
     serialized = response.text
     assert "PRIVATE-STATION-DID" not in serialized
     assert "Private Venue" not in serialized
+
+def test_admin_operations_status_falls_back_for_malformed_and_empty_thresholds(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    monkeypatch.setenv("JUICED_HEARTBEAT_TIMEOUT_SECONDS", "30s")
+    monkeypatch.setenv("JUICED_STALE_HEARTBEAT_MULTIPLIER", "")
+    monkeypatch.setenv("JUICED_UNRESOLVED_RENTAL_ALERT_SECONDS", "not-a-number")
+
+    response = c.get("/api/v1/admin/operations/status", headers=admin)
+    assert response.status_code == 200, response.text
+    assert response.json()["thresholds"] == {
+        "heartbeat_timeout_seconds": 90,
+        "stale_heartbeat_multiplier": 2,
+        "unresolved_rental_age_seconds": 300,
+    }
+
+
+def test_admin_operations_status_clamps_thresholds_to_safe_bounds(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    monkeypatch.setenv("JUICED_HEARTBEAT_TIMEOUT_SECONDS", "-1")
+    monkeypatch.setenv("JUICED_STALE_HEARTBEAT_MULTIPLIER", "999999")
+    monkeypatch.setenv("JUICED_UNRESOLVED_RENTAL_ALERT_SECONDS", "999999999")
+
+    response = c.get("/api/v1/admin/operations/status", headers=admin)
+    assert response.status_code == 200, response.text
+    assert response.json()["thresholds"] == {
+        "heartbeat_timeout_seconds": 15,
+        "stale_heartbeat_multiplier": 10,
+        "unresolved_rental_age_seconds": 86400,
+    }
+
