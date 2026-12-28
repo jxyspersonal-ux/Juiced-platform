@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 077  
-**Last updated:** 2026-12-28 04:00:43 UTC
+**Status revision:** 078  
+**Last updated:** 2026-12-28 04:02:39 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1173,8 +1173,8 @@ This is the task-level execution board requested by the project owner. Each majo
 - B8 Implement an immutable, idempotent refund/dispute/reversal adjustment ledger — **IN PROGRESS**; PR #97 and Issue #95; migration and accounting acceptance remain.
 
 ### EPIC C — Backend, API, and database reliability
-- C1 Enforce route inventory, authentication, and OpenAPI request/response contract checks — **VERIFIED IN OPEN PR**; PR #122 current head `6d575af429fb870c56cafbe820a4696cfe2e28cf` passed exact-head workflow `52220635616` (63 backend regression/contract tests). Admin/public security declarations, route inventory, required path parameters, response-code shape, Idempotency-Key/retry behavior, and 501/409 placeholders are asserted. PR remains open/draft.
-- C2 Finish field-level request/response schemas and observed-status conformance for every route — **IN PROGRESS**; PR #122 exact-head workflow `52220635616` passed after adding request/response schemas and assertions for location creation, machine registration, and pricing upsert (including required fields, bounds, and 400/404/409 responses). Extend coverage to remaining routes and tie documented statuses to observed runtime behavior; Issue #55 remains open.
+- C1 Enforce route inventory, authentication, and OpenAPI request/response contract checks — **VERIFIED IN OPEN PR**; PR #122 current head `acbde03f0bad28cb9ada2a3682d21de09b7e7105` passed exact-head workflow `52221091648` (64 backend regression/contract tests). Admin/public security declarations, route inventory, required path parameters, response-code shape, Idempotency-Key/retry behavior, and payment/return placeholder assertions are present. PR remains open/draft.
+- C2 Finish field-level request/response schemas and observed-status conformance for every route — **IN PROGRESS**; PR #122 current head `acbde03f0bad28cb9ada2a3682d21de09b7e7105` passed workflow `52221091648` with 64 tests. Field-level request/response schemas and assertions now cover location creation, machine registration, pricing upsert, customer creation, campaign creation, and inventory status updates, including validated required fields, bounds/enums, response shapes, and documented 400/404/409 cases. Remaining API routes and observed-runtime status comparisons are still open under Issue #55.
 - C3 Add configurable rate limits and abuse controls to public quote/rental endpoints — **IN PROGRESS**; PR #72.
 - C4 Reject ambiguous HTTP request framing and bound request-body reads — **IN PROGRESS**; PR #70; verify adversarial regression coverage.
 - C5 Separate process liveness from database readiness — **VERIFIED IN OPEN PR**; PR #114 backend checks passed; merge and deployment behavior remain to be accepted.
@@ -1573,3 +1573,17 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Canonical status update on `main`; commit SHA to be verified after write.
 - **Progress impact:** No weighted area or overall completion increase. The five workflows validate open PR heads and do not constitute merged-main or full acceptance. Official overall remains 60.1%.
+
+## Session record — C2 customer, campaign, and inventory contract expansion (revision 078)
+
+- **Task ID:** C2 — field-level request/response schemas and observed-status contract coverage; six representative customer/admin create-update routes now have focused schema assertions, broader route coverage remains in progress.
+- **Responsible area:** Backend & API; QA & security; Dashboard & business features.
+- **Status:** Additional OpenAPI schemas and regression assertions committed to existing draft PR #122 branch; exact-head CI passed.
+- **Completion evidence:** Re-fetched canonical revision 077 before update. Confirmed PR #122 remained open/draft, unassigned, and at head `6d575af429fb870c56cafbe820a4696cfe2e28cf` before edits. Compared the active handler branches in `backend/app.py` with the OpenAPI contract. Added customer-create request/response schemas with the handler's customer_ref/name/email/phone limits and 201/400/409 behavior. Added campaign-create request/response schemas for name, supported creative types, HTTPS or uploaded creative URLs, target URLs, duration bounds, optional scheduling strings, up to 500 machine targets, allowed statuses, and 201/400/404 behavior. Added inventory-status request/response schemas for the allowed inventory states and the invariant `hardware_control_enabled: false`; documented 200/400/404 outcomes. Avoided asserting ISO date-time validation for campaign timestamps because the handler currently treats them as strings and compares them lexically rather than parsing them.
+- **Tests performed:** Added `test_customer_campaign_and_inventory_admin_contracts_match_handler` to `backend/tests/test_openapi_contract.py`, checking requestBody refs, required fields, length limits, enums, bounds, response refs, error statuses, and hardware-disabled invariant. Ran exact-head backend workflow `52221091648` and inspected its job and log summary.
+- **Test results:** Workflow `52221091648` completed SUCCESS on exact PR #122 head `acbde03f0bad28cb9ada2a3682d21de09b7e7105`; all 64 backend regression/OpenAPI contract tests passed. New customer/campaign/inventory contract test passed. PR #122 remains open/draft; this is verified in an open PR, not merged-main completion.
+- **Remaining dependencies:** Continue C2 across other route schemas and observed-runtime status conformance, especially location update, machine assignment, bank assignment, ad-events, maintenance/support, reports, customer history, and remaining payment/admin routes. Issue #55 remains open. Preserve existing PR dependencies and avoid duplicating route implementations owned by other PRs.
+- **Physical testing required:** No. OpenAPI documentation and automated backend tests only. No credentials exposed, no payment, no serial access/writes, no hardware dispatch, no battery release, and no production deployment. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/openapi.yaml` and `backend/tests/test_openapi_contract.py` on PR #122 branch; this canonical status file on main.
+- **Git commit / PR:** OpenAPI commits `0b3eae1dbfbc7d8e4adb48574641534166b63172` and `5d7b239a02b771d99e046ce7f079970253548ca7`; test commit/current head `acbde03f0bad28cb9ada2a3682d21de09b7e7105`; PR #122; workflow `52221091648`; job `161486935955`; Issue #55 progress comment `8138574097`.
+- **Progress impact:** No weighted area or overall completion increase. C2 remains partial and PR #122 remains open/draft. Official overall remains 60.1%; physical acceptance remains 0%.
