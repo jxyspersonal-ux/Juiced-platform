@@ -468,10 +468,12 @@ class FlowTests(unittest.TestCase):
 
 
     def test_inventory_reconciliation_records_missing_unexpected_and_duplicate_observations(self):
-        req("/api/v1/admin/banks/register",{"serial_number":"REC-A","model":"TP6000","machine_code":"TEST-01","slot_number":31})
-        req("/api/v1/admin/banks/register",{"serial_number":"REC-B","model":"TP6000","machine_code":"TEST-01","slot_number":32})
+        s,machine=req("/api/v1/admin/machines/register",{"public_code":"REC-ONLY-01","display_name":"Reconciliation Test"})
+        self.assertEqual(s,201)
+        req("/api/v1/admin/banks/register",{"serial_number":"REC-A","model":"TP6000","machine_code":"REC-ONLY-01","slot_number":31})
+        req("/api/v1/admin/banks/register",{"serial_number":"REC-B","model":"TP6000","machine_code":"REC-ONLY-01","slot_number":32})
         s,result=req("/api/v1/admin/inventory/reconciliations",{
-            "machine_code":"TEST-01","actor_ref":"operator-1","reason":"Opening stock count",
+            "machine_code":"REC-ONLY-01","actor_ref":"operator-1","reason":"Opening stock count",
             "observed_serials":["REC-A","REC-A","REC-C"]
         })
         self.assertEqual(s,201)
