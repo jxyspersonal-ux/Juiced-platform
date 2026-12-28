@@ -97,8 +97,10 @@ class FlowTests(unittest.TestCase):
         (folder/filename).unlink(missing_ok=True); (folder/(filename.rsplit(".",1)[0]+".json")).unlink(missing_ok=True)
 
     def test_admin_media_upload_rejects_malformed_image_and_mime_mismatch(self):
-        for mime,payload in (("image/png",b"\\x89PNG\\r\\n\\x1a\\nnot-a-png"),
-                             ("image/jpeg",b"\\x89PNG\\r\\n\\x1a\\nnot-a-jpeg")):
+        malformed=b"\\x89PNG\\r\\n\\x1a\\nnot-a-png"
+        image=Image.new("RGB",(2,2),(1,2,3)); buffer=io.BytesIO(); image.save(buffer,format="PNG")
+        valid_png=buffer.getvalue()
+        for mime,payload in (("image/png",malformed),("image/jpeg",valid_png)):
             request=urllib.request.Request(BASE+"/api/v1/admin/ads/upload",data=payload,headers={"Content-Type":mime},method="POST")
             with self.assertRaises(urllib.error.HTTPError) as raised:
                 urllib.request.urlopen(request)
