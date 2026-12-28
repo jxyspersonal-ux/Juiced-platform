@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 54  
-**Last updated:** 2026-12-28 03:47:00 UTC
+**Status revision:** 055  
+**Last updated:** 2026-12-28 03:47 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1005,3 +1005,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Existing PR #64; exact-head workflow `52219267625`; canonical status update on `main`, revision 54.
 - **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; a CI pass does not cover the remaining restore failure path or host-level backup operations.
+
+
+## Session record — PR #64 exact-head restore race CI passed (revision 055)
+
+- **Task:** Verify the atomic no-clobber restore publication fix and deterministic concurrent-target regression test.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Completed code change and exact-head automated verification; PR remains open/draft pending separate operational acceptance.
+- **Completion evidence:** Re-fetched canonical status revision 054 after a 409 conflict, preserving the intervening update. Confirmed PR #64 current head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`. Restore now uses same-directory atomic `os.link(temp, target)` create-if-absent publication; there is no overwrite fallback. The new deterministic regression creates a competing target immediately before publication and verifies the competing bytes remain intact and the temporary restore file is cleaned.
+- **Tests performed:** Queried exact-head workflow run `52219264882` and all job steps; also checked implementation commit run `52219261176`; reviewed final PR head and source.
+- **Test results:** Both workflows succeeded. Current PR-head run `52219264882` passed the backup/restore rehearsal test step on `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`. Implementation-only run `52219261176` also passed on `05281c46e46219233786f6479277c5a0e1764b88`. Automated CI evidence only; no production restore was performed.
+- **Remaining dependencies:** Issue #51 still requires an explicit backup cadence and operator failure-notification/monitoring contract for the selected deployment host. Existing review notes ask for either a concrete configured scheduler/alert path or an explicit deployment prerequisite that remains open until tested. PR #64 remains open/draft and requires final review/base/merge readiness.
+- **Physical testing required:** No. Disposable SQLite backup/restore automation only. No live database restore, payments, hardware, serial writes, battery release, or deployment. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/backup.py` and `backend/tests/test_backup.py` on PR #64 branch; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Implementation `05281c46e46219233786f6479277c5a0e1764b88`; test/current head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`; PR #64. CI runs `52219261176` and `52219264882`. Verification comment ID `8138269268`.
+- **Progress impact:** No weighted area or overall percentage increase. This closes one code-level acceptance defect, but PR remains unmerged and the scheduler/alert prerequisite is unresolved. Official overall remains 60.1%.
