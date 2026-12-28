@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 52  
-**Last updated:** 2026-12-28 03:46:00 UTC
+**Status revision:** 053  
+**Last updated:** 2026-12-28 03:46 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -945,3 +945,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Review comment `8138263258` on PR #64; canonical status update on `main`, revision 52.
 - **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; an open PR and passing existing CI do not establish recovery acceptance.
+
+
+## Session record — PR #64 atomic restore no-clobber publication (revision 053)
+
+- **Task:** Close the restore-target time-of-check/time-of-use overwrite race in the existing SQLite backup/restore PR.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Implementation and deterministic regression test committed to the existing PR branch; exact-head CI queued.
+- **Completion evidence:** Re-fetched canonical status revision 052, confirmed PR #64 still targeted `main` from `ops/sqlite-backup-restore-v2` at prior head `53b2ead31543a69bb07b2c3cb6ddc3c51378758c`, then committed to that branch. Restore publication now uses same-directory `os.link(temp, target)`, which atomically creates the target only if absent. It cannot overwrite a target created after the initial existence check. No unsafe replace fallback is used; unsupported hard-link filesystems fail closed. Added a deterministic test that creates a competing destination immediately before `os.link`, verifies `FileExistsError`, preserves the competing file bytes, and confirms temporary restore cleanup.
+- **Tests performed:** Reviewed the exact current PR branch source and test file; fetched the updated PR head and exact-head workflow run records; posted implementation summary on PR #64.
+- **Test results:** No pass claimed yet. SQLite backup/restore workflow runs `52219261176` (implementation commit `05281c46e46219233786f6479277c5a0e1764b88`) and `52219264882` (test commit/current PR head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`) were queued at the time of this status update.
+- **Remaining dependencies:** Await and inspect exact-head run `52219264882`; verify all steps and regression test. Issue #51 scheduler cadence and operator failure-alert path remain a deployment prerequisite and must be addressed/documented separately. PR #64 remains open/draft; review and base/merge readiness remain pending.
+- **Physical testing required:** No. Disposable SQLite restore race test only. No production database restore, payment, hardware, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/backup.py`, `backend/tests/test_backup.py` on PR #64 branch; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Implementation commit `05281c46e46219233786f6479277c5a0e1764b88`; test commit `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`; PR #64. PR comment ID `8138269268`.
+- **Progress impact:** No weighted area or overall completion increase pending exact-head CI and review. Official overall remains 60.1%.
