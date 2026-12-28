@@ -58,3 +58,31 @@ The backend's JUICED_LOCAL_HARDWARE_ENABLED flag is false by default. When expli
 ### Recovered BW serial workflow
 
 The vendor APK queues BW order strings, avoids duplicates, caps the queue at 100, and sends the head item as BW,<epoch-seconds>,<queued-order>, through command ID 0. It schedules retries at 3-second intervals and processes BW responses to finish queue entries. JUICED has a payload builder for this message, but the order schema and physical controller action are not yet verified; command ID 0 remains disabled by default.
+
+
+## Explicit API environment configuration
+
+The APK no longer contains a default Render API host. Every distributable build must provide both an environment name and an HTTPS API base URL. The selected environment and hostname are shown on the diagnostic screen; credentials are never part of BuildConfig.
+
+Examples:
+
+```bash
+# Local HTTPS development backend
+gradle -p android-kiosk :app:verifyJuicedApiEnvironment :app:assembleDebug \
+  -PjuicedEnvironment=local \
+  -PjuicedApiBaseUrl=https://localhost:8443
+
+# Staging: use only the staging host explicitly approved for the TS58
+gradle -p android-kiosk :app:verifyJuicedApiEnvironment :app:assembleDebug \
+  -PjuicedEnvironment=staging \
+  -PjuicedApiBaseUrl=https://<approved-staging-host>
+
+# Production: separate explicit production configuration
+gradle -p android-kiosk :app:verifyJuicedApiEnvironment :app:assembleRelease \
+  -PjuicedEnvironment=production \
+  -PjuicedApiBaseUrl=https://<approved-production-host>
+```
+
+The same values can be supplied as `JUICED_ENVIRONMENT` and `JUICED_API_BASE_URL`. Gradle properties take precedence over environment variables. The verification task rejects missing configuration, non-HTTPS hosts, embedded URL credentials, and the previously hardcoded `juiced-api-5pii.onrender.com` host for staging. CI uses a clearly labeled non-routable `ci.invalid` host for compile/smoke tests; the disposable HTTPS backend used by instrumentation tests remains supplied separately through the test-runner arguments.
+
+**Staging host confirmation remains an operator gate:** the prior conversation did not contain an explicit user confirmation of the canonical staging URL, so this change intentionally does not substitute the assistant-recommended `juiced-stripe-staging.onrender.com` host as fact. The staging APK must be built with the host confirmed by the operator.
