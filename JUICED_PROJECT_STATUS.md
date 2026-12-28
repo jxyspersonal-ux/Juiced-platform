@@ -1784,3 +1784,10 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** This canonical status update on `main`; commit SHA returned by GitHub after update.
 - **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session addendum — migration sequence collision confirmed (revision 091)
+
+- **Finding:** PR #90's branch contains `0007_machine_hardware_identity.sql`, while the active `integration/pricing-webhook-safe` branch contains `0007_customer_rental_requests.sql`. Both are distinct, non-idempotent migration 0007 files. The active branch's ORM model includes `CustomerRentalRequest` but does not include the hardware identity columns; the PR #90 branch's migration adds `hardware_model` and `hardware_serial_number` plus a unique serial index. PR #90 targets `work/ts58-independent-hardware-probe`, is reported non-mergeable, and is not a direct child of the active integration branch. Do not merge or renumber blindly: establish a single ordered migration ledger and reconcile the hardware identity schema with the rental idempotency migration first.
+- **Issue relationship:** Issue #19 remains open. PR #90 addresses the migration instructions/preflight, but its current branch layout does not safely resolve the active branch's 0007 naming collision.
+- **Impact:** No runtime changes and no percentage increase. No database was migrated or mutated. Physical testing remains NO-GO.
