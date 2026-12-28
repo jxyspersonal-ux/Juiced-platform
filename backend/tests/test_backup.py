@@ -94,20 +94,19 @@ class BackupRestoreTests(unittest.TestCase):
         real_connect = sqlite3.connect
         calls = 0
 
-        class FailingBackupConnection:
+        class FailingSourceConnection(sqlite3.Connection):
             def backup(self, *_args, **_kwargs):
                 raise RuntimeError("injected online backup failure")
-
-            def close(self):
-                pass
 
         def connect_with_injected_failure(database, *args, **kwargs):
             nonlocal calls
             calls += 1
             if calls == 1:
-                return real_connect(database, *args, **kwargs)
+                return real_connect(
+                    database, *args, factory=FailingSourceConnection, **kwargs
+                )
             Path(database).write_bytes(b"partial backup")
-            return FailingBackupConnection()
+            return real_connect(database, *args, **kwargs)
 
         with patch("backup.sqlite3.connect", side_effect=connect_with_injected_failure):
             with self.assertRaisesRegex(RuntimeError, "injected online backup failure"):
