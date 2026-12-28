@@ -179,7 +179,7 @@ class JuicedApi(
     }
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://juiced-api-5pii.onrender.com"
+        const val DEFAULT_BASE_URL = com.juiced.payments.BuildConfig.JUICED_API_BASE_URL
     }
 
     /** Keep this client alive for the process lifetime: Terminal retains its token provider. */
