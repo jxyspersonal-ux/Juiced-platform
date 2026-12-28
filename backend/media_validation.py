@@ -293,13 +293,15 @@ def cleanup_orphaned_media(folder: Path, referenced_urls: set[str],
     if not folder.exists():
         return []
     now_value = datetime.now(timezone.utc).timestamp() if now_timestamp is None else now_timestamp
-    referenced_names = {
-        Path(urlparse(value).path).name for value in referenced_urls
-        if urlparse(value).path.startswith("/uploads/ads/")
-    }
     candidates = []
     allowed_suffixes = {".jpg", ".png", ".webp", ".gif", ".mp4", ".webm", ".pdf"}
     with media_storage_lock(folder):
+        if callable(referenced_urls):
+            referenced_urls = referenced_urls()
+        referenced_names = {
+            Path(urlparse(value).path).name for value in referenced_urls
+            if urlparse(value).path.startswith("/uploads/ads/")
+        }
         for media_path in folder.iterdir():
             if media_path.is_symlink() or not media_path.is_file():
                 continue
