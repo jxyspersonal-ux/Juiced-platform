@@ -100,7 +100,7 @@ class CustomerRentalUiTest {
         assertEquals("POST", request.method)
         assertEquals("/api/v1/device/rentals", request.path)
         val body = request.body.readUtf8()
-        assertTrue(body, body.contains(""""plan_id":"1_hour""""))
+        assertTrue(body, body.contains(""""plan_id":"2_hours""""))
         assertFalse("Client must not submit a price: $body", body.contains("amount_minor"))
         assertFalse("Client must not submit a price: $body", body.contains("price"))
         assertTrue(request.getHeader("Idempotency-Key").orEmpty().length >= 8)
