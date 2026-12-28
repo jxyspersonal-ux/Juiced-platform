@@ -14,6 +14,8 @@ REQUIRED_COLUMNS = {
     "rental_id",
     "created_at",
 }
+REQUIRED_NOT_NULL_COLUMNS = REQUIRED_COLUMNS - {"id"}
+REQUIRED_PRIMARY_KEY_COLUMNS = {"id"}
 REQUIRED_UNIQUE_COLUMNS = {"station_did", "idempotency_key"}
 REQUIRED_INDEXES = {
     "ix_customer_rental_requests_station_did": {"station_did"},
@@ -37,13 +39,18 @@ def schema_problems(bind):
 
     nullable_columns = sorted(
         name
-        for name in REQUIRED_COLUMNS.intersection(column_metadata)
+        for name in REQUIRED_NOT_NULL_COLUMNS.intersection(column_metadata)
         if column_metadata[name].get("nullable", True)
     )
     if nullable_columns:
         problems.append(
             "required columns must be NOT NULL: " + ", ".join(nullable_columns)
         )
+
+    primary_key = inspector.get_pk_constraint(TABLE)
+    primary_key_columns = set(primary_key.get("constrained_columns") or [])
+    if primary_key_columns != REQUIRED_PRIMARY_KEY_COLUMNS:
+        problems.append("primary key must be on id")
 
     unique_constraints = inspector.get_unique_constraints(TABLE)
     has_station_key_constraint = any(
