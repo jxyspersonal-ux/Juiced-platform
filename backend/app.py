@@ -172,6 +172,15 @@ class Handler(BaseHTTPRequestHandler):
             self.require_admin(path)
             if path == "/health":
                 return self.send_json(200, {"service":"juiced-api","status":"ok","hardware_enabled":HARDWARE_ENABLED})
+            if path == "/readyz":
+                try:
+                    # Readiness is intentionally read-only: never initialize, migrate,
+                    # seed, or otherwise mutate the database from a health probe.
+                    with db() as c:
+                        c.execute("SELECT 1").fetchone()
+                except sqlite3.Error:
+                    return self.send_json(503, {"service":"juiced-api","status":"not_ready"})
+                return self.send_json(200, {"service":"juiced-api","status":"ready"})
             if path.startswith("/api/v1/rentals/"):
                 rid = path.rsplit("/",1)[-1]
                 with db() as c: r = c.execute("SELECT id rental_id,status,amount_minor,currency,machine_id,duration_minutes,created_at,paid_at,returned_at FROM rentals WHERE id=?", (rid,)).fetchone()
