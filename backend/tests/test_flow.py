@@ -407,6 +407,36 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(s,201); self.assertEqual(e['amount_minor'],300); self.assertEqual(e['status'],'quoted')
         self.assertIn('not connected',e['note'])
 
+    def test_location_revenue_is_not_multiplied_by_multiple_power_banks(self):
+        s,loc=req('/api/v1/admin/locations',{'name':'Revenue Fanout Venue'})
+        self.assertEqual(s,201)
+        s,m=req('/api/v1/admin/machines/register',{'public_code':'REV-FANOUT-1','display_name':'Revenue Fanout Machine','location_id':loc['location_id']})
+        self.assertEqual(s,201)
+        for serial,slot in (('REV-BANK-1',1),('REV-BANK-2',2)):
+            s,_=req('/api/v1/admin/banks/register',{'serial_number':serial,'model':'TP6000','machine_code':'REV-FANOUT-1','slot_number':slot})
+            self.assertIn(s,(200,201))
+        for index in range(2):
+            s,q=req('/api/v1/rentals/quote',{'machine_id':m['machine_id'],'duration_minutes':30})
+            self.assertEqual(s,201)
+            s,r=req('/api/v1/rentals',{'quote_id':q['quote_id'],'customer_ref':'revenue-fanout'},{'Idempotency-Key':f'revenue-fanout-{index}'})
+            self.assertEqual(s,201)
+            event={'event_type':'payment.succeeded','rental_id':r['rental_id'],'payment_ref':f'rev-pay-{index}','event_ref':f'rev-event-{index}','amount_minor':600,'currency':'USD'}
+            raw=json.dumps(event,separators=(',',':'),sort_keys=True).encode()
+            sig=hmac.new(b'test-secret',raw,hashlib.sha256).hexdigest()
+            s,_=req('/api/v1/payments/webhooks/dev',event,{'X-JUICED-Signature':sig})
+            self.assertEqual(s,200)
+        s,report=req('/api/v1/admin/reports')
+        self.assertEqual(s,200)
+        report_location=next(x for x in report['locations'] if x['location_id']==loc['location_id'])
+        self.assertEqual(report_location['rental_count'],2)
+        self.assertEqual(report_location['gross_minor'],1200)
+        s,locations=req('/api/v1/admin/locations')
+        item=next(x for x in locations['items'] if x['id']==loc['location_id'])
+        self.assertEqual(item['machine_count'],1)
+        self.assertEqual(item['bank_count'],2)
+        self.assertEqual(item['rental_count'],2)
+        self.assertEqual(item['gross_minor'],1200)
+
     def test_overdue_preview_and_reports(self):
         s,o=req('/api/v1/admin/rentals/overdue-preview',{'expires_at':'2026-12-26T12:00:00Z','as_of':'2026-12-26T13:06:00Z','grace_minutes':5,'fee_minor':300,'interval_minutes':60,'cap_minor':900})
         self.assertEqual(s,200); self.assertEqual(o['preview']['fee_minor'],600)
