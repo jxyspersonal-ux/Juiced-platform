@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 048  
-**Last updated:** 2026-12-28 03:44:55 UTC
+**Status revision:** 049  
+**Last updated:** 2026-12-28 03:45:24 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -885,3 +885,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Review comment IDs `8138223556` and `8138238459` on PR #64; canonical status update on `main`, revision 048.
 - **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; an open PR and CI success do not establish production recovery acceptance.
+
+
+## Session record — PR #117 latest exact-head backend CI confirmation (revision 049)
+
+- **Task:** Verify the follow-up customer-rental idempotency and migration-preflight commit after the no-payment/no-dispatch assertions were added.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Exact-head backend CI passed; PR remains open/draft and merge/migration acceptance remains pending.
+- **Completion evidence:** Refreshed PR #117 and confirmed its new current head is `2f1f001bef5729dad4d9b6926f87d0e089912a13`, one commit ahead of the previously passing head. Workflow run `52219036347` is tied to this exact new SHA and completed successfully. Inspected all job steps: backend tests, real HTTP station API smoke test, backend container image build, Docker Compose validation, and Compose model check passed. The new commit added assertions that station-scoped customer rental creation leaves both rentals unpaid, without a payment-intent ID or DeviceCommand rows.
+- **Tests performed:** Compared previous and current PR heads; fetched exact-head Actions run and every job step; reviewed the new test diff and latest review discussion.
+- **Test results:** PR #117 backend CI `52219036347`: SUCCESS on exact head `2f1f001bef5729dad4d9b6926f87d0e089912a13`. This verifies automated backend tests and smoke/build checks, not deployed migration application or production hardware/payment behavior.
+- **Remaining dependencies:** Review migration-preflight compatibility with actual target database dialect/schema; coordinate the station-idempotency test's single ownership with PR #25 (the test is intentionally ported into #117 because #25 is stale/diverged); review and merge in dependency order. Do not apply migration 0007 to a deployed database until approved and preflighted.
+- **Physical testing required:** No for backend CI. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Existing PR #117; exact-head workflow `52219036347`; canonical status update on `main`, revision 049.
+- **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; CI success on an open PR is not merged release verification.
