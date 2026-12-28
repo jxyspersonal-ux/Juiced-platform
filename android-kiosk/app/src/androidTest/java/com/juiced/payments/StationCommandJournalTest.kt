@@ -195,6 +195,40 @@ class StationCommandJournalTest {
         assertTrue(outbox.pending().isEmpty())
     }
 
+    @Test fun eventOutboxPreservesEnqueueOrderAcrossRestartWhenIdsSortDifferently() {
+        val outbox = eventOutbox()
+        outbox.enqueue(sampleEvent("event-zzzzzzzz"))
+        outbox.enqueue(sampleEvent("event-aaaaaaaa"))
+
+        assertEquals(
+            listOf("event-zzzzzzzz", "event-aaaaaaaa"),
+            outbox.pending().map { it.eventId }
+        )
+
+        val restarted = StationEventOutbox(
+            InstrumentationRegistry.getInstrumentation().targetContext
+        )
+        assertEquals(
+            listOf("event-zzzzzzzz", "event-aaaaaaaa"),
+            restarted.pending().map { it.eventId }
+        )
+    }
+
+    @Test fun eventOutboxFailsClosedWhenLegacyEntryHasNoEnqueueSequence() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.getSharedPreferences("juiced_station_event_outbox_v1", 0).edit()
+            .clear()
+            .putString("event:event-legacy123", sampleEvent("event-legacy123").toString())
+            .commit()
+
+        try {
+            StationEventOutbox(context).pending()
+            fail("Expected missing enqueue sequence to fail closed")
+        } catch (_: IllegalStateException) {
+            // The old key-sorted queue cannot prove chronology; never silently reorder it.
+        }
+    }
+
     @Test fun corruptEventOutboxFailsClosed() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         context.getSharedPreferences("juiced_station_event_outbox_v1", 0).edit()
