@@ -178,7 +178,7 @@ class CheckoutPersistenceTest {
             loadCatalog(firstScenario, expectPending = false)
             server.enqueue(response(201, """{"rental_id":"rental-persist-restart-001","status":"awaiting_payment","amount_minor":600,"currency":"USD"}"""))
             onActivity(firstScenario) { button(it, "CREATE CUSTOMER RENTAL").performClick() }
-            waitForStatus(scenario, "Rental confirmed: rental-persist-restart-001")
+            waitForStatus(firstScenario, "Rental confirmed: rental-persist-restart-001")
             val createRequest = server.takeRequest(5, TimeUnit.SECONDS)!!
             savedKey = createRequest.getHeader("Idempotency-Key")!!
             savedRequestRentalId = org.json.JSONObject(createRequest.body.readUtf8()).getString("id")
