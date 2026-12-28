@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 010  
+**Status revision:** 011  
 **Last updated:** 2026-12-28 03:36 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -234,3 +234,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Canonical status update on `main`; verify resulting commit SHA and file content.
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1%; passing stacked CI is evidence for this test slice, not a merged end-to-end feature.
+
+
+## Session record — privacy dispute-coverage limitation documentation (revision 011)
+
+- **Task:** Document the known limitation in the customer privacy preview: unresolved Stripe disputes cannot currently be detected.
+- **Responsible area:** Backend/API; QA & security (privacy workflow).
+- **Status:** Completed documentation-only follow-up; draft PR opened and stacked on PR #88, which is itself stacked on PR #78.
+- **Completion evidence:** Reviewed the privacy preview implementation and database schema on the PR #78 branch. The schema has payment provider references and payment statuses but no dedicated dispute/chargeback record or dispute-state query. A provider reference or ordinary payment status cannot establish that a dispute is absent or resolved. Updated `docs/CUSTOMER_DATA_RETENTION_AND_PRIVACY.md` to state that limitation, prohibit interpreting `eligible: true` as anonymization authorization while dispute state is not modeled/reconciled, and specify future blocker/test expectations.
+- **Tests performed:** Read-only source/schema inspection of `backend/app.py` and the privacy preview implementation; checked the resulting PR metadata and branch commit.
+- **Test results:** Documentation-only change; no runtime tests applicable. No dispute behavior is claimed as implemented or verified.
+- **Remaining dependencies:** PR #78 and PR #88 require review/merge in stack order. A future backend task must persist/reconcile dispute state and block unresolved disputes before anonymization can be authorized. Approved retention policy, safe identifier replacement, PII handling in free-text/audit metadata, idempotent apply workflow, and recovery controls remain open.
+- **Physical testing required:** No. Physical battery testing remains NO-GO.
+- **Files changed:** `docs/CUSTOMER_DATA_RETENTION_AND_PRIVACY.md`.
+- **Git commit / PR:** Commit `2803306e8c449847080ea10e410e35adb9ea36f3`; draft PR #118: https://github.com/jxyspersonal-ux/Juiced-platform/pull/118 (base `fix/privacy-preview-blocks-unreturned-rentals`, head `docs/privacy-dispute-coverage-gap`).
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1%; documentation clarifies an existing verification limitation but does not implement dispute tracking or anonymization.
