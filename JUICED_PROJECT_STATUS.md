@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 050  
-**Last updated:** 2026-12-28 03:46:00 UTC
+**Status revision:** 051  
+**Last updated:** 2026-12-28 03:46:05 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -915,3 +915,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Review comment ID `8138260639` on PR #119; canonical status update on `main`, revision 050.
 - **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; a failed instrumentation run does not satisfy Issue #62.
+
+
+## Session record — PR #119 Android customer checkout instrumentation failure diagnosis (revision 051)
+
+- **Task:** Diagnose the exact-head Android CI failure for the customer rental catalog/checkout instrumentation tests without duplicating the active implementation.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Failure isolated to test setup and reported on the existing PR #119; no source branch changes made in this review.
+- **Completion evidence:** Confirmed PR #119 exact head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6` and workflow `52218635852` completed with failure. The APK build, TS58 ABI check, protocol unit tests, and artifact upload succeeded. The instrumentation report recorded 32 tests: 26 passed and 6 failed. All six failures share `android.os.NetworkOnMainThreadException` at `CustomerRentalUiTest.kt:215`: `launchAndVerifyStation()` calls `MockWebServer.url("/")` from inside `ActivityScenario.onActivity`; MockWebServer performs hostname resolution on the Android UI thread. Posted review comment `8138259578` requesting URL construction off the UI thread / a literal localhost URL. The earlier $9.00 selected-plan fixture mismatch was also preserved in that review.
+- **Tests performed:** Inspected exact-head workflow summary, every job step, decoded job logs, and failure stack traces; verified the shared failure origin and exact affected tests.
+- **Test results:** PR #119 run `52218635852`: FAILED on exact head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6`; 26/32 instrumentation tests passed, 6 failed due to the shared UI-thread hostname lookup. This is a test fixture defect, not evidence of a production API failure. PR #117 run `52219036347` passed all backend tests, real HTTP station API smoke, container build, and Compose checks on exact head `2f1f001bef5729dad4d9b6926f87d0e089912a13`.
+- **Remaining dependencies:** PR #119 owner must move MockWebServer URL/hostname resolution off the main thread, correct the selected-plan confirmation fixture to `amount_minor: 900`, assert the $9.00 confirmation, and rerun Android CI on the new exact head. Do not count PR #119 complete until the full instrumentation workflow passes.
+- **Physical testing required:** No for this test-fixture diagnosis. No live Stripe request/charge, production deployment, credential provisioning, Bluetooth scan, UART access, serial write, hardware dispatch, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment `8138259578` on existing PR #119; canonical status update on `main`, revision 051.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; an open PR with failed exact-head CI is not verified completion. Physical acceptance remains 0%.
