@@ -1,1 +1,6 @@
-# Standard library only; Python 3.10+
+# Runtime dependencies for bounded, verified advertising-media parsing.
+Pillow>=11.3,<13
+pypdf>=5.9,<7
+
+# Video uploads additionally require the ffprobe executable (FFmpeg package)
+# to be installed on the host. Without it, video uploads fail closed with 503.
