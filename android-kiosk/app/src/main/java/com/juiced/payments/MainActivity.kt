@@ -169,8 +169,13 @@ class MainActivity : Activity() {
                                 val savedPlanIndex = customerPlanIds.indexOf(savedPlanId)
                                 if (savedPlanIndex >= 0) customerPlanSelector.setSelection(savedPlanIndex)
                                 val savedRentalId = checkoutPrefs.getString("rental_id", null)
-                                val paymentPending = checkoutPrefs.getString("checkout_state", null) == "payment_pending"
-                                if (paymentPending) {
+                                val checkoutState = checkoutPrefs.getString("checkout_state", null)
+                                val paymentPending = checkoutState == "payment_pending"
+                                val createRecoveryIncomplete = checkoutState == "creating" &&
+                                    (savedPlanId.isNullOrBlank() ||
+                                     checkoutPrefs.getString("request_rental_id", null).isNullOrBlank() ||
+                                     checkoutPrefs.getString("idempotency_key", null).isNullOrBlank())
+                                if (paymentPending || createRecoveryIncomplete) {
                                     if (!savedRentalId.isNullOrBlank()) rentalId.setText(savedRentalId)
                                     customerRentalButton.isEnabled = false
                                     customerPlanSelector.isEnabled = false
@@ -181,6 +186,7 @@ class MainActivity : Activity() {
                                 if (labels.isEmpty()) "The server returned no usable rental plans."
                                 else if (paymentPending && !savedRentalId.isNullOrBlank()) "Existing rental $savedRentalId is awaiting payment or reconciliation. Use the payment and status controls; a second rental is blocked."
                                 else if (paymentPending) "A previous checkout is pending but its rental ID is unavailable. New rentals remain blocked; contact the operator for reconciliation."
+                                else if (createRecoveryIncomplete) "A previous create attempt has incomplete idempotency data. New rentals remain blocked; contact the operator for reconciliation."
                                 else "Loaded ${labels.size} server-priced plans. Select one and create a customer rental."
                             }
                         },
@@ -210,6 +216,16 @@ class MainActivity : Activity() {
                 val savedPlan = prefs.getString("plan_id", null)
                 val savedKey = prefs.getString("idempotency_key", null)
                 val savedRequestRentalId = prefs.getString("request_rental_id", null)
+                val checkoutState = prefs.getString("checkout_state", null)
+                if (checkoutState == "payment_pending") {
+                    show("An existing rental is awaiting payment or reconciliation. Check or retry that rental before starting another.")
+                    return@setOnClickListener
+                }
+                if (checkoutState == "creating" &&
+                    (savedPlan.isNullOrBlank() || savedKey.isNullOrBlank() || savedRequestRentalId.isNullOrBlank())) {
+                    show("Previous checkout recovery data is incomplete. New rental creation is blocked; contact the operator for reconciliation.")
+                    return@setOnClickListener
+                }
                 if (savedKey != null && savedPlan != planId) {
                     show("A previous checkout is awaiting confirmation. Select its original plan and retry it before starting another rental.")
                     return@setOnClickListener
