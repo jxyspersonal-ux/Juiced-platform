@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 012  
-**Last updated:** 2026-12-28 03:37 UTC
+**Status revision:** 013  
+**Last updated:** 2026-12-28 03:40 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -279,3 +279,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session; PR #116 source changes were authored by the existing PR owner.
 - **Git commit / PR:** Existing PR #116, current head `5760c8175444507976139f2009b4c79506f13b36`; canonical status update on `main`.
 - **Progress impact:** No weighted completion increase until exact-head CI completes and the test slice is reviewed. Official overall remains 60.1%; physical acceptance remains 0%.
+
+## Session record — customer rental idempotency concurrency and restart tests (revision 013)
+
+- **Task:** Add the remaining backend verification cases for Issue #20 without duplicating the existing migration-parity or cross-station isolation work.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Test-only implementation committed to a dedicated draft PR; exact-head CI has not appeared yet.
+- **Completion evidence:** Refreshed Issue #20 and the open PR/branch inventory. Confirmed PR #27 contains only the migration 0007 ORM/DDL parity correction, PR #25 contains only the cross-station idempotency isolation test, and neither contains concurrent duplicate-submission or durable-database restart coverage. Confirmed the active integration implementation uses a unique constraint on (station_did, idempotency_key), catches IntegrityError, and re-reads the winning request. Created branch `test/customer-rental-idempotency-concurrency` from `integration/pricing-webhook-safe`; added two focused API regression tests: simultaneous same-key submissions must both resolve to one rental row, and retry after disposing/recreating the SQLAlchemy engine against the same file-backed SQLite database must return the original rental. Opened draft PR #117.
+- **Tests performed:** Reviewed the active FastAPI customer-rental endpoint, ORM model, migration 0007, existing PR #25/#27 changed-file patches, and PR #117's exact changed-file patch. Queried Actions runs for exact head `7ce500aa09675e86a0b051589f52c1b26222a5ca` for both pull_request and push events.
+- **Test results:** No local execution was available. GitHub Actions returned no workflow runs for the exact head at the time of this update; CI status is unavailable, not passed. No completion credit is awarded.
+- **Remaining dependencies:** Wait for a backend CI run on PR #117's exact head and inspect its result. If concurrency exposes SQLite lock behavior, diagnose the actual failure before changing application retry semantics. Review the test implementation and migration 0007 parity PR #27 together with the station-isolation PR #25 before considering Issue #20 complete. The issue also calls for migration preflight verification and documentation on the integration base; confirm PR #90/#19 coverage satisfies those requirements before closure.
+- **Physical testing required:** No. Test-only change; no production database migration, live Stripe charge, deployment, serial write, hardware dispatch, or physical battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/tests/test_customer_rental_idempotency_concurrency.py` on branch `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Commit `7ce500aa09675e86a0b051589f52c1b26222a5ca`; draft PR #117: https://github.com/jxyspersonal-ux/Juiced-platform/pull/117.
+- **Progress impact:** No area or overall completion increase until exact-head CI passes and the full issue acceptance criteria are reconciled. Official weighted completion remains 60.1%; physical acceptance remains 0%.
