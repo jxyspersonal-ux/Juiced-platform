@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <vector>
 #include <new>
+#include "ts58_termios_policy.h"
 
 struct UartHandle {
     int fd;
@@ -66,10 +67,11 @@ Java_com_juiced_payments_hardware_Ts58ReadOnlySerialTransport_nativeOpen(
         (current.c_cflag & CSIZE) == CS8 &&
         (current.c_cflag & PARENB) == 0 &&
         (current.c_cflag & CSTOPB) == 0;
-    if (!framing_matches) {
+    const bool byte_mode_matches = ts58_termios_is_byte_preserving(current);
+    if (!framing_matches || !byte_mode_matches) {
         close(fd);
         delete state;
-        throw_io_exception(env, "verify existing 115200 8-N-1 settings (no settings changed)", EINVAL);
+        throw_io_exception(env, "verify existing 115200 8-N-1 byte-preserving settings (no settings changed)", EINVAL);
         return 0;
     }
     return reinterpret_cast<jlong>(state);
