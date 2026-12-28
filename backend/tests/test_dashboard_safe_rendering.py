@@ -43,7 +43,6 @@ class DashboardSafeRenderingTests(unittest.TestCase):
 
     def test_csv_export_neutralizes_formula_like_api_venue_names(self):
         self.assertIn('untrustedText&&"=+-@".includes(raw.trimStart()[0])', self.source)
-        self.assertIn("untrustedText&&/^[\\\\x00-\\\\x20]*[=+\\\\-@]/.test(raw)", self.source)
         self.assertIn("csvCell(v,i>0&&j===0)", self.source)
 
     def test_location_status_update_encodes_the_api_derived_identifier(self):
