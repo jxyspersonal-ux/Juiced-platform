@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 033  
+**Status revision:** 034  
 **Last updated:** 2026-12-28 03:40 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -662,3 +662,19 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** CustomerRentalUiTest.kt on branch test/android-customer-rental-ui; canonical status file on main.
 - **Git commit / PR:** Latest implementation commit 0bd21321f0d5825c6b564727c7d81ba5efccdbb6; draft PR #119. Canonical status revision 033 committed separately.
 - **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; implementation awaits exact-head verification.
+
+
+## Session record — customer kiosk shell access-control test coverage review (revision 034)
+
+- **Task:** Review the customer kiosk shell's operator-gate and customer/operator separation against Issue #15 acceptance.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Review completed; missing screen-specific access-control regression coverage reported on the existing PR #85.
+- **Completion evidence:** Re-fetched canonical status revision 033 and reviewed PR #85 exact head `d1aeb16c2bfa2baf2d6068535472df3c91d1746d`, its three-file diff, and Android manifest/activity code. The customer launcher is separate from MainActivity, MainActivity is non-exported, and operator entry requires a server-verified admin token. The exact-head workflow is a build/emulator smoke workflow, but PR #85 adds no dedicated CustomerKioskActivity instrumentation test. Therefore it does not yet verify that customer UI never exposes API/device credentials, Stripe configuration, or diagnostic controls, nor that invalid admin credentials cannot launch diagnostics.
+- **Tests performed:** Read-only review of PR metadata/diff, current integration-branch `/api/v1/admin/summary` route, and exact-head workflow `52199538261` job steps.
+- **Test results:** Android workflow `52199538261` completed successfully on exact head `d1aeb16c2bfa2baf2d6068535472df3c91d1746d`; steps included debug APK build, TS58 protocol unit tests, emulator smoke test, and instrumentation report upload. No new CustomerKioskActivity-specific test was added or executed by this review. The generic smoke pass does not prove the access-control acceptance criteria.
+- **Review finding:** Submitted COMMENT review `6525684842` on PR #85 requesting disposable-HTTPS instrumentation tests for credential/configuration/diagnostic isolation and invalid-versus-valid admin-token operator launch behavior.
+- **Remaining dependencies:** PR #85 owner should add the screen-specific instrumentation tests and verify the actual customer shell on the target TS58 resolution/orientation. Checkout remains intentionally disabled in this slice; payment/recovery and physical acceptance remain separate gates.
+- **Physical testing required:** No for this source review; final kiosk usability/launch acceptance requires physical TS58 screen validation. No battery release or hardware operation was performed. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only; reviewed `AndroidManifest.xml`, `CustomerKioskActivity.kt`, and `JuicedApi.kt`.
+- **Git commit / PR:** PR #85 exact head `d1aeb16c2bfa2baf2d6068535472df3c91d1746d`; workflow `52199538261`; review `6525684842`. Canonical status update committed to `main`.
+- **Progress impact:** No weighted completion increase. Exact-head build/emulator CI passed, but screen-specific security tests and physical kiosk acceptance remain open. Official overall remains 60.1%; physical battery acceptance remains 0%.
