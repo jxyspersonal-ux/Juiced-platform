@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 
 import app.main as main_module
 from app.database import Base
@@ -42,7 +43,7 @@ def test_readiness_fails_closed_without_database_and_does_not_leak_details(clien
 
 
 def test_readiness_requires_all_operational_tables(client, monkeypatch):
-    test_engine = create_engine("sqlite://")
+    test_engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     try:
         monkeypatch.setattr(main_module, "engine", test_engine)
         response = client.get("/health/ready")
