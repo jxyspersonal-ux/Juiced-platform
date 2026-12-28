@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import uuid
 import warnings
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -49,9 +50,54 @@ class MediaQuotaExceeded(ValueError):
     """The configured media storage quota would be exceeded."""
 
 
+def _reject_trailing_image_payload(raw: bytes, mime: str) -> None:
+    # Reject bytes appended after the actual image container.
+    if mime == "image/jpeg" and not raw.endswith(b"\\xff\\xd9"):
+        raise MediaValidationError("JPEG must end at its EOI marker")
+    if mime == "image/gif" and not raw.endswith(b";"):
+        raise MediaValidationError("GIF must end at its trailer marker")
+    if mime == "image/webp":
+        if len(raw) < 12 or raw[:4] != b"RIFF" or raw[8:12] != b"WEBP":
+            raise MediaValidationError("Invalid WebP container")
+        if int.from_bytes(raw[4:8], "little") + 8 != len(raw):
+            raise MediaValidationError("WebP contains trailing or truncated data")
+    if mime == "image/png":
+        offset = 8
+        while offset + 12 <= len(raw):
+            chunk_length = int.from_bytes(raw[offset:offset + 4], "big")
+            chunk_type = raw[offset + 4:offset + 8]
+            chunk_end = offset + 12 + chunk_length
+            if chunk_end > len(raw):
+                raise MediaValidationError("PNG chunk is truncated")
+            if chunk_type == b"IEND":
+                if chunk_length != 0 or chunk_end != len(raw):
+                    raise MediaValidationError("PNG contains trailing or malformed data")
+                return
+            offset = chunk_end
+        raise MediaValidationError("PNG is missing its IEND marker")
+
+
+@contextmanager
+def media_storage_lock(folder: Path):
+    folder = Path(folder)
+    if folder.is_symlink():
+        raise MediaValidationError("Media storage directory must not be a symlink")
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(folder, 0o700)
+    lock_fd = os.open(folder / ".upload.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        os.fchmod(lock_fd, 0o600)
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        os.close(lock_fd)
+
+
 def _validate_image(raw: bytes, mime: str) -> dict:
     expected = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP", "image/gif": "GIF"}[mime]
     try:
+        _reject_trailing_image_payload(raw, mime)
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(raw)) as image:
@@ -83,8 +129,8 @@ def _validate_image(raw: bytes, mime: str) -> dict:
 
 
 def _validate_pdf(raw: bytes) -> dict:
-    if not raw.startswith(b"%PDF-"):
-        raise MediaValidationError("PDF header is invalid")
+    if not raw.startswith(b"%PDF-") or not raw.rstrip().endswith(b"%%EOF"):
+        raise MediaValidationError("PDF header or EOF marker is invalid")
     try:
         reader = PdfReader(io.BytesIO(raw), strict=True)
         if reader.is_encrypted:
@@ -195,18 +241,11 @@ def save_media_upload(raw: bytes, mime: str, folder: Path,
                       total_limit: int = TOTAL_STORAGE_BYTES) -> tuple[str, dict]:
     metadata = validate_media(raw, mime)
     folder = Path(folder)
-    if folder.is_symlink():
-        raise MediaValidationError("Media storage directory must not be a symlink")
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(folder, 0o700)
-    lock_path = folder / ".upload.lock"
-    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        os.fchmod(lock_fd, 0o600)
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    with media_storage_lock(folder):
         current_bytes = sum(
             p.stat().st_size for p in folder.iterdir()
-            if p.is_file() and p.suffix.lower() in {".jpg", ".png", ".webp", ".gif", ".mp4", ".webm", ".pdf"}
+            if p.is_file() and not p.is_symlink()
+            and p.suffix.lower() in {".jpg", ".png", ".webp", ".gif", ".mp4", ".webm", ".pdf"}
         )
         if current_bytes + len(raw) > total_limit:
             raise MediaQuotaExceeded("Campaign media storage quota would be exceeded")
@@ -216,7 +255,7 @@ def save_media_upload(raw: bytes, mime: str, folder: Path,
         metadata["filename"] = filename
         try:
             _atomic_write(media_path, raw)
-            _atomic_write(metadata_path, (json.dumps(metadata, sort_keys=True) + "\n").encode())
+            _atomic_write(metadata_path, (json.dumps(metadata, sort_keys=True) + "\\n").encode())
         except Exception:
             for path in (media_path, metadata_path):
                 try:
@@ -225,9 +264,6 @@ def save_media_upload(raw: bytes, mime: str, folder: Path,
                     pass
             raise
         return filename, metadata
-    finally:
-        fcntl.flock(lock_fd, fcntl.LOCK_UN)
-        os.close(lock_fd)
 
 
 def load_media_metadata(media_path: Path) -> dict | None:
