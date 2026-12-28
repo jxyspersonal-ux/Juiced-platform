@@ -574,8 +574,9 @@ def test_local_hardware_events_reconcile_stripe_dispense_and_return(client, monk
     db.commit()
     db.close()
 
-    stripe_event=SimpleNamespace(id="evt_local_01",type="payment_intent.succeeded",
-        data=SimpleNamespace(object=SimpleNamespace(id="pi_local_01",metadata={"rental_id":"rental-local-01"})))
+    stripe_event=SimpleNamespace(id="evt_local_01",type="payment_intent.succeeded",livemode=False,
+        data=SimpleNamespace(object=SimpleNamespace(id="pi_local_01",amount=600,currency="usd",
+            metadata={"rental_id":"rental-local-01","machine_id":"machine-local"})))
     monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:stripe_event)
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
     response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
