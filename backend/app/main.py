@@ -15,6 +15,7 @@ from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
 from .dispatch import queue_dispense_command, process_device_command
 from .pricing import list_rental_plans, RENTAL_PLANS
+from .rate_limit import enforce_public_rental_limit
 
 app = FastAPI(title="JUICED API", version="0.2.0")
 
@@ -73,6 +74,10 @@ class CustomerRentalCreate(BaseModel):
     plan_id: str = Field(min_length=3, max_length=40)
     slot_number: int | None = Field(default=None, ge=1, le=1000)
     cable_type: int = Field(default=3, ge=1, le=3)
+
+class RentalQuoteRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    plan_id: str = Field(min_length=3, max_length=40)
 
 class MachineCreate(BaseModel):
     id: str = Field(min_length=2, max_length=80)
@@ -180,9 +185,28 @@ def revoke_device_credential(credential_id: str, db: Session=Depends(get_db)):
     return {"credential_id": credential.id, "revoked": True,
             "revoked_at": credential.revoked_at.isoformat()}
 
+@app.post("/api/v1/rentals/quote")
+def create_rental_quote(
+    body: RentalQuoteRequest,
+    request: Request,
+    device: Machine = Depends(require_station_device),
+    db: Session = Depends(get_db),
+):
+    if device is None or not device.station_did:
+        raise HTTPException(401, "A station-specific credential is required")
+    plan = next((item for item in RENTAL_PLANS if item.plan_id == body.plan_id), None)
+    if plan is None:
+        raise HTTPException(422, "Unknown rental plan")
+    enforce_public_rental_limit(request, db, endpoint="quote", machine_id=device.id)
+    return {"machine_id": device.id, "station_did": device.station_did,
+            "plan_id": plan.plan_id, "amount_minor": plan.amount_minor,
+            "duration_minutes": plan.duration_minutes, "currency": "usd"}
+
+
 @app.post("/api/v1/device/rentals")
 def create_customer_rental(
     body: CustomerRentalCreate,
+    request: Request,
     idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=8, max_length=120),
     device: Machine = Depends(require_station_device),
     db: Session = Depends(get_db),
@@ -218,7 +242,8 @@ def create_customer_rental(
 
     if db.get(Rental, body.id):
         raise HTTPException(409, "Rental ID already exists")
-    row = Rental(id=body.id, machine_id=device.id, station_did=device.station_did,
+    enforce_public_rental_limit(request, db, endpoint="rental", machine_id=device.id)
+    row = Rental(id=body.id, machine_id=device.id,
         slot_number=body.slot_number, cable_type=body.cable_type,
         amount_minor=plan.amount_minor, duration_minutes=plan.duration_minutes,
         device_order_id=str(int(secrets.token_hex(5), 16)))
