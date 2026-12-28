@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 026  
-**Last updated:** 2026-12-28 03:40:34 UTC
+**Status revision:** 032  
+**Last updated:** 2026-12-28 03:40:50 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -605,3 +605,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/scripts/check_customer_rental_idempotency_migration.py` on branch `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** Commit `5082ff501a96a04a8634f624c450929af6ed41ef`; existing draft PR #117.
 - **Progress impact:** No weighted completion increase pending exact-head CI and integration review. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — concurrent status revision sequence reconciliation (revision 032)
+
+- **Task:** Reconcile concurrent canonical status commits so the revision counter advances once for every committed status update and all work records remain preserved.
+- **Responsible area:** Project coordination / cross-workstream verification.
+- **Status:** Completed.
+- **Completion evidence:** Refreshed the canonical status and commit ancestry. The sequence begins at commit `689b45574ff0e4a1c74bc82503e92106f0be8dfe` with revision 022, followed by nine status commits: `8542c73dbacf0638f9bfb978b42a7fb9b350b312`, `2ec21f38d6694719dedba2e4d8e74c49026f9e20`, `0d06934ce9838b93ddf69181f4a2172c8063f40e`, `8cf9ab0b2fea85de65682c698ca28c47aeb0d721`, `a317633558bcf92cde4899524e38cfde01b975e6`, `5f9c1428cb2347dcea5454c982cefbd9dcb1474d`, `e76002ef2e9593d9579406ac8c3e5f272849d7ba`, `ec89b2b75477cfa05ec6d746d612c3ef427d3846`, and `2ac77e39e7c9312d7a7a5b19def42c81bd60e042`. Their file headers repeated or regressed revisions (022–025) despite each being a distinct committed update. All valid appended records are retained in the latest file. The next correct sequence number is 032: baseline 022 + nine status commits + this reconciliation commit.
+- **Tests performed:** Inspected current canonical file, the commit list and parent chain, and each affected commit's status header. Updated only the revision header and appended this reconciliation record.
+- **Test results:** Status-history consistency check only; no runtime tests applicable. No project completion credit changed.
+- **Remaining dependencies:** Continue fetching latest blob SHA before every update and use compare-and-swap. Concurrent sessions must reconcile all intervening commits and preserve appended records before advancing the revision.
+- **Physical testing required:** No. Coordination/documentation only. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Canonical status reconciliation commit on `main`, revision 032.
+- **Progress impact:** Official weighted completion remains 60.1%. No engineering progress is inferred from status-file commits.
