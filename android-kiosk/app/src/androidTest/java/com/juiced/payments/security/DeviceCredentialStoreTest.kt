@@ -75,6 +75,38 @@ class DeviceCredentialStoreTest {
     }
 
     @Test
+    fun missingCiphertextClearsRemainingIvAndKeystoreKey() {
+        store.save("station-secret-missing-ciphertext-0123456789")
+        context.getSharedPreferences(PREFERENCES, 0).edit()
+            .remove(KEY_CIPHERTEXT)
+            .commit()
+
+        assertNull(store.load())
+
+        assertTrue(
+            "Incomplete credential material must be removed",
+            context.getSharedPreferences(PREFERENCES, 0).all.isEmpty()
+        )
+        assertKeystoreKeyAbsent()
+    }
+
+    @Test
+    fun missingIvClearsRemainingCiphertextAndKeystoreKey() {
+        store.save("station-secret-missing-iv-0123456789abcdef")
+        context.getSharedPreferences(PREFERENCES, 0).edit()
+            .remove(KEY_IV)
+            .commit()
+
+        assertNull(store.load())
+
+        assertTrue(
+            "Incomplete credential material must be removed",
+            context.getSharedPreferences(PREFERENCES, 0).all.isEmpty()
+        )
+        assertKeystoreKeyAbsent()
+    }
+
+    @Test
     fun blankCredentialIsRejectedWithoutWritingPreferences() {
         try {
             store.save("   ")
