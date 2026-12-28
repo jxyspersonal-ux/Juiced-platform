@@ -477,6 +477,8 @@ class FlowTests(unittest.TestCase):
         self.assertIn('id="status" role="status" aria-live="polite" aria-atomic="true"', markup)
         self.assertIn("button:focus-visible,a:focus-visible", markup)
         self.assertIn("media.controls=true", markup)
+        self.assertIn("media.autoplay=!window.matchMedia('(prefers-reduced-motion: reduce)').matches", markup)
+        self.assertIn("if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)adTimer=setTimeout", markup)
         self.assertIn("media.alt=ad.name", markup)
         self.assertIn("Learn more about '+ad.name+' (opens in a new tab)", markup)
 
