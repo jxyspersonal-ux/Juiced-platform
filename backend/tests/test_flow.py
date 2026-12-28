@@ -467,3 +467,44 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(bank['battery_percent'],78); self.assertEqual(bank['battery_health_percent'],93); self.assertEqual(bank['health_status'],'good')
 
 if __name__=="__main__": unittest.main()
+
+
+    def test_baseline_security_headers_cover_success_html_and_error_responses(self):
+        paths = ["/health", "/", "/kiosk", "/api/v1/not-a-real-route"]
+        for path in paths:
+            request = urllib.request.Request(BASE + path, method="GET")
+            try:
+                response = urllib.request.urlopen(request)
+            except urllib.error.HTTPError as error:
+                response = error
+            with response:
+                headers = response.headers
+                self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff", path)
+                self.assertEqual(headers.get("Referrer-Policy"), "strict-origin-when-cross-origin", path)
+                self.assertEqual(headers.get("X-Frame-Options"), "DENY", path)
+                self.assertEqual(headers.get("Permissions-Policy"), "camera=(), microphone=(), geolocation=(), usb=()", path)
+                csp = headers.get("Content-Security-Policy-Report-Only", "")
+                self.assertIn("default-src 'self'", csp, path)
+                self.assertIn("object-src 'none'", csp, path)
+                self.assertIn("frame-ancestors 'none'", csp, path)
+                self.assertNotIn("https:;", csp.split("script-src", 1)[-1].split(";", 1)[0], path)
+                # This service is exercised over local HTTP in tests; HSTS belongs
+                # at a confirmed HTTPS edge, not in the application response.
+                self.assertIsNone(headers.get("Strict-Transport-Security"), path)
+
+    def test_baseline_security_headers_cover_uploaded_media(self):
+        payload = b"\\x89PNG\\r\\n\\x1a\\n" + b"security-header-fixture"
+        upload = urllib.request.Request(
+            BASE + "/api/v1/admin/ads/upload",
+            data=payload,
+            headers={"Content-Type": "image/png"},
+            method="POST",
+        )
+        with urllib.request.urlopen(upload) as response:
+            asset_url = json.loads(response.read())["url"]
+        with urllib.request.urlopen(BASE + asset_url) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(response.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
+            self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
+            self.assertIn("frame-ancestors 'none'", response.headers.get("Content-Security-Policy-Report-Only", ""))
