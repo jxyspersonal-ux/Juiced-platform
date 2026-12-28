@@ -45,6 +45,16 @@ def init_db():
             firmware_version TEXT, last_seen_at TEXT, created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS power_banks_machine_status_idx ON power_banks(machine_id,status);
+        CREATE TABLE IF NOT EXISTS inventory_reconciliations(
+            id TEXT PRIMARY KEY, machine_id TEXT NOT NULL REFERENCES machines(id),
+            actor_ref TEXT NOT NULL, reason TEXT NOT NULL,
+            expected_serials TEXT NOT NULL, observed_serials TEXT NOT NULL,
+            discrepancies TEXT NOT NULL, expected_count INTEGER NOT NULL,
+            observed_count INTEGER NOT NULL, discrepancy_count INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS inventory_reconciliations_machine_created_idx
+            ON inventory_reconciliations(machine_id,created_at DESC);
         CREATE INDEX IF NOT EXISTS rentals_status_created_idx ON rentals(status, created_at DESC);
         CREATE TABLE IF NOT EXISTS maintenance_records(
             id TEXT PRIMARY KEY, machine_id TEXT NOT NULL REFERENCES machines(id),
@@ -198,6 +208,17 @@ class Handler(BaseHTTPRequestHandler):
                         ORDER BY ca.created_at DESC LIMIT 10""",(machine["id"],stamp,stamp))]
                 # Only serve HTTPS creatives/targets; kiosk treats all creative URLs as data, never executable markup.
                 rows=[r for r in rows if r.get("creative_url") and (r["creative_url"].startswith("https://") or r["creative_url"].startswith("/uploads/ads/"))]
+                return self.send_json(200,{"items":rows,"count":len(rows)})
+            if path == "/api/v1/admin/inventory/reconciliations":
+                with db() as c:
+                    rows=[rowdict(r) for r in c.execute("""SELECT ir.id,ir.actor_ref,ir.reason,ir.expected_count,
+                        ir.observed_count,ir.discrepancy_count,ir.created_at,m.public_code machine_code,
+                        ir.expected_serials,ir.observed_serials,ir.discrepancies
+                        FROM inventory_reconciliations ir JOIN machines m ON m.id=ir.machine_id
+                        ORDER BY ir.created_at DESC LIMIT 100""")]
+                for item in rows:
+                    for key in ("expected_serials","observed_serials","discrepancies"):
+                        item[key]=json.loads(item[key])
                 return self.send_json(200,{"items":rows,"count":len(rows)})
             if path == "/api/v1/admin/overview":
                 with db() as c:
@@ -416,6 +437,49 @@ class Handler(BaseHTTPRequestHandler):
                     if camp['ends_at'] and stamp>=camp['ends_at']: raise APIError(409,"Campaign has ended")
                     eid=str(uuid.uuid4()); c.execute("INSERT INTO ad_events(id,campaign_id,machine_id,event_type,occurred_at,session_ref) VALUES(?,?,?,?,?,?)",(eid,cid,machine['id'],event,stamp,str(data.get('session_ref',''))[:120] or None)); c.commit()
                 return self.send_json(201,{"event_id":eid,"event_type":event,"occurred_at":stamp})
+            if path == "/api/v1/admin/inventory/reconciliations":
+                machine_code=str(data.get("machine_code","")).strip()
+                actor_ref=str(data.get("actor_ref","")).strip()
+                reason=str(data.get("reason","")).strip()
+                observed=data.get("observed_serials")
+                if not machine_code or len(actor_ref)<1 or len(actor_ref)>120 or not reason or len(reason)>1000:
+                    raise APIError(400,"machine_code, actor_ref, and reason are required")
+                if not isinstance(observed,list) or len(observed)>500:
+                    raise APIError(400,"observed_serials must be a list of at most 500 serial numbers")
+                normalized=[]
+                for value in observed:
+                    if not isinstance(value,str) or not value.strip() or len(value.strip())>100:
+                        raise APIError(400,"Each observed serial number must be a non-empty string up to 100 characters")
+                    normalized.append(value.strip())
+                duplicates=sorted({serial for serial in normalized if normalized.count(serial)>1})
+                observed_unique=sorted(set(normalized))
+                with db() as c:
+                    machine=c.execute("SELECT id FROM machines WHERE public_code=?",(machine_code,)).fetchone()
+                    if not machine: raise APIError(404,"Machine not found")
+                    expected=sorted(r["serial_number"] for r in c.execute(
+                        "SELECT serial_number FROM power_banks WHERE machine_id=?",(machine["id"],)).fetchall())
+                    expected_set=set(expected); observed_set=set(observed_unique)
+                    discrepancies={
+                        "missing":sorted(expected_set-observed_set),
+                        "unexpected":sorted(observed_set-expected_set),
+                        "duplicate_observations":duplicates
+                    }
+                    discrepancy_count=sum(len(v) for v in discrepancies.values())
+                    rid=str(uuid.uuid4()); stamp=now()
+                    c.execute("""INSERT INTO inventory_reconciliations(
+                        id,machine_id,actor_ref,reason,expected_serials,observed_serials,discrepancies,
+                        expected_count,observed_count,discrepancy_count,created_at)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                        (rid,machine["id"],actor_ref,reason,json.dumps(expected),json.dumps(normalized),
+                         json.dumps(discrepancies),len(expected),len(normalized),discrepancy_count,stamp))
+                    audit(c,"operator",actor_ref,"inventory.reconciled","machine",machine["id"],
+                          {"reconciliation_id":rid,"reason":reason,"expected_count":len(expected),
+                           "observed_count":len(normalized),"discrepancy_count":discrepancy_count})
+                    c.commit()
+                return self.send_json(201,{"reconciliation_id":rid,"machine_code":machine_code,
+                    "expected_count":len(expected),"observed_count":len(normalized),
+                    "discrepancy_count":discrepancy_count,"discrepancies":discrepancies,
+                    "inventory_mutated":False,"telemetry_overwritten":False,"created_at":stamp})
             if path == "/api/v1/admin/inventory/status":
                 serial=str(data.get("serial_number","")).strip(); status=str(data.get("status","")).strip().lower()
                 if status not in ("available","rented","maintenance","retired","missing"): raise APIError(400,"Invalid inventory status")
