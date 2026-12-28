@@ -19,6 +19,7 @@ def isolated_client(monkeypatch):
     monkeypatch.setenv("JUICED_ADMIN_TOKEN", ADMIN)
     monkeypatch.delenv("JUICED_ALLOW_LEGACY_DEVICE_TOKEN", raising=False)
     monkeypatch.delenv("JUICED_DEVICE_TOKEN", raising=False)
+    monkeypatch.delenv("JUICED_PAYMENT_DEVICE_TOKEN", raising=False)
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     sessions = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     Base.metadata.create_all(bind=engine)
@@ -437,3 +438,16 @@ def test_existing_payment_intent_is_validated_before_reuse_or_success_reconcilia
     saved = db.get(Rental, "rental-existing-pi")
     assert saved.payment_status == "unpaid"
     db.close()
+
+
+def test_misnamed_payment_device_environment_variable_is_not_station_auth(isolated_client, monkeypatch):
+    c, _ = isolated_client
+    # A Render variable named JUICED_PAYMENT_DEVICE_TOKEN is not part of the
+    # station credential contract and must never authenticate a TS58.
+    monkeypatch.setenv("JUICED_PAYMENT_DEVICE_TOKEN", "p" * 64)
+    monkeypatch.setenv("JUICED_DEVICE_TOKEN", "d" * 64)
+    monkeypatch.delenv("JUICED_ALLOW_LEGACY_DEVICE_TOKEN", raising=False)
+    headers = {"Authorization": "Bearer " + "p" * 64}
+    assert c.get("/api/v1/device/identity", headers=headers).status_code == 401
+    headers = {"Authorization": "Bearer " + "d" * 64}
+    assert c.get("/api/v1/device/identity", headers=headers).status_code == 401

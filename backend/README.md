@@ -26,6 +26,48 @@ uvicorn app.main:app --reload
 
 Open `/admin/dashboard` for the owner console. Copy `.env.example` to `.env` and use Docker Compose for PostgreSQL. Never commit `.env`.
 
+## Station credential provisioning and Render environment contract
+
+The TS58 station credential is **not** a Render environment variable. It is a per-machine bearer token created by the admin provisioning endpoint, stored server-side only as a SHA-256 hash in `device_credentials`, and returned once to the operator. The kiosk uses that token in its Authorization header and verifies `GET /api/v1/device/identity` before Terminal initialization or customer checkout.
+
+Environment variables have separate purposes:
+
+- `JUICED_ADMIN_TOKEN`: administrative API bearer token. Never enter it into the TS58 kiosk.
+- Station device token: per-machine credential returned once by `POST /api/v1/admin/machines/{machine_id}/device-credentials`; not an environment variable and not a fleet-wide shared secret.
+- `JUICED_ALLOW_LEGACY_DEVICE_TOKEN`: temporary compatibility switch; defaults to `false` and must remain false for station-bound operation.
+- `JUICED_DEVICE_TOKEN`: legacy shared-token value, read only when the compatibility switch is explicitly true. It returns no station identity and cannot authorize station-scoped routes.
+- `JUICED_PAYMENT_DEVICE_TOKEN`: unsupported by this application; it is not read or mapped to a station credential. Do not alias it to another variable.
+- `STRIPE_SECRET_KEY`: Stripe API secret key.
+- `STRIPE_WEBHOOK_SECRET`: Stripe webhook signature verification secret.
+- `STRIPE_TERMINAL_LOCATION_ID`: Stripe Terminal location identifier, not a secret and not a device credential.
+
+After applying migrations `0006_device_credentials.sql` and `0007_customer_rental_requests.sql`, provision a machine with its stable station DID using the admin API, then issue its individual credential. Example (replace the host and machine/station values with the actual staging values):
+
+```bash
+export JUICED_API_URL="https://your-staging-api.example"
+# JUICED_ADMIN_TOKEN must already be set securely in the operator shell.
+curl -fsS -X POST "$JUICED_API_URL/api/v1/admin/machines" \
+  -H "Authorization: Bearer $JUICED_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id":"ts58-staging-001","name":"TS58 staging","station_did":"REPLACE_WITH_SUPPLIER_DID","hardware_model":"TS58"}'
+
+umask 077
+curl -fsS -X POST "$JUICED_API_URL/api/v1/admin/machines/ts58-staging-001/device-credentials" \
+  -H "Authorization: Bearer $JUICED_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"label":"TS58 staging kiosk"}' > ./ts58-station-credential-once.json
+
+# Verify identity without printing the token. Keep the one-time file private.
+DEVICE_TOKEN="$(python -c 'import json; print(json.load(open("ts58-station-credential-once.json"))["token"])')"
+curl -fsS "$JUICED_API_URL/api/v1/device/identity" \
+  -H "Authorization: Bearer $DEVICE_TOKEN"
+unset DEVICE_TOKEN
+```
+
+The identity response must contain the expected `machine_id` and `station_did`. Only then enter that station token into the TS58 kiosk. Transfer and store the one-time JSON file securely, then remove it from temporary locations after the token is safely stored. Never paste tokens into GitHub, source files, issue comments, logs, or chat. Do not rotate or revoke a live credential during this documentation/test change.
+
+For Render, configure `JUICED_ADMIN_TOKEN`, Stripe secrets, webhook secret, and Terminal location ID according to their individual purposes. Do not create `JUICED_PAYMENT_DEVICE_TOKEN` expecting it to authenticate the kiosk. Render's `JUICED_ALLOW_LEGACY_DEVICE_TOKEN` should remain `false`; no Render environment change is made by this PR.
+
 ## Payment and rental lifecycle
 
 1. Admin creates a machine and rental. Each rental receives a unique numeric vendor ORDERID.
