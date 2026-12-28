@@ -495,7 +495,7 @@ class FlowTests(unittest.TestCase):
         })
         self.assertEqual(status, 409, body)
         status, body = req("/api/v1/rentals/quote", {
-            "machine_id": app.db.__globals__["DB_PATH"].name if False else self._test_machine_id(),
+            "machine_id": self._test_machine_id(),
             "duration_minutes": 95
         })
         self.assertEqual(status, 409, body)
@@ -512,12 +512,13 @@ class FlowTests(unittest.TestCase):
         with app.db() as c:
             machine_id = c.execute("SELECT id FROM machines WHERE public_code='TEST-01'").fetchone()[0]
             location_id = c.execute("SELECT location_id FROM machines WHERE id=?", (machine_id,)).fetchone()[0]
+            usd_rule_id = c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=30 AND currency='USD'", (machine_id,)).fetchone()[0]
             c.execute("INSERT INTO customers(id,customer_ref,display_name,created_at) VALUES(?,?,?,?)",
                       ("currency-test-customer", "currency-test-customer", "Currency Test", app.now()))
             c.execute("INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency,active) VALUES(?,?,?,?,?,1)",
                       ("currency-test-eur-rule", machine_id, 111, 1400, "EUR"))
             c.execute("INSERT INTO quotes VALUES(?,?,?,?,?,?,?,0)",
-                      ("currency-test-usd-quote", machine_id, "test-pricing", 30, 600, "USD", app.now()))
+                      ("currency-test-usd-quote", machine_id, usd_rule_id, 30, 600, "USD", app.now()))
             c.execute("INSERT INTO quotes VALUES(?,?,?,?,?,?,?,0)",
                       ("currency-test-eur-quote", machine_id, "currency-test-eur-rule", 111, 1400, "EUR", app.now()))
             c.execute("INSERT INTO rentals VALUES(?,?,?,?,?,?,?,?,?,?,NULL,NULL)",
