@@ -372,6 +372,39 @@ class FlowTests(unittest.TestCase):
         self.assertNotIn("phone",preview)
         self.assertNotIn("display_name",preview)
 
+    def test_customer_privacy_preview_blocks_paid_rental_awaiting_dispense(self):
+        customer_ref = "privacy-paid-" + uuid.uuid4().hex
+        customer_id = str(uuid.uuid4())
+        quote_id = str(uuid.uuid4())
+        rental_id = str(uuid.uuid4())
+        stamp = app.now()
+        with app.db() as c:
+            c.execute(
+                "INSERT INTO customers(id,customer_ref,created_at) VALUES(?,?,?)",
+                (customer_id,customer_ref,stamp),
+            )
+            c.execute(
+                "INSERT INTO quotes(id,machine_id,pricing_rule_id,duration_minutes,amount_minor,currency,expires_at,consumed) VALUES(?,?,?,?,?,?,?,1)",
+                (quote_id,mid,rid,30,600,"USD",stamp),
+            )
+            c.execute(
+                """INSERT INTO rentals(id,customer_ref,machine_id,quote_id,status,amount_minor,currency,duration_minutes,idempotency_key,created_at,paid_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (rental_id,customer_ref,mid,quote_id,"paid",600,"USD",30,"privacy-paid-"+uuid.uuid4().hex,stamp,stamp),
+            )
+            c.commit()
+        status, preview = req(f"/api/v1/admin/customers/{customer_ref}/privacy-preview")
+        self.assertEqual(status,200)
+        self.assertFalse(preview["anonymization"]["eligible"])
+        codes = {item["code"] for item in preview["anonymization"]["blockers"]}
+        self.assertIn("unresolved_rentals",codes)
+        unresolved = next(item for item in preview["anonymization"]["blockers"] if item["code"]=="unresolved_rentals")
+        self.assertEqual(unresolved["count"],1)
+        with app.db() as c:
+            stored = c.execute("SELECT status,paid_at FROM rentals WHERE id=?",(rental_id,)).fetchone()
+        self.assertEqual(stored["status"],"paid")
+        self.assertEqual(stored["paid_at"],stamp)
+
     def test_customer_privacy_preview_blocks_unresolved_payment_and_active_rental(self):
         customer_ref = "privacy-blocked-" + uuid.uuid4().hex
         customer_id = str(uuid.uuid4())
