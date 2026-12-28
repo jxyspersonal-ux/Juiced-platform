@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 032  
-**Last updated:** 2026-12-28 03:40:50 UTC
+**Status revision:** 033  
+**Last updated:** 2026-12-28 03:40 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -648,3 +648,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Canonical status update committed to `main`, revision 033.
 - **Progress impact:** No weighted completion increase until the full workflow passes and integration review is complete. Official overall remains 60.1%; physical acceptance remains 0%.
+
+## Session record — selected-plan assertion and current-head Android CI queue (revision 033)
+
+- **Task:** Strengthen Issue #62 UI coverage by explicitly selecting a non-default rental plan and verifying the selected plan ID is the only pricing input sent to the backend.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Draft PR #119 updated; exact-current-head Android CI queued.
+- **Completion evidence:** Added an explicit spinner selection of the second server-provided plan ($9 / 120 minutes) and changed the request assertion to require plan_id=2_hours. Confirmed the branch head is 0bd21321f0d5825c6b564727c7d81ba5efccdbb6 and PR #119 remains mergeable/draft. Exact-head Android workflow run 52218635852 was created and is queued. Previous run 52218485681 was cancelled after subsequent commits, so it is not counted as a result.
+- **Tests performed:** Reviewed the final diff and checked PR metadata plus workflow runs associated with the exact head.
+- **Test results:** Workflow 52218635852 is queued on exact head 0bd21321f0d5825c6b564727c7d81ba5efccdbb6. No compile, emulator, or instrumentation pass is claimed.
+- **Remaining dependencies:** Await current-head CI, resolve any Kotlin/build/runtime failures, inspect instrumentation reports, and review PR #119 before considering Issue #62 complete.
+- **Physical testing required:** No. Disposable local HTTPS MockWebServer and synthetic station credentials only; no live Stripe, production API/database, real station credential, UART, serial writes, hardware dispatch, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** CustomerRentalUiTest.kt on branch test/android-customer-rental-ui; canonical status file on main.
+- **Git commit / PR:** Latest implementation commit 0bd21321f0d5825c6b564727c7d81ba5efccdbb6; draft PR #119. Canonical status revision 033 committed separately.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; implementation awaits exact-head verification.
