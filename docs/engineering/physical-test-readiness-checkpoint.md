@@ -55,3 +55,14 @@ Until explicit gates are met:
 - Do not repeat passing tests unless a new commit changes the tested code, a run was cancelled, or evidence indicates the previous result is invalid.
 - Never infer a TS58 protocol frame, checksum, port mapping, or command from synthetic unit-test fixtures.
 - Update this checkpoint when a meaningful gate changes; keep it in this dedicated branch and do not merge it into production by default.
+## Follow-up audit after checkpoint creation
+
+- Durable checkpoint committed on branch docs/physical-test-readiness-checkpoint: 467d3878674638a8c33aad16ae275cdbd5ee07fa. It is intentionally separate from main and release branches.
+- PR #2 / #3 advanced to SHA a722f3335e2cfc44b78e55dbaa8781d54c0e1f0c. The only new commit after 02fa053 adds negative tests rejecting a blank supplier approval reference and an unapproved /dev/ttyUSB0 path. This is a useful validation-only addition; new backend and Android workflows 52216956320 and 52216956331 are in progress/pending. Do not reuse earlier SHA test results as validation for a722f.
+- PR #105 description was updated to state that its authorization transport and negative tests have been ported to the active driver branch. It explicitly says keep PR #105 draft and do not merge it separately; wait for the combined active-branch CI.
+- PR #107 rerun was initiated for cancelled job 161472805863. GitHub now shows attempt 2 for run 52216679171 still in progress, and a later run 52216827133 on branch head 293a4287aced8521c3183581fd3884bc99a48db2 is pending. The current branch file contains the payment/battery-release safety notice. Check exact head SHA and latest attempt before interpreting results.
+- PR #108 run 52216653134 remains in progress on SHA 6dadd80f0063e7fa82c3e58365791842e1e8a0bb; emulator smoke test had started. No completion claim yet.
+- PR #2 and #3 still share the same branch. PR #3 remains a duplicate review target with a different base and is not mergeable; do not merge it separately.
+- Source review on active driver branch confirms the UART button performs an authorization-gated open/close-only check, not receive capture. The dialog states opening may affect the driver and does not prove controller mapping. The native receive transport remains separate and requires Ts58ProbeAuthorization. This is not authorization to run it.
+- MainActivity's diagnostic-only path inventories /dev entries without opening ports. Do not treat canRead/canWrite metadata as evidence of controller mapping.
+- Do not count the checkpoint branch itself as product readiness or a physical-test gate passed.
