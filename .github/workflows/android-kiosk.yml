@@ -12,10 +12,11 @@ on:
       - ".github/workflows/android-kiosk.yml"
   workflow_dispatch:
 
-# Keep one emulator job per branch. Superseded pushes cancel stale runs
-# instead of competing for the same hosted KVM/emulator capacity.
+# Key concurrency to the source branch, not the pull-request merge ref.
+# PRs #2 and #3 share one head branch; separate PR-number refs otherwise
+# launch duplicate emulator jobs and compete for hosted KVM capacity.
 concurrency:
-  group: android-kiosk-${{ github.ref }}
+  group: android-kiosk-${{ github.repository }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
