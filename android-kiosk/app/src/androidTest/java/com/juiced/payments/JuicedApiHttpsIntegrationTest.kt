@@ -209,6 +209,8 @@ class JuicedApiHttpsIntegrationTest {
     @Test
     fun rejectsApiTargetsThatAreNotPlainHttpsOrigins() {
         val invalidTargets = listOf(
+            "juiced-api-5pii.onrender.com",
+            "https://",
             "https://user:password@localhost:8443",
             "https://localhost:8443/api",
             "https://localhost:8443?target=other",
