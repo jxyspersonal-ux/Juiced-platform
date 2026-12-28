@@ -3,9 +3,10 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from pathlib import Path
-import sqlite3, json, os, uuid, hmac, hashlib, ipaddress, mimetypes
+import sqlite3, json, os, uuid, hmac, hashlib, ipaddress, mimetypes, re
 from datetime import datetime, timezone, timedelta
 from contextlib import contextmanager
+from media_validation import (ALLOWED_UPLOADS, MAX_UPLOAD_BYTES, TOTAL_STORAGE_BYTES, MediaValidationError, MediaValidationUnavailable, MediaQuotaExceeded, save_media_upload, load_media_metadata)
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("JUICED_DB", ROOT / "juiced.sqlite3"))
@@ -162,12 +163,21 @@ class Handler(BaseHTTPRequestHandler):
             path = urlparse(self.path).path
             if path.startswith("/uploads/ads/"):
                 name=Path(path).name
-                if not name or name != path.rsplit("/",1)[-1]: raise APIError(404,"File not found")
+                if not re.fullmatch(r"[0-9a-f]{32}\\.(jpg|png|webp|gif|mp4|webm|pdf)",name):
+                    raise APIError(404,"File not found")
                 media=ROOT/"uploads"/"ads"/name
                 if not media.is_file(): raise APIError(404,"File not found")
-                content=media.read_bytes(); mime=mimetypes.guess_type(name)[0] or "application/octet-stream"
+                try:
+                    metadata=load_media_metadata(media)
+                except MediaValidationError:
+                    raise APIError(404,"File not found")
+                legacy_types={"jpg":"image/jpeg","png":"image/png","webp":"image/webp","gif":"image/gif",
+                              "mp4":"video/mp4","webm":"video/webm","pdf":"application/pdf"}
+                mime=metadata["content_type"] if metadata else legacy_types[media.suffix.lstrip(".")]
+                content=media.read_bytes()
                 self.send_response(200); self.send_header("Content-Type",mime); self.send_header("Content-Length",str(len(content)))
                 self.send_header("X-Content-Type-Options","nosniff"); self.send_header("Cache-Control","public, max-age=3600")
+                self.send_header("Content-Disposition","attachment; filename=juiced-ad.pdf" if mime=="application/pdf" else "inline")
                 self.end_headers(); self.wfile.write(content); return
             self.require_admin(path)
             if path == "/health":
@@ -343,20 +353,24 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/v1/admin/ads/upload":
                 length=int(self.headers.get("Content-Length","0"))
                 if length < 1: raise APIError(400,"Choose a file to upload")
-                if length > 50*1024*1024: raise APIError(413,"File exceeds the 50 MB limit")
+                if length > MAX_UPLOAD_BYTES: raise APIError(413,"File exceeds the configured per-file limit")
                 mime=self.headers.get("Content-Type","").split(";",1)[0].strip().lower()
-                allowed={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","video/mp4":"mp4","video/webm":"webm","application/pdf":"pdf"}
-                if mime not in allowed: raise APIError(415,"Supported files: JPG, PNG, WEBP, GIF, MP4, WEBM, PDF")
+                if mime not in ALLOWED_UPLOADS:
+                    raise APIError(415,"Supported files: JPG, PNG, WEBP, GIF, MP4, WEBM, PDF")
                 raw=self.rfile.read(length)
                 if len(raw)!=length: raise APIError(400,"Upload was incomplete")
-                if mime.startswith("image/") and not raw.startswith((b"\xff\xd8\xff",b"\x89PNG\r\n\x1a\n",b"GIF87a",b"GIF89a",b"RIFF")):
-                    raise APIError(415,"The file content does not match its image type")
-                if mime=="application/pdf" and not raw.startswith(b"%PDF-"): raise APIError(415,"Invalid PDF file")
-                if mime=="video/mp4" and b"ftyp" not in raw[:32]: raise APIError(415,"Invalid MP4 file")
-                ext=allowed[mime]; filename=f"{uuid.uuid4().hex}.{ext}"; folder=ROOT/"uploads"/"ads"; folder.mkdir(parents=True,exist_ok=True)
-                (folder/filename).write_bytes(raw)
-                media_type="video" if mime.startswith("video/") else ("file" if mime=="application/pdf" else "image")
-                return self.send_json(201,{"url":"/uploads/ads/"+filename,"media_type":media_type,"content_type":mime,"size_bytes":len(raw)})
+                try:
+                    filename,metadata=save_media_upload(raw,mime,ROOT/"uploads"/"ads",TOTAL_STORAGE_BYTES)
+                except MediaValidationUnavailable:
+                    raise APIError(503,"Video validation is unavailable on this server")
+                except MediaQuotaExceeded:
+                    raise APIError(507,"Campaign media storage quota would be exceeded")
+                except MediaValidationError as exc:
+                    raise APIError(415,str(exc))
+                except OSError:
+                    raise APIError(507,"Campaign media storage is unavailable")
+                return self.send_json(201,{"url":"/uploads/ads/"+filename,"media_type":metadata["media_type"],
+                    "content_type":mime,"size_bytes":len(raw),"sha256":metadata["sha256"]})
             data = self.body()
             if path == "/api/v1/admin/customers":
                 cref=str(data.get("customer_ref","")).strip(); name=str(data.get("display_name","")).strip() or None
