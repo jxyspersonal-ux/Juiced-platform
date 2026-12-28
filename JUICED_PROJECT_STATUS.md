@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 083  
-**Last updated:** 2026-12-28 04:05:29 UTC
+**Status revision:** 084  
+**Last updated:** 2026-12-28 04:05:40 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -55,7 +55,7 @@ GitHub is the shared auditable coordination surface. The linked repository does 
 | Android Keystore station credential storage tests | PR #116 | Current head `5760c8175444507976139f2009b4c79506f13b36`; Android workflow `52218021039` remains in progress. Partial IV/ciphertext records now trigger cleanup of both preferences and Keystore alias, with IV-only and ciphertext-only instrumentation tests. Do not count as passed until exact-head CI completes. |
 | SQLite backup/restore retention safety | PR #64; duplicate stacked PR #121 | PR #64 head `c3977dbebc2c103d11869982af772ca96dd4dd1c` includes SQLite online backup, manifest/integrity/foreign-key checks, retention, non-destructive restore with atomic no-clobber publication, failure cleanup, systemd/alert host-prerequisite instructions, and two added missing-file tests; exact-head workflow `52221358356` passed all 15 targeted backup/restore tests. PR #121 `f4d898a066e2d27362c9a69598ed06ccfe2bb16a` still duplicates the earlier no-clobber change, is stacked on older PR #64 head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`, and has no exact-head workflow run. Issue #51 remains open: no selected-host timer, encrypted/off-host backup destination, failure-alert delivery, approved cadence/RPO/RTO, or operational restore rehearsal is evidenced. Reconcile/close duplicate #121 only with owner approval. |
 | Customer rental idempotency concurrency/restart and migration preflight | PR #117 | Current head `2f1f001bef5729dad4d9b6926f87d0e089912a13`; exact-head backend workflow `52219036347` passed. Preserve its migration/idempotency scope and reconcile branch dependencies before merging. |
-| Owner dashboard safe rendering | PR #42 → PR #84 | PR #84 current head `81ed2c152252d37fb0cd3a8f5fa4ce8ec0418ee1`; exact-head browser workflow `52220770142` passed. PR #84 remains stacked on open/draft parent PR #42 (`3d476e67cb66ed6d0bc78ec21c111bd6ce4da9f0)); CSP validation remains outstanding. |
+| Owner dashboard safe rendering | PR #42 → PR #84 | PR #84 current head `81ed2c152252d37fb0cd3a8f5fa4ce8ec0418ee1`; exact-head browser workflow `52220770142` passed. PR #84 remains stacked on open/draft parent PR #42 (`3d476e67cb66ed6d0bc78ec21c111bd6ce4da9f0); CSP validation remains outstanding. |
 | Customer kiosk shell / checkout recovery / UI tests | PRs #85/#86/#77 | Existing active work; do not duplicate. |
 | Station-bound Stripe integration and tests | PRs #99/#100/#103 | Stacked/overlapping work; reconcile before merge or new implementation. |
 | Campaign impression/click analytics | Issue #49 and design PR #83 | Implementation gap identified; legacy admin-only ingest cannot be exposed to kiosk. Requires reviewed station-authenticated design and active-service compatibility. |
@@ -1665,4 +1665,15 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Physical testing required:** No. No hardware or production operations.
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Canonical status update revision 083 on `main`.
+- **Progress impact:** No weighted area or overall completion change; official overall remains 60.1%.
+
+
+## Session record — status table punctuation correction (revision 084)
+
+- **Task:** Correct a punctuation typo in the restored PR #84 dependency row.
+- **Status:** Completed; no underlying project data changed.
+- **Completion evidence:** Re-fetched canonical revision 083 and corrected the extra closing parenthesis in the PR #84 parent-head reference.
+- **Tests performed:** Re-read the affected active-workstream row after the update.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Canonical status update revision 084 on `main`.
 - **Progress impact:** No weighted area or overall completion change; official overall remains 60.1%.
