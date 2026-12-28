@@ -512,4 +512,4 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(event["actor_type"],"operator")
         self.assertEqual(event["actor_ref"],"operator-2")
 
-if __name__=="__main__": unittest.main()if __name__=="__main__": unittest.main()
+if __name__=="__main__": unittest.main()
