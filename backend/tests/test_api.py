@@ -1290,6 +1290,7 @@ def test_payment_intent_creation_uses_server_rental_amount_and_idempotency(clien
         "metadata": {
             "rental_id": "rental-terminal-create",
             "machine_id": "machine-terminal-create",
+            "station_did": "DID-TERMINAL-CREATE",
         },
         "idempotency_key": "juiced-rental-rental-terminal-create",
     }]
@@ -1329,6 +1330,7 @@ def test_successful_test_webhook_cannot_queue_hardware_while_release_gate_is_off
             metadata={
                 "rental_id": "rental-terminal-gate",
                 "machine_id": "machine-terminal-gate",
+                "station_did": "DID-TERMINAL-GATE",
             },
         )),
     )
