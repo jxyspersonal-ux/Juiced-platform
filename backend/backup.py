@@ -65,7 +65,7 @@ def create_backup(source, destination, retention=14):
     # Retain only files created by this tool with an exact generated name and
     # a matching, valid manifest. Never delete arbitrary operator-managed files
     # merely because their names share the "juiced-" prefix.
-    generated_name=re.compile(r"juiced-\\d{8}T\\d{6}Z-[0-9a-f]{8}\\.sqlite3\\Z")
+    generated_name=re.compile(r"juiced-\d{8}T\d{6}Z-[0-9a-f]{8}\.sqlite3\Z")
     owned=[]
     for candidate in dest.iterdir():
         if not candidate.is_file() or not generated_name.fullmatch(candidate.name):
