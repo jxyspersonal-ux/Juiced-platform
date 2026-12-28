@@ -6,7 +6,7 @@ import org.junit.Test
 
 class Ts58ReadOnlySerialTransportTest {
     @Test
-    fun primaryPortUsesVendorVerifiedConfiguration() {
+    fun primaryPortAndBaudAreExplicitApkAnalysisCandidates() {
         assertEquals("/dev/ttyS7", Ts58ReadOnlySerialTransport.PRIMARY_PATH)
         assertEquals(115200, Ts58ReadOnlySerialTransport.BAUD_RATE)
         assertEquals(8, Ts58ReadOnlySerialTransport.DATA_BITS)
