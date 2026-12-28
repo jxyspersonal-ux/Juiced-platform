@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 54  
-**Last updated:** 2026-12-28 03:46:30 UTC
+**Status revision:** 053  
+**Last updated:** 2026-12-28 03:46 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -975,3 +975,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Review comment `8138269947` on PR #64; canonical status update on `main`, revision 54.
 - **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; CI is pending and recovery acceptance is incomplete.
+
+
+## Session record — atomic no-clobber SQLite restore publication (revision 053)
+
+- **Task:** Close the concurrent-target overwrite race identified during review of PR #64 / Issue #51.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Implemented in a separate draft follow-up PR stacked on PR #64; exact-head CI has not yet appeared and no test pass is claimed.
+- **Completion evidence:** Re-read PR #64's current backend/backup.py and backend/tests/test_backup.py. Replaced the final os.replace(temp, target) publication with os.link(temp, target) followed by removal of the temporary link. The temporary file is created in target.parent, so publication uses the same filesystem and atomically fails with FileExistsError if another process creates the destination first. Added a deterministic regression test that creates a competing destination immediately before the link operation, then asserts the competing file bytes are preserved and the restore temporary file is removed.
+- **Tests performed:** Reviewed source and regression-test changes on branch fix/sqlite-restore-atomic-no-clobber; opened draft PR #121. Queried Actions for exact head f4d898a066e2d27362c9a69598ed06ccfe2bb16a; no workflow run was returned at the time of this status update.
+- **Test results:** No local test execution or CI pass is claimed. Await the SQLite backup/restore workflow on the exact PR #121 head and inspect its job result.
+- **Remaining dependencies:** Exact-head CI; review portability/permissions behavior for hard-link publication on the selected deployment filesystem; merge only after PR #64 dependency and review gates are satisfied. Keep PR #121 draft.
+- **Physical testing required:** No. Disposable SQLite fixtures only; no production restore, live database replacement, payments, deployment, hardware, serial writes, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** backend/backup.py, backend/tests/test_backup.py on fix/sqlite-restore-atomic-no-clobber; JUICED_PROJECT_STATUS.md on main.
+- **Git commit / PR:** PR #121 https://github.com/jxyspersonal-ux/Juiced-platform/pull/121; head f4d898a066e2d27362c9a69598ed06ccfe2bb16a; canonical status update on main, revision 053.
+- **Progress impact:** No weighted completion increase pending exact-head CI, review, and Issue #51 operational scheduling/alert gates. Official overall remains 60.1%; physical acceptance remains 0%.
