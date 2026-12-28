@@ -151,4 +151,21 @@ class BackupRestoreTests(unittest.TestCase):
         self.assertEqual(list(backup_dir.glob("*.sqlite3")), [])
 
 
+    def test_backup_rejects_missing_source_database_without_creating_artifacts(self):
+        missing = self.root / "missing.sqlite3"
+        backup_dir = self.root / "backups"
+        with self.assertRaises(FileNotFoundError):
+            create_backup(missing, backup_dir)
+        self.assertFalse(backup_dir.exists())
+
+    def test_restore_rejects_missing_backup_file_without_publishing_target(self):
+        backup, _ = create_backup(self.source, self.root / "backups")
+        backup.unlink()
+        target = self.root / "restore" / "missing-backup.sqlite3"
+        with self.assertRaises(FileNotFoundError):
+            restore_to_new_target(backup, target)
+        self.assertFalse(target.exists())
+        self.assertEqual(list(target.parent.glob("*.restore-tmp")), [])
+
+
 if __name__=="__main__": unittest.main()
