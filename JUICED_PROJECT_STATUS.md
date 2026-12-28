@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 025  
-**Last updated:** 2026-12-28 03:40 UTC
+**Status revision:** 026  
+**Last updated:** 2026-12-28 03:40:34 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -591,3 +591,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Canonical status update committed to `main`, revision 026.
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1%; successful CI on open PRs is not merged or accepted completion. Physical acceptance remains 0%.
+
+## Session record — PR #117 SQLite primary-key reflection correction (revision 026)
+
+- **Task:** Diagnose and correct the two failing tests introduced by the schema-preflight nullability hardening.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Test fixture compatibility correction committed to the existing PR branch; exact-head CI queued.
+- **Completion evidence:** Inspected failed exact-head backend run `52218431119` on commit `9e80b49a19fc1adf22fb31b6c83c5117d6b93449`. The preflight treated SQLite's `INTEGER PRIMARY KEY` metadata as nullable even though it is the table's primary key; this caused the valid-schema test to fail and added `id` to the nullable-columns finding. Updated the script to validate `id` separately via `Inspector.get_pk_constraint()` and apply NOT NULL checks to the remaining required columns. Committed as `5082ff501a96a04a8634f624c450929af6ed41ef` on the existing PR #117 branch.
+- **Tests performed:** Read the exact failing GitHub Actions job log `161478510543`; confirmed 91 tests passed and two preflight tests failed solely due to SQLite primary-key reflection semantics. Re-read the updated script and tests; fetched the new PR head and workflow run.
+- **Test results:** Prior head `9e80b49a19fc1adf22fb31b6c83c5117d6b93449`: 91 passed, 2 failed. Corrected exact head `5082ff501a96a04a8634f624c450929af6ed41ef`: backend workflow `52218561913` queued; no pass claimed.
+- **Remaining dependencies:** Await workflow `52218561913` and inspect full job result. PR #116 run `52218021039` remains in emulator smoke test at latest check. Keep Issue #20 open until the preflight, migration PR #27, station-isolation PR #25, and complete acceptance checklist are integrated and reviewed.
+- **Physical testing required:** No. No database was modified or migrated; no staging/production deployment, Stripe request/charge, UART access, serial write, hardware dispatch, or physical battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/scripts/check_customer_rental_idempotency_migration.py` on branch `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Commit `5082ff501a96a04a8634f624c450929af6ed41ef`; existing draft PR #117.
+- **Progress impact:** No weighted completion increase pending exact-head CI and integration review. Official overall remains 60.1%; physical acceptance remains 0%.
