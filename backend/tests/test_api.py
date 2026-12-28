@@ -19,6 +19,7 @@ def client(monkeypatch):
     monkeypatch.setenv("JUICED_DEVICE_TOKEN", "test-device-token-0123456789-abcdefghijklmnop")
     monkeypatch.setenv("JUICED_ALLOW_LEGACY_DEVICE_TOKEN", "true")
     monkeypatch.setenv("JUICED_VENDOR_CALLBACK_TOKEN", "test-vendor-callback")
+    monkeypatch.setenv("JUICED_RATE_LIMIT_HMAC_SECRET", "test-rate-limit-hmac-secret-at-least-32-chars")
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     Base.metadata.create_all(bind=engine)
@@ -29,7 +30,7 @@ def client(monkeypatch):
         finally:
             db.close()
     app.dependency_overrides[get_db] = override_db
-    with TestClient(app) as test_client:
+    with TestClient(app, client=("127.0.0.1", 12345)) as test_client:
         yield test_client, TestingSession
     app.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)
@@ -1099,3 +1100,49 @@ def test_openapi_documents_every_registered_http_route():
     assert "get" in documented["/api/v1/rental-plans"]
     assert "/api/v1/device/rentals" in documented
     assert "post" in documented["/api/v1/device/rentals"]
+
+
+def test_public_quote_and_rental_endpoints_have_independent_limits(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-rate-limit", "name": "Rate Limit", "station_did": "DID-RATE-LIMIT"
+    })
+    device = station_device_headers(c, admin, "machine-rate-limit")
+    monkeypatch.setenv("JUICED_QUOTE_CLIENT_LIMIT", "1")
+    monkeypatch.setenv("JUICED_QUOTE_MACHINE_LIMIT", "10")
+    quote = {"plan_id": "30_minutes"}
+    first = c.post("/api/v1/rentals/quote", headers=device, json=quote)
+    assert first.status_code == 200, first.text
+    blocked = c.post("/api/v1/rentals/quote", headers=device, json=quote)
+    assert blocked.status_code == 429
+    assert blocked.json()["detail"]["error"] == "rate_limit_exceeded"
+    assert int(blocked.headers["Retry-After"]) >= 1
+
+    monkeypatch.setenv("JUICED_RENTAL_CLIENT_LIMIT", "1")
+    monkeypatch.setenv("JUICED_RENTAL_MACHINE_LIMIT", "10")
+    rental = c.post("/api/v1/device/rentals", headers={**device, "Idempotency-Key": "rate-limit-rental-key-1"},
+                    json={"id": "rental-rate-limit-1", "plan_id": "30_minutes"})
+    assert rental.status_code == 200, rental.text
+    blocked_rental = c.post("/api/v1/device/rentals", headers={**device, "Idempotency-Key": "rate-limit-rental-key-2"},
+                            json={"id": "rental-rate-limit-2", "plan_id": "30_minutes"})
+    assert blocked_rental.status_code == 429
+
+
+def test_matching_idempotent_rental_retry_bypasses_rate_limit(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-idempotent-limit", "name": "Idempotent Limit", "station_did": "DID-IDEMPOTENT-LIMIT"
+    })
+    device = station_device_headers(c, admin, "machine-idempotent-limit")
+    monkeypatch.setenv("JUICED_RENTAL_CLIENT_LIMIT", "1")
+    monkeypatch.setenv("JUICED_RENTAL_MACHINE_LIMIT", "10")
+    headers = {**device, "Idempotency-Key": "same-idempotency-key-123"}
+    first = c.post("/api/v1/device/rentals", headers=headers,
+                   json={"id": "rental-idempotent-limit-1", "plan_id": "30_minutes"})
+    assert first.status_code == 200, first.text
+    replay = c.post("/api/v1/device/rentals", headers=headers,
+                    json={"id": "rental-idempotent-limit-2", "plan_id": "30_minutes"})
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["id"] == "rental-idempotent-limit-1"
