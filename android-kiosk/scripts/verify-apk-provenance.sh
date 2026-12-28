@@ -34,6 +34,11 @@ if [[ ! "$APP_ID" =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$ ]]; the
   echo "::error::Extracted application ID is not a valid Android package name: $APP_ID"
   exit 1
 fi
+EXPECTED_APP_ID="${JUICED_EXPECTED_APPLICATION_ID:-com.juiced.payments}"
+if [[ "$APP_ID" != "$EXPECTED_APP_ID" ]]; then
+  echo "::error::Unexpected application ID '$APP_ID'; expected '$EXPECTED_APP_ID'."
+  exit 1
+fi
 [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || {
   echo "::error::Extracted versionCode is not numeric."
   exit 1
@@ -59,6 +64,7 @@ fi
 
 {
   echo "artifact_path=$APK"
+  echo "expected_application_id=$EXPECTED_APP_ID"
   echo "application_id=$APP_ID"
   echo "version_code=$VERSION_CODE"
   echo "version_name=$VERSION_NAME"
