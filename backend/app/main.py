@@ -846,6 +846,72 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
     # TERMS requires this exact plain-text acknowledgement to complete the callback.
     return PlainTextResponse("success")
 
+@app.get("/api/v1/admin/operations/status", dependencies=[Depends(require_admin)])
+def admin_operations_status(db: Session=Depends(get_db)):
+    """Read-only operational snapshot; never polls stations or dispatches work."""
+    now = utcnow()
+    heartbeat_timeout = max(15, int(os.getenv("JUICED_HEARTBEAT_TIMEOUT_SECONDS", "90")))
+    stale_multiplier = min(10, max(1, int(os.getenv("JUICED_STALE_HEARTBEAT_MULTIPLIER", "2"))))
+    unresolved_age = max(60, int(os.getenv("JUICED_UNRESOLVED_RENTAL_ALERT_SECONDS", "300")))
+
+    station_counts = {"registered": 0, "online": 0, "late": 0, "stale": 0, "never_seen": 0}
+    for machine in db.scalars(select(Machine)).all():
+        if not machine.station_did:
+            continue
+        station_counts["registered"] += 1
+        last = machine.last_heartbeat_at
+        if last is None:
+            station_counts["never_seen"] += 1
+            continue
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        age_seconds = max(0, (now - last).total_seconds())
+        if age_seconds <= heartbeat_timeout:
+            station_counts["online"] += 1
+        elif age_seconds > heartbeat_timeout * stale_multiplier:
+            station_counts["stale"] += 1
+        else:
+            station_counts["late"] += 1
+
+    unresolved_statuses = {
+        "paid_waiting_for_dispense",
+        "dispensed_waiting_for_payment",
+        "dispense_exception",
+    }
+    unresolved = 0
+    cutoff = now - timedelta(seconds=unresolved_age)
+    for rental in db.scalars(select(Rental).where(Rental.status.in_(unresolved_statuses))).all():
+        created_at = rental.created_at
+        if created_at is None:
+            continue
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        if created_at <= cutoff:
+            unresolved += 1
+
+    alerts = []
+    if station_counts["stale"]:
+        alerts.append({"code": "station_heartbeat_stale", "severity": "warning", "count": station_counts["stale"]})
+    if unresolved:
+        alerts.append({"code": "rental_payment_dispense_mismatch", "severity": "critical", "count": unresolved})
+
+    return {
+        "api": "responding",
+        "database": "connected",
+        "checked_at": now.isoformat(),
+        "stations": station_counts,
+        "unresolved_rentals_over_threshold": unresolved,
+        "thresholds": {
+            "heartbeat_timeout_seconds": heartbeat_timeout,
+            "stale_heartbeat_multiplier": stale_multiplier,
+            "unresolved_rental_age_seconds": unresolved_age,
+        },
+        "alerts": alerts,
+        "hardware_release_enabled": os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() == "true",
+        "physical_station_health_verified": False,
+    }
+
+
 @app.get("/api/v1/admin/summary", dependencies=[Depends(require_admin)])
 def admin_summary(db: Session=Depends(get_db)):
     counts=dict(db.query(Rental.status,func.count(Rental.id)).group_by(Rental.status).all())
