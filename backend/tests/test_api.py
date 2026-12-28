@@ -444,6 +444,38 @@ def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatc
     assert duplicate.json()["duplicate"] is True
     assert len(calls) == 1
 
+
+
+def test_public_rental_plan_catalog_exposes_only_fixed_duration_plans(client):
+    c, _ = client
+    response = c.get("/api/v1/rental-plans")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["currency"] == "usd"
+    assert [(p["plan_id"], p["amount_minor"], p["duration_minutes"]) for p in payload["plans"]] == [
+        ("30_minutes", 600, 30), ("1_hour", 900, 60), ("2_hours", 1500, 120)
+    ]
+
+
+def test_customer_rental_uses_server_price_and_station_identity(client):
+    c, _ = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-customer-pricing","name":"Customer Pricing","station_did":"DID-CUSTOMER-PRICING"
+    })
+    device=station_device_headers(c,admin,"machine-customer-pricing")
+    response=c.post("/api/v1/device/rentals",headers=device,json={
+        "id":"rental-customer-pricing-01","plan_id":"1_hour","slot_number":2,"cable_type":3
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["amount_minor"] == 900
+    assert response.json()["duration_minutes"] == 60
+    assert response.json()["machine_id"] == "machine-customer-pricing"
+    bad=c.post("/api/v1/device/rentals",headers=device,json={
+        "id":"rental-customer-pricing-02","plan_id":"all_day"
+    })
+    assert bad.status_code == 422
+
 def test_late_payment_failure_webhook_cannot_downgrade_success(client, monkeypatch):
     c, sessions = client
     admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
