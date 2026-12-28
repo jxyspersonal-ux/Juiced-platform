@@ -1290,7 +1290,6 @@ def test_payment_intent_creation_uses_server_rental_amount_and_idempotency(clien
         "metadata": {
             "rental_id": "rental-terminal-create",
             "machine_id": "machine-terminal-create",
-            "station_did": "DID-TERMINAL-CREATE",
         },
         "idempotency_key": "juiced-rental-rental-terminal-create",
     }]
