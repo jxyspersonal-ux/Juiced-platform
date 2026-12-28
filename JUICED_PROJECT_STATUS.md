@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 060  
+**Status revision:** 061  
 **Last updated:** 2026-12-28 03:50:09 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -1093,3 +1093,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `.github/workflows/backend-tests.yml`, `backend/openapi.yaml`, and `backend/tests/test_openapi_contract.py` on PR #122 branch; this status file on `main`.
 - **Git commit / PR:** PR #122 head `c7727e1451753aef20024021e80e76aded0b3947`; main synchronization merge commit `418fbd5987416f61bde891dc60d947b7d7d0c510`; CI run `52219682416`.
 - **Progress impact:** No weighted area or overall completion increase. This is an open draft PR and a test/documentation increment, not a merged release or deployment. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — PR #124 customer checkout instrumentation fixes (revision 061)
+
+- **Task:** Repair the two focused test-fixture defects identified in the failing customer rental catalog/checkout Android instrumentation PR.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Fixes committed in a draft follow-up stacked on PR #119; exact-head Android CI is in progress.
+- **Completion evidence:** Re-fetched canonical status revision 060 at blob `735d39339fc5305f566145a5a0fdb64abe3d760d`. Confirmed PR #119 remained at head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6` and no owner update had landed. Reviewed the exact test and `MainActivity.kt`: `MockWebServer.url("/")` was called inside `ActivityScenario.onActivity`, where hostname resolution triggered `NetworkOnMainThreadException`; the selected `2_hours` plan was $9.00 but the mocked rental confirmation returned 600 minor units ($6.00). Created stacked draft PR #124, moving URL resolution to the instrumentation thread before the UI callback, changing the mocked response to 900 minor units, and asserting the confirmation includes `9.00`. Posted link/context on PR #119 (comment `8138343752`).
+- **Tests performed:** Reviewed PR #119 exact-head failure run `52218635852`, its six shared stack traces, the complete customer UI test file, and `MainActivity.kt` amount rendering. Inspected PR #124 diff and exact-head Android run `52219706431`.
+- **Test results:** Original PR #119 run `52218635852` failed on exact head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6`: 26/32 instrumentation tests passed and six failed at setup due to main-thread hostname resolution. PR #124 head `21cc973048e5fe62c076870c4924c3002f4b3fee` triggered Android workflow `52219706431`, which was in progress at the latest check; no pass is claimed. The selected-plan confirmation now checks the server-rendered $9.00 amount.
+- **Remaining dependencies:** Await exact-head run `52219706431`, inspect the full Android instrumentation report, and confirm all customer UI tests pass. PR #124 is stacked on PR #119 and remains draft; merge only after the base PR is accepted in dependency order. Issue #62 remains open until the full customer UI test suite is green and integrated.
+- **Physical testing required:** No. Disposable local HTTPS MockWebServer only. No live Stripe request/charge, production API, real station credential, UART, serial write, hardware dispatch, battery release, or deployment. Physical battery testing remains NO-GO.
+- **Files changed:** `android-kiosk/app/src/androidTest/java/com/juiced/payments/CustomerRentalUiTest.kt` on branch `fix/android-customer-rental-ui-threading-and-price-fixture`; canonical status file on `main`.
+- **Git commit / PR:** Commit `21cc973048e5fe62c076870c4924c3002f4b3fee`; draft PR #124 https://github.com/jxyspersonal-ux/Juiced-platform/pull/124, base PR #119. Comment `8138343752` on PR #119. CI run `52219706431`.
+- **Progress impact:** No weighted completion increase pending exact-head Android CI and integration review. Official overall remains 60.1%; physical acceptance remains 0%.
