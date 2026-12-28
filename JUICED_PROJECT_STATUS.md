@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 095  
-**Last updated:** 2026-12-28 07:09:00 UTC
+**Status revision:** 096  
+**Last updated:** 2026-12-28 07:11:00 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 095; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 096; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -1859,4 +1859,19 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Physical testing required:** No physical hardware action. Physical battery testing remains NO-GO. No serial reads/writes, hardware dispatch, battery release/return, live Stripe charges, or production deployment occurred.
 - **Files changed:** `.github/workflows/android-kiosk.yml` on the shared branch; `JUICED_PROJECT_STATUS.md` on main.
 - **Git commit / PR:** Fix commit `05fbb6a4e4b2cb63c99c37aab31f34e40e43b4b8`, shared PRs #2/#3; CI runs #52340357618 and #52340357629.
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — provenance-fix backend CI checkpoint (revision 096)
+
+- **Task:** Refresh the new exact-head workflow results after the provenance correction.
+- **Status:** Backend CI passed on the corrected source head; Android CI remains in progress.
+- **Exact source head:** `05fbb6a4e4b2cb63c99c37aab31f34e40e43b4b8`, shared by PR #2 and PR #3.
+- **Backend CI:** Run [52340357629](https://github.com/jxyspersonal-ux/Juiced-platform/actions/runs/52340357629) completed SUCCESS on the exact corrected head. Backend tests, HTTP station API smoke test, backend container image build, Docker Compose validation, and Compose model checks completed successfully.
+- **Android CI:** Run [52340357618](https://github.com/jxyspersonal-ux/Juiced-platform/actions/runs/52340357618) is still in progress on the exact corrected head. Exact-source checkout, Java/Gradle setup, SDK verification, KVM, and fail-closed UART policy test have passed. The native ABI/APK build step is active; protocol tests, APK/provenance generation, emulator tests and instrumentation artifact upload have not yet been observed complete. No Android pass is claimed for the provenance fix at this checkpoint.
+- **Remaining dependencies:** Wait for Android workflow completion; inspect its provenance artifact and confirm `build_commit` and `source_commit` now equal `05fbb6a4e4b2cb63c99c37aab31f34e40e43b4b8`; independently verify APK digest. Then complete approved non-actuating physical TS58 HTTPS staging checks. No physical battery testing.
+- **Tests/evidence:** Refreshed run metadata and job steps for both workflows. Backend job reports all 12 steps completed successfully. Android job reports 7 of 18 steps completed and the native ABI/build step in progress.
+- **Safety:** No hardware access, serial writes, dispatch, battery release/return, live Stripe charges, or production deployment.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this checkpoint.
+- **Git commit / PR:** Status checkpoint on main; source fix remains commit `05fbb6a4e4b2cb63c99c37aab31f34e40e43b4b8` in PRs #2/#3.
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1% provisional; physical acceptance remains 0%.
