@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 049  
-**Last updated:** 2026-12-28 03:45:24 UTC
+**Status revision:** 050  
+**Last updated:** 2026-12-28 03:46:00 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -900,3 +900,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Existing PR #117; exact-head workflow `52219036347`; canonical status update on `main`, revision 049.
 - **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; CI success on an open PR is not merged release verification.
+
+
+## Session record — PR #119 exact-head Android UI CI failure diagnosis (revision 050)
+
+- **Task:** Diagnose the customer rental catalog/checkout instrumentation workflow failure on the exact PR head.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** CI failure root cause identified and reported to the existing PR owner; no duplicate implementation created.
+- **Completion evidence:** PR #119 remains at head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6`. Workflow `52218635852` completed with failure in `Run Android emulator smoke test`; APK build, TS58 native ABI check, TS58 protocol unit tests, and artifact upload succeeded. Downloaded job logs and traced all six `CustomerRentalUiTest` setup failures to `CustomerRentalUiTest.kt:215`: `server.url("/")` is invoked inside `scenario.onActivity`, and MockWebServer's `url()` calls `getHostName()`/reverse DNS, triggering `NetworkOnMainThreadException` on the Android main thread. This occurs before the customer API requests, so it is a test harness/thread-affinity defect, not evidence of a JUICED API request failure. Also re-confirmed the success fixture selects the 2-hour/$9 plan but returns a mocked 600-minor-unit ($6) rental response.
+- **Tests performed:** Inspected exact-head Actions job and decoded logs, isolated stack trace to `MockWebServer.getHostName`, and re-read the instrumentation test and current activity flow. Posted review comment `8138260639`: https://github.com/jxyspersonal-ux/Juiced-platform/pull/119.
+- **Test results:** PR #119 run `52218635852`: FAILED on exact head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6`; all six customer UI tests fail during setup due to main-thread hostname resolution. APK build and TS58 protocol unit tests passed, but customer UI coverage is NOT verified. No CI pass claimed.
+- **Remaining dependencies:** Compute the MockWebServer HTTPS base URL outside `scenario.onActivity` on the instrumentation thread, then set the field inside the UI callback; fix the selected-plan mock response to 900 and assert `9.00` confirmation; rerun full instrumentation tests and inspect report.
+- **Physical testing required:** No. Disposable local HTTPS test only; no live Stripe, production API, physical TS58, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment ID `8138260639` on PR #119; canonical status update on `main`, revision 050.
+- **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; a failed instrumentation run does not satisfy Issue #62.
