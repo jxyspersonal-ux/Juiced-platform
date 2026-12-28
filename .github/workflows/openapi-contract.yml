@@ -1,0 +1,35 @@
+name: OpenAPI contract tests
+
+on:
+  pull_request:
+    paths:
+      - "backend/app.py"
+      - "backend/openapi.yaml"
+      - "backend/tests/test_openapi_contract.py"
+      - ".github/workflows/openapi-contract.yml"
+  push:
+    branches: [main, "test/**"]
+    paths:
+      - "backend/app.py"
+      - "backend/openapi.yaml"
+      - "backend/tests/test_openapi_contract.py"
+      - ".github/workflows/openapi-contract.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install contract-test parser
+        run: python -m pip install "PyYAML>=6,<7"
+      - name: Run OpenAPI route and security conformance tests
+        run: python -m unittest backend.tests.test_openapi_contract -v
