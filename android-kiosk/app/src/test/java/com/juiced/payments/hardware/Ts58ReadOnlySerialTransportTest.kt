@@ -45,4 +45,28 @@ class Ts58ReadOnlySerialTransportTest {
             authorization.validate(authorization.approvedPortPath)
         }
     }
+
+    @Test
+    fun receiveCaptureRejectsBlankSupplierApprovalReference() {
+        val authorization = Ts58ProbeAuthorization(
+            supplierApprovalReference = "   ",
+            supplierServiceStoppedConfirmed = true,
+            approvedPortPath = "/dev/ttyS7"
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            authorization.validate(authorization.approvedPortPath)
+        }
+    }
+
+    @Test
+    fun receiveCaptureRejectsUnknownDevicePathEvenWithApprovalAttestation() {
+        val authorization = Ts58ProbeAuthorization(
+            supplierApprovalReference = "SUP-CASE-1234",
+            supplierServiceStoppedConfirmed = true,
+            approvedPortPath = "/dev/ttyUSB0"
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            authorization.validate(authorization.approvedPortPath)
+        }
+    }
 }
