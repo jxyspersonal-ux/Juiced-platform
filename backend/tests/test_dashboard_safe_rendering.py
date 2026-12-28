@@ -29,7 +29,7 @@ class DashboardSafeRenderingTests(unittest.TestCase):
         self.assertIn("function textCell(row,value,className)", self.source)
         self.assertIn("td.textContent=String(value??'')", self.source)
         self.assertIn("option.textContent=String(item.label??'')", self.source)
-        self.assertIn("select.replaceChildren", self.source)
+        self.assertIn("sel.replaceChildren", self.source)
         self.assertNotIn("const esc=", self.source)
 
     def test_dynamic_actions_are_bound_by_delegation_and_data_attributes(self):
