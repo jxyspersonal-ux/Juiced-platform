@@ -203,20 +203,22 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     counts = {r["status"]:r["n"] for r in c.execute("SELECT status,COUNT(*) n FROM rentals GROUP BY status")}
                     machines = [rowdict(r) for r in c.execute("SELECT public_code,display_name,status,adapter_type,last_seen_at FROM machines ORDER BY public_code")]
-                    totals = c.execute("SELECT COUNT(*) rentals, COALESCE(SUM(amount_minor),0) gross_minor FROM rentals WHERE status IN ('paid','active','returned')").fetchone()
-                return self.send_json(200, {"rental_counts":counts,"machines":machines,"paid_rentals":totals["rentals"],"gross_minor":totals["gross_minor"],"currency":"USD","hardware_enabled":HARDWARE_ENABLED})
+                    totals = c.execute("SELECT COUNT(*) rentals, COALESCE(SUM(CASE WHEN currency='USD' THEN amount_minor ELSE 0 END),0) gross_minor, SUM(CASE WHEN currency!='USD' THEN 1 ELSE 0 END) non_usd_rentals FROM rentals WHERE status IN ('paid','active','returned')").fetchone()
+                    gross_by_currency = [rowdict(r) for r in c.execute("SELECT currency,COUNT(*) rental_count,COALESCE(SUM(amount_minor),0) gross_minor FROM rentals WHERE status IN ('paid','active','returned') GROUP BY currency ORDER BY currency")]
+                return self.send_json(200, {"rental_counts":counts,"machines":machines,"paid_rentals":totals["rentals"],"gross_minor":totals["gross_minor"],"currency":"USD","gross_by_currency":gross_by_currency,"non_usd_paid_rentals":totals["non_usd_rentals"],"hardware_enabled":HARDWARE_ENABLED})
             if path == "/api/v1/admin/locations":
                 with db() as c:
                     rows = [rowdict(r) for r in c.execute("""SELECT l.id,l.name,l.timezone,l.status,
                         COUNT(DISTINCT m.id) machine_count,
                         COUNT(DISTINCT b.id) bank_count,
                         COUNT(DISTINCT r.id) rental_count,
-                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
+                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency='USD' THEN r.amount_minor ELSE 0 END),0) gross_minor,
+                        SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency!='USD' THEN 1 ELSE 0 END) non_usd_paid_rentals
                         FROM locations l LEFT JOIN machines m ON m.location_id=l.id
                         LEFT JOIN power_banks b ON b.machine_id=m.id
                         LEFT JOIN rentals r ON r.machine_id=m.id
                         GROUP BY l.id ORDER BY l.name COLLATE NOCASE""")]
-                return self.send_json(200,{"items":rows,"count":len(rows)})
+                return self.send_json(200,{"items":rows,"count":len(rows),"gross_currency":"USD"})
             if path == "/api/v1/admin/machines":
                 with db() as c:
                     rows = [rowdict(r) for r in c.execute("""SELECT m.id,m.public_code,m.display_name,m.status,m.adapter_type,m.last_seen_at,
@@ -264,9 +266,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/v1/admin/customers":
                 with db() as c:
                     rows=[rowdict(r) for r in c.execute("""SELECT cu.id,cu.customer_ref,cu.display_name,cu.email,cu.phone,cu.status,cu.created_at,
-                        COUNT(r.id) rental_count,COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) spend_minor
+                        COUNT(r.id) rental_count,
+                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency='USD' THEN r.amount_minor ELSE 0 END),0) spend_minor,
+                        SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency!='USD' THEN 1 ELSE 0 END) non_usd_paid_rentals
                         FROM customers cu LEFT JOIN rentals r ON r.customer_ref=cu.customer_ref GROUP BY cu.id ORDER BY cu.created_at DESC LIMIT 500""")]
-                return self.send_json(200,{"items":rows,"count":len(rows)})
+                return self.send_json(200,{"items":rows,"count":len(rows),"spend_currency":"USD"})
             if path.startswith("/api/v1/admin/customers/") and path.endswith("/rentals"):
                 cref=path.split("/")[-2]
                 with db() as c:
@@ -291,10 +295,14 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     totals=rowdict(c.execute("""SELECT COUNT(*) rental_count,
                         SUM(CASE WHEN r.status IN ('paid','active','returned') THEN 1 ELSE 0 END) paid_rental_count,
-                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
+                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency='USD' THEN r.amount_minor ELSE 0 END),0) gross_minor,
+                        SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency!='USD' THEN 1 ELSE 0 END) non_usd_paid_rentals
                         FROM rentals r WHERE 1=1"""+where,args).fetchone())
+                    gross_by_currency=[rowdict(r) for r in c.execute("""SELECT r.currency,COUNT(*) rental_count,COALESCE(SUM(r.amount_minor),0) gross_minor
+                        FROM rentals r WHERE r.status IN ('paid','active','returned')"""+where+" GROUP BY r.currency ORDER BY r.currency",args)]
                     by_location=[rowdict(r) for r in c.execute("""SELECT l.id location_id,l.name,COUNT(r.id) rental_count,
-                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
+                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency='USD' THEN r.amount_minor ELSE 0 END),0) gross_minor,
+                        SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency!='USD' THEN 1 ELSE 0 END) non_usd_paid_rentals
                         FROM locations l LEFT JOIN machines m ON m.location_id=l.id LEFT JOIN rentals r ON r.machine_id=m.id"""+where+" GROUP BY l.id ORDER BY gross_minor DESC",args)]
                     bank_status={r['status']:r['n'] for r in c.execute("SELECT status,COUNT(*) n FROM power_banks GROUP BY status")}
                     rental_status={r['status']:r['n'] for r in c.execute("SELECT status,COUNT(*) n FROM rentals GROUP BY status")}
@@ -302,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
                         SUM(CASE WHEN ae.event_type='impression' THEN 1 ELSE 0 END) impressions,
                         SUM(CASE WHEN ae.event_type='click' THEN 1 ELSE 0 END) clicks
                         FROM campaigns ca LEFT JOIN ad_events ae ON ae.campaign_id=ca.id GROUP BY ca.id ORDER BY ca.name""")]
-                return self.send_json(200,{"period":{"start":start,"end":end},"totals":totals,"locations":by_location,"bank_status":bank_status,"rental_status":rental_status,"campaigns":campaign_stats,"currency":"USD"})
+                return self.send_json(200,{"period":{"start":start,"end":end},"totals":totals,"locations":by_location,"gross_by_currency":gross_by_currency,"bank_status":bank_status,"rental_status":rental_status,"campaigns":campaign_stats,"currency":"USD"})
             if path == "/api/v1/admin/maintenance":
                 with db() as c:
                     rows = [rowdict(r) for r in c.execute("""SELECT x.id,x.category,x.description,x.status,x.priority,x.created_at,x.resolved_at,
@@ -637,15 +645,17 @@ class Handler(BaseHTTPRequestHandler):
                 public_code = str(data.get("machine_code", "")).strip()
                 duration = data.get("duration_minutes")
                 amount = data.get("amount_minor")
-                currency = str(data.get("currency", "USD")).upper()
+                currency = data.get("currency", "USD")
                 active = 1 if data.get("active", True) else 0
-                if not public_code or not isinstance(duration, int) or duration < 1 or not isinstance(amount, int) or amount < 0 or len(currency) != 3:
-                    raise APIError(400, "machine_code, positive integer duration_minutes, nonnegative integer amount_minor, and 3-letter currency are required")
+                if not public_code or not isinstance(duration, int) or isinstance(duration, bool) or duration < 1 or not isinstance(amount, int) or isinstance(amount, bool) or amount < 0 or currency != "USD":
+                    raise APIError(400, "machine_code, positive integer duration_minutes, nonnegative integer amount_minor, and currency USD are required")
                 with db() as c:
                     m = c.execute("SELECT id FROM machines WHERE public_code=?", (public_code,)).fetchone()
                     if not m: raise APIError(404, "Machine not found")
-                    existing = c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=? AND currency=?", (m["id"], duration, currency)).fetchone()
+                    existing = c.execute("SELECT id,currency FROM pricing_rules WHERE machine_id=? AND duration_minutes=? ORDER BY CASE WHEN currency='USD' THEN 0 ELSE 1 END LIMIT 1", (m["id"], duration)).fetchone()
                     if existing:
+                        if existing["currency"] != "USD":
+                            raise APIError(409, "A non-USD price already exists for this machine and duration; review it before creating a USD price.")
                         c.execute("UPDATE pricing_rules SET amount_minor=?,active=? WHERE id=?", (amount, active, existing["id"]))
                         rule_id = existing["id"]
                         action = "pricing.updated"
@@ -662,10 +672,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(duration,int) or duration<1 or not isinstance(amount,int) or amount<0:
                     raise APIError(400,"Positive integer duration_minutes and nonnegative integer amount_minor are required")
                 with db() as c:
-                    rule=c.execute("SELECT id,machine_id FROM pricing_rules WHERE id=?",(rule_id,)).fetchone()
+                    rule=c.execute("SELECT id,machine_id,currency FROM pricing_rules WHERE id=?",(rule_id,)).fetchone()
                     if not rule: raise APIError(404,"Pricing option not found")
-                    duplicate=c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=? AND currency='USD' AND id!=?",(rule["machine_id"],duration,rule_id)).fetchone()
-                    if duplicate: raise APIError(409,"That machine already has a pricing option for this duration. Edit the existing option instead.")
+                    if rule["currency"] != "USD": raise APIError(409,"Only USD pricing rules can be edited for the first release.")
+                    duplicate=c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=? AND active=1 AND id!=?",(rule["machine_id"],duration,rule_id)).fetchone()
+                    if duplicate: raise APIError(409,"That machine already has an active pricing option for this duration, regardless of currency.")
                     c.execute("UPDATE pricing_rules SET duration_minutes=?,amount_minor=?,active=? WHERE id=?",(duration,amount,active,rule_id))
                     audit(c,"admin_local",None,"pricing.updated","pricing_rule",rule_id,{"duration_minutes":duration,"amount_minor":amount,"active":bool(active)})
                     c.commit()
@@ -690,8 +701,10 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     m = c.execute("SELECT id FROM machines WHERE id=? AND status!='disabled'",(machine,)).fetchone()
                     if not m: raise APIError(404,"Machine not found or disabled")
-                    q = c.execute("SELECT * FROM pricing_rules WHERE machine_id=? AND active=1 AND duration_minutes=? LIMIT 1",(machine,duration)).fetchone()
-                    if not q: raise APIError(404,"No active price for this duration")
+                    matches = c.execute("SELECT * FROM pricing_rules WHERE machine_id=? AND active=1 AND duration_minutes=? AND currency='USD' ORDER BY id LIMIT 2",(machine,duration)).fetchall()
+                    if not matches: raise APIError(404,"No active USD price for this duration")
+                    if len(matches) != 1: raise APIError(409,"Multiple active USD prices exist for this duration; an administrator must resolve the pricing conflict.")
+                    q = matches[0]
                     qid, expiry = str(uuid.uuid4()), (datetime.now(timezone.utc)+timedelta(minutes=5)).isoformat()
                     c.execute("INSERT INTO quotes VALUES(?,?,?,?,?,?,?,0)",(qid,machine,q["id"],duration,q["amount_minor"],q["currency"],expiry))
                     audit(c,"system",None,"quote.created","quote",qid,{"machine_id":machine,"amount_minor":q["amount_minor"]})
