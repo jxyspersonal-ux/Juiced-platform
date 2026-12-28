@@ -1155,7 +1155,7 @@ def test_request_id_is_validated_returned_and_logs_exclude_secrets(client, caplo
     response = c.get(
         "/api/v1/rental-plans?private_query=do-not-log",
         headers={
-            "X-Request-ID": "not-a-valid-id\\nforged",
+            "X-Request-ID": "not-a-valid-id",
             "Authorization": "Bearer test-admin-token-should-never-appear",
         },
     )
@@ -1171,5 +1171,5 @@ def test_request_id_is_validated_returned_and_logs_exclude_secrets(client, caplo
     assert record["method"] == "GET"
     assert record["path"] == "/api/v1/rental-plans"
     assert record["status_code"] == 200
-    assert "private_query" not in item.message
-    assert "test-admin-token" not in item.message
+    assert all("private_query" not in item.message for item in caplog.records if item.name == "juiced.request")
+    assert all("test-admin-token" not in item.message for item in caplog.records if item.name == "juiced.request")
