@@ -42,7 +42,17 @@ The owner upload endpoint now validates file structure before making a creative 
 - Files receive generated opaque UUID names. The upload directory is restricted to owner access, writes are atomic, and a filesystem lock serializes total-quota checks across concurrent workers. A JSON sidecar records verified content type, size, SHA-256, and validation metadata.
 - Asset responses use the recorded content type, `X-Content-Type-Options: nosniff`, and serve PDFs as attachments.
 
-This is the validation/storage/serving slice of issue #43. Orphaned-upload retention and cleanup are deliberately not implemented here yet; do not run bulk deletion or assume this PR completes the entire media lifecycle. Existing legacy assets without sidecar metadata remain served only through a fixed extension-to-MIME allowlist.
+The orphan cleanup command uses a seven-day grace period by default (`JUICED_AD_MEDIA_ORPHAN_RETENTION_SECONDS`) and takes the same filesystem lock as upload and campaign creation. It queries campaign references while holding that lock, skips referenced files, and is dry-run by default:
+
+```bash
+cd backend
+python cleanup_orphaned_ads.py
+python cleanup_orphaned_ads.py --apply
+```
+
+Review the dry-run output before using `--apply`. Schedule it through the deployment host's approved scheduler only after persistent upload storage is configured. Existing legacy assets without sidecar metadata remain served only through a fixed extension-to-MIME allowlist.
+
+This is the first implementation slice of issue #43. It adds validation, quota enforcement, safe serving, and a guarded orphan-cleanup command; external media URL lifecycle and deployment-specific scheduler configuration remain separate review items.
 
 ### Orphaned-upload retention
 
