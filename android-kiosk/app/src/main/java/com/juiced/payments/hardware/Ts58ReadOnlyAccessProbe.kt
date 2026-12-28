@@ -6,11 +6,11 @@ import android.system.OsConstants
 import java.io.FileDescriptor
 
 /**
- * Performs only an O_RDONLY open/close check on a candidate UART.
+ * Performs only an O_RDONLY open/close check on one supplier-approved candidate UART.
  *
  * It does not read or write bytes, configure termios, request root, or claim
- * that the UART is free of other processes. Run only after the operator has
- * confirmed the supplier controller service is stopped.
+ * that the UART is free of other processes. Authorization is a traceable operator
+ * attestation; the supplier approval reference must be independently verified.
  */
 object Ts58ReadOnlyAccessProbe {
     data class Result(
@@ -19,10 +19,8 @@ object Ts58ReadOnlyAccessProbe {
         val detail: String
     )
 
-    fun probe(path: String): Result {
-        require(path in setOf("/dev/ttyS7", "/dev/ttyS1")) {
-            "Only documented TS58 candidate UART paths may be checked"
-        }
+    fun probe(path: String, authorization: Ts58ProbeAuthorization): Result {
+        authorization.validate(path)
 
         var descriptor: FileDescriptor? = null
         return try {
