@@ -443,3 +443,19 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** No runtime files changed by this review; inspected PR #97 model, migration and test files, plus PR #76 settlement source/migration/tests.
 - **Git commit / PR:** Review ID `6525670038` on draft PR #97: https://github.com/jxyspersonal-ux/Juiced-platform/pull/97. Canonical status revision 22 committed separately to `main`.
 - **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; this is a design review finding, not an implemented or verified dispute workflow.
+
+## Session record — Android customer rental UI instrumentation coverage (revision 021)
+
+- **Task:** Add focused Android instrumentation coverage for the customer-facing server-priced rental catalog and checkout flow, satisfying open Issue #62.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Implementation submitted in draft PR #119; exact-head Android CI is running. Not complete or verified until CI and review pass.
+- **Completion evidence:** Refreshed the canonical status and latest main state before work; confirmed Issue #62 was open and no existing PR implemented its customer UI acceptance criteria. Reviewed the active customer flow in MainActivity.kt, JuicedApi.kt, existing smoke/integration tests, and Android test dependencies on integration/pricing-webhook-safe. Created branch test/android-customer-rental-ui from that exact integration branch and committed CustomerRentalUiTest.kt at 102f977605be4764395d0b549a75700b8c741326. Opened draft PR #119: https://github.com/jxyspersonal-ux/Juiced-platform/pull/119.
+- **Tests performed:** Source-level review of the test implementation and PR diff; fetched the exact-head workflow run 52218329108.
+- **Test results:** Android CI run 52218329108 started on exact head 102f977605be4764395d0b549a75700b8c741326; at the last check Gradle setup was in progress. No compile, emulator, or instrumentation pass is claimed. Test cases cover server plan display, selected plan ID without client price, empty/malformed catalog, catalog HTTP failure, disabled controls during request, and retry reuse of the same rental ID/idempotency key.
+- **Review notes:** A separate read-only review of dashboard hardening PR #84 confirmed the existing review thread already reports the remaining unencoded toggleLocation(id) path. No duplicate comment or branch was created.
+- **Remaining dependencies:** Resolve any Kotlin compile/test failures from exact-head CI; verify emulator instrumentation reports and review PR #119. PR #116 Android Keystore test CI remains separately in progress. Do not close Issue #62 until the exact acceptance criteria pass on CI.
+- **Physical testing required:** No for this test implementation; it uses a disposable local HTTPS MockWebServer and test-only credentials. No live Stripe, production API/database, real station credential, UART, serial writes, hardware dispatch, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** android-kiosk/app/src/androidTest/java/com/juiced/payments/CustomerRentalUiTest.kt on the PR branch; JUICED_PROJECT_STATUS.md on main.
+- **Git commit / PR:** Implementation commit 102f977605be4764395d0b549a75700b8c741326; draft PR #119. Canonical status update revision 021 committed separately.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; implementation is awaiting exact-head verification.
+- **Timestamp reconciliation:** The canonical revision 020 header reported 03:45 UTC, later than the current time source reading 03:38:53 UTC. This update records the current time-source minute and explicitly flags the prior timestamp anomaly; no project progress is inferred from the clock discrepancy.
