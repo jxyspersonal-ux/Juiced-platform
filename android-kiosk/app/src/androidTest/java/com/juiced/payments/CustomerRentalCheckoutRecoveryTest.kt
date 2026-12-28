@@ -154,7 +154,7 @@ class CustomerRentalCheckoutRecoveryTest {
 
             server.enqueue(response(200, """{"unexpected":true}"""))
             onActivity(scenario) { button(it, "LOAD CUSTOMER RENTAL PRICES").performClick() }
-            waitForStatus(scenario, "Unable to load customer prices")
+            waitForStatus(scenario, "Price catalog response is missing plans")
             assertEquals("/api/v1/rental-plans", server.takeRequest(5, TimeUnit.SECONDS)?.path)
             onActivity(scenario) { assertFalse(button(it, "CREATE CUSTOMER RENTAL").isEnabled) }
 
