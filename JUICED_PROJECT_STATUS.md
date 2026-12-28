@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 057  
-**Last updated:** 2026-12-28 03:47:46 UTC
+**Status revision:** 058  
+**Last updated:** 2026-12-28 03:48 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1049,3 +1049,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `.github/workflows/backend-tests.yml`, `backend/openapi.yaml`, and `backend/tests/test_openapi_contract.py` on branch `test/openapi-contract-conformance`; this canonical status file on `main`.
 - **Git commit / PR:** PR #122, head `cda99e7071db6da397493a755e46775a80c95be5`; CI run `52219376127`; issue progress comment `8138293943`.
 - **Progress impact:** No weighted area or overall completion increase. The contract suite is a first verification slice on an open draft PR; overall remains 60.1%. Physical acceptance remains 0%.
+
+
+## Session record — PR #64 restore-copy failure cleanup hardening (revision 058)
+
+- **Task:** Ensure a failed SQLite restore copy cannot leave a partial temporary database behind.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Implementation and failure-injection regression test committed to existing PR #64 branch; exact-head CI queued.
+- **Completion evidence:** Re-fetched canonical revision 057 before updating. Re-reviewed PR #64's follow-up review comments and exact current branch. Moved restore source opening, destination connection, online backup/commit, connection closing, verification, and atomic create-if-absent publication under a single outer exception cleanup scope. Added a restore-specific injected source failure while keeping the destination SQLite connection real; the test asserts no published target and no `*.restore-tmp` remains. Existing no-clobber `os.link` behavior is preserved.
+- **Tests performed:** Reviewed the current PR source and test diff; fetched PR head and exact-head Actions run `52219480247`.
+- **Test results:** Run `52219480247` is queued on current PR head `16075c0e322b3410d14252642b8b0fb39e928234`; no pass claimed yet. Prior no-clobber race workflow `52219264882` passed on previous head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`, but does not cover this newly added restore-copy failure test.
+- **Remaining dependencies:** Await exact-head run `52219480247` and inspect all steps. Confirm documentation/scheduler CI for README commit `32fc957e5ccc7f51783881a888de27cf1f2bf0f0`. Issue #51 still requires host-specific timer installation, successful scheduled backup, tested failure alert, and restore rehearsal; documentation alone does not satisfy deployment acceptance.
+- **Physical testing required:** No. Disposable SQLite failure injection only. No live database restore, payment, hardware, serial, battery release, or deployment. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/backup.py`, `backend/tests/test_backup.py` on PR #64 branch; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Implementation `55e5f1066dcaddbcb5ca9cc8ee1be9b13b4f3305`; test/current head `16075c0e322b3410d14252642b8b0fb39e928234`; PR #64. Review response comment ID `8138304798`.
+- **Progress impact:** No weighted area or overall completion increase pending exact-head CI and operational acceptance. Official overall remains 60.1%.
