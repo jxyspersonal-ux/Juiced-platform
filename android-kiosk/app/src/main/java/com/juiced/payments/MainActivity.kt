@@ -140,6 +140,7 @@ class MainActivity : Activity() {
                     show("Verify station identity before loading the customer price catalog.")
                     return@setOnClickListener
                 }
+                customerRentalButton.isEnabled = false
                 show("Loading the current JUICED customer rental plans…")
                 api.getRentalPlans { result ->
                     show(result.fold(
@@ -163,6 +164,7 @@ class MainActivity : Activity() {
                                 customerPlanSelector.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, labels).also {
                                     it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
                                 }
+                                customerRentalButton.isEnabled = labels.isNotEmpty()
                                 if (labels.isEmpty()) "The server returned no usable rental plans."
                                 else "Loaded ${labels.size} server-priced plans. Select one and create a customer rental."
                             }
@@ -176,6 +178,7 @@ class MainActivity : Activity() {
         customerPlanSelector = Spinner(this)
         content.addView(customerPlanSelector, LinearLayout.LayoutParams(-1, 54).apply { bottomMargin = 8 })
         customerRentalButton = Button(this).apply {
+            isEnabled = false
             text = "CREATE CUSTOMER RENTAL"
             setOnClickListener {
                 val api = juicedApi
