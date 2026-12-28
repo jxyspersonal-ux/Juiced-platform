@@ -139,6 +139,29 @@ class CustomerRentalCatalogUiTest {
     }
 
     @Test
+    fun malformedCatalogResponseShowsSafeErrorAndDoesNotCreateRental() {
+        server.enqueue(jsonResponse("""{"station_did":"station-test-01","machine_id":"machine-test-01"}"""))
+        server.enqueue(
+            MockResponse().setHeader("Content-Type", "application/json")
+                .setBody("""{"plans":[not-valid-json]}""")
+        )
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                setText(activity, "JUICED HTTPS API URL", server.url("/").toString().removeSuffix("/"))
+                setText(activity, "Station-specific bearer token", "test-station-token")
+                clickButton(activity, "VERIFY JUICED STATION CONNECTION")
+            }
+            awaitStatus(scenario, "Station verified")
+            scenario.onActivity { clickButton(it, "LOAD CUSTOMER RENTAL PRICES") }
+            awaitStatus(scenario, "Unable to load customer prices")
+            scenario.onActivity { activity ->
+                assertTrue(findStatus(activity).text.toString().contains("Unable to load customer prices"))
+                assertEquals(2, server.requestCount)
+            }
+        }
+    }
+
+    @Test
     fun apiFailureIsShownWithoutCreatingARental() {
         server.enqueue(jsonResponse("""{"station_did":"station-test-01","machine_id":"machine-test-01"}"""))
         server.enqueue(
