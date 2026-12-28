@@ -53,6 +53,18 @@ def test_preflight_accepts_complete_device_credential_schema(tmp_path: Path) -> 
     assert "PASS:" in result.stdout
 
 
+def test_actual_0006_migration_applies_to_previous_schema_and_passes_preflight(tmp_path: Path) -> None:
+    database = tmp_path / "previous-schema.db"
+    migration = ROOT / "backend" / "migrations" / "0006_device_credentials.sql"
+    with sqlite3.connect(database) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("CREATE TABLE machines (id VARCHAR(80) PRIMARY KEY)")
+        connection.executescript(migration.read_text(encoding="utf-8"))
+    result = run_preflight(f"sqlite:///{database}")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "PASS:" in result.stdout
+
+
 def test_preflight_rejects_missing_device_credentials_table(tmp_path: Path) -> None:
     result = run_preflight(
         make_database(tmp_path / "missing-table.db", credential_table=False)
