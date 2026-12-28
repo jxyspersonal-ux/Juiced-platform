@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 089  
-**Last updated:** 2026-12-28 04:06:55 UTC
+**Status revision:** 093  
+**Last updated:** 2026-12-28 06:55:57 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 092; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -1807,3 +1807,19 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Canonical status update on `main`; commit SHA returned after update.
 - **Progress impact:** No weighted completion increase. Overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — supplier APK native UART safety review (revision 093)
+
+- **Task:** Continue the supplier APK static review and compare the vendor serial implementation with JUICED's independent read-only transport.
+- **Responsible area:** Hardware & serial communication; QA / release safety.
+- **Status:** Static review documented on the shared TS58 investigation branch; no live hardware access or runtime change.
+- **Evidence:** Reopened the exact user-uploaded `ChargerPos.BS.T.26.09.1.apk(2).zip`; SHA-256: `d3ecbfbece1a023b37fe3d9ca20761498b953dcc8d163586a44b6fd0c4648a40`. DEX strings confirm the TaskSeries1/SeriesService symbols and serial-path candidates including `/dev/ttyS7` and `/dev/ttyS1`. The existing method-body review on the TS58 branch records SeriesService configuring `/dev/ttyS7` at 115200 baud; this is software configuration evidence only, not physical controller mapping. ARM64 `libserial_port.so` exports the SerialPort JNI open/close methods. Static disassembly shows the open function ORs caller flags with `0x2` (Linux/Android `O_RDWR`) before POSIX open and then calls `tcgetattr`, `cfmakeraw`, `cfsetispeed`, `cfsetospeed`, and `tcsetattr`. Therefore the vendor JNI library is write-capable and mutates TTY settings; it must not be reused for JUICED passive capture. JUICED's separate native transport remains `O_RDONLY`, inspect-only, and contains no `tcsetattr` or serial-write path.
+- **Repository changes:** Added the native-library access-mode/termios finding, artifact SHA-256, and evidence limits to `docs/TS58_INDEPENDENT_CONTROL_INVESTIGATION.md` on the shared branch. Commit: `c48d21ff54680e605343a94d9b14862fdbe9b2e8`. PR #2 and PR #3 both now reference that same branch head; both remain open/draft, and PR #3 remains non-mergeable.
+- **Tests performed:** ZIP inventory and SHA-256; DEX string inspection; ARM64 ELF symbol and disassembly inspection; read-only source review of JUICED's UART transport and termios policy; refreshed PR/branch/workflow metadata.
+- **Test results:** Documentation-only commit; no application tests were run for this documentation change. On predecessor head `bf53a11a48f09c5e5ddc5318f8232e5221ecef58`, backend workflow `52217225703` passed and Android workflow `52217225690` was skipped. No exact-head Android pass is established for the new documentation commit; do not infer it. No workflow run was returned for the documentation-only commit at the time of this update.
+- **Remaining dependencies:** Obtain supplier approval for one exact port and independently confirm supplier-service shutdown; establish physical controller mapping; capture approved receive-only bytes; verify inbound framing and acknowledgement semantics offline; complete exact-head Android CI/provenance and TS58 install checks. PR #2/#3 are two review views of one shared implementation and must be counted once.
+- **Physical testing required:** No for this static review. Physical battery testing remains NO-GO. No serial access, serial writes, dispatch, battery release/return, live Stripe charge, production deployment, or secret extraction occurred.
+- **Files changed:** `docs/TS58_INDEPENDENT_CONTROL_INVESTIGATION.md` on the shared hardware branch; `JUICED_PROJECT_STATUS.md` on main.
+- **Git commit / PR:** Investigation documentation commit `c48d21ff54680e605343a94d9b14862fdbe9b2e8` on the shared PR #2/#3 branch; this canonical status update on main.
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1% provisional; physical acceptance remains 0%.
