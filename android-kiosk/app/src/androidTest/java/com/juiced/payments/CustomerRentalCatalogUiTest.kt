@@ -70,9 +70,10 @@ class CustomerRentalCatalogUiTest {
             """{"id":"rental-test-0001","amount_minor":900,"duration_minutes":60,"status":"awaiting_payment"}"""
         ))
 
+        val apiBaseUrl = server.url("/").toString().removeSuffix("/")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                setText(activity, "JUICED HTTPS API URL", server.url("/").toString().removeSuffix("/"))
+                setText(activity, "JUICED HTTPS API URL", apiBaseUrl)
                 setText(activity, "Station-specific bearer token", "test-station-token")
                 clickButton(activity, "VERIFY JUICED STATION CONNECTION")
             }
@@ -120,9 +121,10 @@ class CustomerRentalCatalogUiTest {
     fun emptyCatalogShowsSafeEmptyStateAndDoesNotEnableRentalCreation() {
         server.enqueue(jsonResponse("""{"station_did":"station-test-01","machine_id":"machine-test-01"}"""))
         server.enqueue(jsonResponse("""{"plans":[]}"""))
+        val apiBaseUrl = server.url("/").toString().removeSuffix("/")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                setText(activity, "JUICED HTTPS API URL", server.url("/").toString().removeSuffix("/"))
+                setText(activity, "JUICED HTTPS API URL", apiBaseUrl)
                 setText(activity, "Station-specific bearer token", "test-station-token")
                 clickButton(activity, "VERIFY JUICED STATION CONNECTION")
             }
@@ -145,9 +147,10 @@ class CustomerRentalCatalogUiTest {
             MockResponse().setHeader("Content-Type", "application/json")
                 .setBody("""{"plans":[not-valid-json]}""")
         )
+        val apiBaseUrl = server.url("/").toString().removeSuffix("/")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                setText(activity, "JUICED HTTPS API URL", server.url("/").toString().removeSuffix("/"))
+                setText(activity, "JUICED HTTPS API URL", apiBaseUrl)
                 setText(activity, "Station-specific bearer token", "test-station-token")
                 clickButton(activity, "VERIFY JUICED STATION CONNECTION")
             }
@@ -169,9 +172,10 @@ class CustomerRentalCatalogUiTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody("""{"detail":"catalog temporarily unavailable"}""")
         )
+        val apiBaseUrl = server.url("/").toString().removeSuffix("/")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                setText(activity, "JUICED HTTPS API URL", server.url("/").toString().removeSuffix("/"))
+                setText(activity, "JUICED HTTPS API URL", apiBaseUrl)
                 setText(activity, "Station-specific bearer token", "test-station-token")
                 clickButton(activity, "VERIFY JUICED STATION CONNECTION")
             }
