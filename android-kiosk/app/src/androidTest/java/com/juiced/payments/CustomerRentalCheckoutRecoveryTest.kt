@@ -58,7 +58,7 @@ class CustomerRentalCheckoutRecoveryTest {
     }
 
     @Test
-    fun createButtonLocksDuringRequestAndUnlocksAfterCompletion() {
+    fun createButtonLocksDuringRequestAndStaysLockedWhilePaymentIsPending() {
         val scenario = launchReadyCustomerCheckout()
         try {
             server.enqueue(response(201, """{"rental_id":"rental-lock-0001","status":"awaiting_payment","amount_minor":600,"currency":"USD"}""").setBodyDelay(900, TimeUnit.MILLISECONDS))
@@ -70,7 +70,8 @@ class CustomerRentalCheckoutRecoveryTest {
             }
             waitForStatus(scenario, "Rental confirmed: rental-lock-0001")
             onActivity(scenario) { activity ->
-                assertTrue("Checkout button should recover after the request resolves", button(activity, "CREATE CUSTOMER RENTAL").isEnabled)
+                assertFalse("Rental creation must remain locked after the create request resolves while payment is pending", button(activity, "CREATE CUSTOMER RENTAL").isEnabled)
+                assertFalse("Plan selection must remain locked while payment is pending", spinner(activity).isEnabled)
                 assertEquals("rental-lock-0001", input(activity, "Existing JUICED rental ID").text.toString())
             }
             val request = server.takeRequest(5, TimeUnit.SECONDS)
