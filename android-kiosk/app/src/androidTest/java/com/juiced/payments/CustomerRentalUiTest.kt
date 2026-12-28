@@ -87,6 +87,9 @@ class CustomerRentalUiTest {
             assertEquals(2, spinner.adapter.count)
             assertTrue(spinner.adapter.getItem(0).toString().contains("$6.00"))
             assertTrue(spinner.adapter.getItem(0).toString().contains("60 minutes"))
+            assertTrue(spinner.adapter.getItem(1).toString().contains("$9.00"))
+            spinner.setSelection(1)
+            assertEquals(1, spinner.selectedItemPosition)
         }
 
         server.enqueue(json("""{"id":"rental-ui-00000001","amount_minor":600,"status":"awaiting_payment"}"""))
