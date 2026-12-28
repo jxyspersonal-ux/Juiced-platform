@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 093  
-**Last updated:** 2026-12-28 06:55:57 UTC
+**Status revision:** 094  
+**Last updated:** 2026-12-28 07:04:00 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 092; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 094; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -1822,4 +1822,23 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Physical testing required:** No for this static review. Physical battery testing remains NO-GO. No serial access, serial writes, dispatch, battery release/return, live Stripe charge, production deployment, or secret extraction occurred.
 - **Files changed:** `docs/TS58_INDEPENDENT_CONTROL_INVESTIGATION.md` on the shared hardware branch; `JUICED_PROJECT_STATUS.md` on main.
 - **Git commit / PR:** Investigation documentation commit `c48d21ff54680e605343a94d9b14862fdbe9b2e8` on the shared PR #2/#3 branch; this canonical status update on main.
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — exact-head TS58 Android and backend CI verification (revision 094)
+
+- **Task:** Continue the TS58 hardware-driver work by verifying the repaired Android workflow on the exact shared PR head, inspecting full job results and test logs, and reconciling this evidence into the canonical status.
+- **Responsible area:** Android & kiosk; hardware & serial communication; QA / release safety; project coordination.
+- **Status:** Exact-head Android and backend CI both completed successfully.
+- **Exact source head:** `6ff2a2ac0b74587f0a6fc6ce2999fec1647582b2` on `work/ts58-independent-hardware-probe`. PR #2 (base `work/backend-test-coverage`) and PR #3 (base `main`) remain open/draft and share this same head. They are two review views of one implementation and must be counted once. PR #2 reports mergeable; PR #3 currently reports non-mergeable. Neither was merged.
+- **Android CI:** Workflow run [52243569870](https://github.com/jxyspersonal-ux/Juiced-platform/actions/runs/52243569870) completed SUCCESS on the exact head. Job `build` completed SUCCESS. Exact-source checkout, Java/Gradle/SDK setup, KVM, fail-closed UART byte-preservation policy, native ABI/build, TS58 protocol unit tests, debug APK packaging, APK signature/provenance verification, emulator smoke test, and instrumentation report upload all completed successfully. Emulator instrumentation log reports **28 tests, 28 passed**. The log separately reports HTTPS station identity/API integration, sandbox-only Terminal endpoint behavior without live charges, rejection of non-HTTPS API endpoints before credential transmission, diagnostic-screen smoke cases, and durable station-command journal/outbox recovery cases as passed.
+- **APK provenance:** Workflow verifier reported expected native ABI `armeabi-v7a`, APK SHA-256 `79d94b2e01c7c26e47786d52bf29b254637e6518b926e54b3e60bd5dd93f97a8`, and signer-certificate SHA-256 `f59b939421d4617b4db9fa4bd3f3fb6f5b78c2b756d50592208d765bb7a704c9`. APK artifact `juiced-android-kiosk-debug` (artifact ID `18029660807`) and provenance artifact `juiced-ts58-apk-provenance` (artifact ID `18029556656`) were uploaded by this same run. Instrumentation report artifact `18028393359` was uploaded. These are CI artifacts; no claim is made that the APK has been installed or accepted on the physical TS58.
+- **Backend CI:** Workflow run [52243569864](https://github.com/jxyspersonal-ux/Juiced-platform/actions/runs/52243569864) completed SUCCESS on the same exact head. Backend tests, real HTTP station API smoke test, container image build, Docker Compose validation, and Compose model checks passed.
+- **Workflow repair validation:** Commit `6ff2a2ac0b74587f0a6fc6ce2999fec1647582b2` removes the PR-base conditional that skipped the stacked PR view, keys concurrency by exact source SHA, and explicitly checks out the PR head SHA. The observed run confirms the workflow now executes on the shared source head instead of skipping PR #2.
+- **Known build note:** Gradle emitted a warning that the app's packaged native libraries are 32-bit `armeabi-v7a`; this is the intended TS58 ABI gate in this workflow, not evidence of 64-bit TS58 support. Do not claim 64-bit ABI coverage for the JUICED native driver.
+- **Remaining dependencies:** Download and independently hash-check the exact CI APK/provenance artifacts; install that exact artifact on the physical TS58 and perform only approved non-actuating HTTPS staging/API checks. Supplier authorization, supplier-service shutdown, physical controller-port mapping, approved receive capture, inbound framing/checksum/acknowledgement semantics, and supervised physical acceptance remain outstanding. Review PR #3's non-mergeable state and dependency stack before any merge consideration.
+- **Tests/evidence:** Refreshed canonical file, main branch, shared branch, PR #2/#3 metadata, open issues, exact-head workflow records, all Android workflow steps, backend workflow steps, and full Android job log. Verified 28/28 Android instrumentation tests from the XML reporter line in the job log and verified APK/provenance SHA-256 values emitted by the workflow verifier. No local tests were run.
+- **Physical testing required:** No physical hardware access was performed. Physical battery testing remains NO-GO. No serial reads/writes, hardware dispatch, battery release/return, live Stripe charges, or production deployment occurred.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this status update; Android workflow repair already exists on the shared branch.
+- **Git commit / PR:** Android workflow repair commit `6ff2a2ac0b74587f0a6fc6ce2999fec1647582b2`; CI run #52243569870 and backend run #52243569864; PRs #2/#3.
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1% provisional; physical acceptance remains 0%.
