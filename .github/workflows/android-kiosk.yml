@@ -2,7 +2,7 @@ name: Android kiosk build
 # CI validates the Android 10 / armeabi-v7a payment companion.
 on:
   push:
-    branches: [main, work/ts58-independent-hardware-probe]
+    branches: [main, work/ts58-independent-hardware-probe, release/ts58-provenance-current-driver]
     paths:
       - "android-kiosk/**"
       - ".github/workflows/android-kiosk.yml"
@@ -87,6 +87,27 @@ jobs:
           path: android-kiosk/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Verify TS58 APK signature and emit provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          TS58_APK="$(find android-kiosk/app/build/outputs/apk/debug -name "*.apk" -print -quit)"
+          test -n "$TS58_APK"
+          JUICED_EXPECTED_APPLICATION_ID=com.juiced.payments \
+          JUICED_BUILD_COMMIT="${{ github.sha }}" \
+          JUICED_PR_HEAD_COMMIT="${{ github.event.pull_request.head.sha || github.sha }}" \
+          JUICED_PR_BASE_COMMIT="${{ github.event.pull_request.base.sha || 'not_pull_request' }}" \
+          JUICED_EVENT_NAME="${{ github.event_name }}" \
+            bash android-kiosk/scripts/verify-apk-provenance.sh "$TS58_APK" armeabi-v7a ts58-apk-provenance.txt
+
+      - name: Upload TS58 APK provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: juiced-ts58-apk-provenance
+          path: ts58-apk-provenance.txt
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Install disposable backend integration dependencies
         run: python -m pip install -r backend/requirements.txt
