@@ -5,7 +5,7 @@ from fastapi import FastAPI, Depends, Header, HTTPException, Request, Background
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import select, func
+from sqlalchemy import select, func, text
 from sqlalchemy.exc import IntegrityError
 import stripe
 from .database import Base, engine, get_db
@@ -115,6 +115,17 @@ def get_rental_plans():
 @app.get("/health")
 def health():
     return {"ok":True,"service":"juiced-api","version":"0.2.0","vendor":vendor.readiness()}
+
+@app.get("/ready")
+def readiness():
+    """Read-only dependency readiness check; never initializes or migrates the database."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
+        # Keep infrastructure details out of the public health response.
+        raise HTTPException(status_code=503, detail="Service not ready")
+    return {"ready": True, "service": "juiced-api"}
 
 @app.get("/api/v1/device/identity")
 def device_identity(device: Machine = Depends(require_station_device)):
