@@ -24,6 +24,8 @@
 <p class="muted">Only rentals with verified Stripe BalanceTransaction fees are included in payable totals. Pending gross is shown separately.</p>
 <div id="settlementSummary" class="muted">Choose a date range and/or location to load a report.</div>
 <table><thead><tr><th>Location</th><th>Rentals</th><th>Gross</th><th>Stripe fees</th><th>Net after fees</th><th>Venue commission</th><th>JUICED net</th></tr></thead><tbody id="settlementRows"><tr><td colspan="7">No report loaded.</td></tr></tbody></table>
+<h3>Reconciled rental detail</h3>
+<table><thead><tr><th>Rental</th><th>Location</th><th>Created</th><th>Gross</th><th>Stripe fee</th><th>Venue share</th><th>Balance transaction</th></tr></thead><tbody id="settlementDetailRows"><tr><td colspan="7">No report loaded.</td></tr></tbody></table>
 </section>
 <section class="panel"><div class="row"><h2>Machines</h2><span class="muted">Station connectivity</span></div><table><thead><tr><th>Machine</th><th>Location</th><th>Station DID</th><th>Status</th><th>Heartbeat</th><th>Action</th></tr></thead><tbody id="machineRows"><tr><td colspan="6">Connect to load data.</td></tr></tbody></table></section>
 <section class="panel"><h2>Owner-controlled station credentials</h2>
@@ -65,6 +67,7 @@ el("settlementForm").onsubmit=async event=>{
   const report=await api("/api/v1/admin/settlements?"+params.toString());
   const money=minor=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format((minor||0)/100);
   el("settlementRows").innerHTML=report.locations.map(x=>"<tr><td>"+esc(x.location_name)+"</td><td>"+x.rental_count+"</td><td>"+money(x.gross_minor)+"</td><td>"+money(x.stripe_fee_minor)+"</td><td>"+money(x.net_after_stripe_minor)+"</td><td>"+money(x.location_commission_minor)+"</td><td>"+money(x.juiced_net_minor)+"</td></tr>").join("")||"<tr><td colspan='7'>No reconciled rentals in this range.</td></tr>";
+  el("settlementDetailRows").innerHTML=report.rentals.map(x=>"<tr><td>"+esc(x.rental_id)+"</td><td>"+esc(x.location_name)+"</td><td>"+esc(x.created_at||"")+"</td><td>"+money(x.gross_minor)+"</td><td>"+money(x.stripe_fee_minor)+"</td><td>"+money(x.location_commission_minor)+"</td><td>"+esc(x.stripe_balance_transaction_id||"—")+"</td></tr>").join("")||"<tr><td colspan='7'>No reconciled rentals in this range.</td></tr>";
   el("settlementSummary").textContent=report.pending_fee_rental_count+" rentals pending fee reconciliation · "+money(report.pending_fee_gross_minor)+" gross not yet included in venue totals.";
  }catch(e){el("settlementSummary").textContent=e.message}
 };
