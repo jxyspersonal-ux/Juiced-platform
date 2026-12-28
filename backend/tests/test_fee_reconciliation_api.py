@@ -64,7 +64,7 @@ def test_actual_fee_reconciliation_is_idempotent_and_updates_owner_summary(fee_c
     def actual_fee(payment_intent_id):
         calls.append(payment_intent_id)
         return {"charge_id":"ch_fee_actual","balance_transaction_id":"txn_fee_actual",
-                "fee_minor":75,"currency":"usd"}
+                "gross_minor":600,"fee_minor":75,"currency":"usd"}
 
     monkeypatch.setattr(main_module, "retrieve_stripe_fee_details", actual_fee)
     response = client.post("/api/v1/admin/rentals/rental-fee-actual/reconcile-fees", headers=ADMIN)
@@ -120,7 +120,7 @@ def test_invalid_fee_or_currency_does_not_create_commission(fee_client, monkeypa
     monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
     monkeypatch.setattr(main_module, "retrieve_stripe_fee_details", lambda payment_intent_id: {
         "charge_id":"ch_fee_invalid","balance_transaction_id":"txn_fee_invalid",
-        "fee_minor":601,"currency":"usd"
+        "gross_minor":600,"fee_minor":601,"currency":"usd"
     })
     response = client.post("/api/v1/admin/rentals/rental-fee-invalid/reconcile-fees", headers=ADMIN)
     assert response.status_code == 502
@@ -132,10 +132,29 @@ def test_invalid_fee_or_currency_does_not_create_commission(fee_client, monkeypa
 
     monkeypatch.setattr(main_module, "retrieve_stripe_fee_details", lambda payment_intent_id: {
         "charge_id":"ch_fee_wrong_currency","balance_transaction_id":"txn_fee_wrong_currency",
-        "fee_minor":50,"currency":"eur"
+        "gross_minor":600,"fee_minor":50,"currency":"eur"
     })
     currency = client.post("/api/v1/admin/rentals/rental-fee-invalid/reconcile-fees", headers=ADMIN)
     assert currency.status_code == 502
+
+
+def test_gross_amount_mismatch_never_persists_a_commission(fee_client, monkeypatch):
+    client, sessions = fee_client
+    make_paid_rental(client, sessions, "rental-fee-gross-mismatch", "machine-fee-gross-mismatch", amount_minor=600)
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    monkeypatch.setattr(main_module, "retrieve_stripe_fee_details", lambda payment_intent_id: {
+        "charge_id": "ch_fee_gross_mismatch", "balance_transaction_id": "txn_fee_gross_mismatch",
+        "gross_minor": 601, "fee_minor": 50, "currency": "usd"
+    })
+    response = client.post("/api/v1/admin/rentals/rental-fee-gross-mismatch/reconcile-fees", headers=ADMIN)
+    assert response.status_code == 502
+    db = sessions()
+    saved = db.get(Rental, "rental-fee-gross-mismatch")
+    assert saved.fee_reconciliation_status == "pending"
+    assert saved.stripe_fee_minor is None
+    assert saved.location_commission_minor is None
+    assert saved.stripe_charge_id is None
+    db.close()
 
 
 def test_location_settlement_report_includes_provenance_and_reconciled_totals(fee_client, monkeypatch):
@@ -145,7 +164,7 @@ def test_location_settlement_report_includes_provenance_and_reconciled_totals(fe
     monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
     monkeypatch.setattr(main_module, "retrieve_stripe_fee_details", lambda payment_intent_id: {
         "charge_id":"ch_settlement_report","balance_transaction_id":"txn_settlement_report",
-        "fee_minor":100,"currency":"usd"
+        "gross_minor":900,"fee_minor":100,"currency":"usd"
     })
     reconciled = client.post("/api/v1/admin/rentals/rental-settlement-report/reconcile-fees", headers=ADMIN)
     assert reconciled.status_code == 200, reconciled.text
