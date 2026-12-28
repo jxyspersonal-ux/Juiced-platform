@@ -1153,6 +1153,11 @@ def test_admin_fee_reconciliation_stays_pending_until_balance_transaction_exists
     assert saved.stripe_fee_minor is None
     assert saved.location_commission_minor is None
     db.close()
+    summary = c.get("/api/v1/admin/summary", headers=admin)
+    assert summary.status_code == 200
+    assert summary.json()["fee_reconciliation_pending_count"] == 1
+    assert summary.json()["fee_reconciliation_pending_gross_minor"] == 900
+    assert summary.json()["net_after_stripe_minor"] == 0
 
 
 def test_admin_fee_reconciliation_rejects_fee_above_gross_without_guessing(client, monkeypatch):
