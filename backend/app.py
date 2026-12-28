@@ -287,6 +287,17 @@ class Handler(BaseHTTPRequestHandler):
                 if bool(start)!=bool(end): raise APIError(400,"start and end must be supplied together")
                 rental_period=""; event_period=""; args=[]
                 if start and end:
+                    def normalize_report_bound(value):
+                        if len(value)>64: raise APIError(400,"Report bounds must be ISO 8601 timestamps with a timezone")
+                        try:
+                            parsed=datetime.fromisoformat(value[:-1]+"+00:00" if value.endswith("Z") else value)
+                            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                                raise ValueError("timezone required")
+                            return parsed.astimezone(timezone.utc).isoformat()
+                        except (ValueError,OverflowError):
+                            raise APIError(400,"Report bounds must be ISO 8601 timestamps with a timezone")
+                    start=normalize_report_bound(start); end=normalize_report_bound(end)
+                    if end<=start: raise APIError(400,"Report end must be later than report start")
                     rental_period=" AND r.created_at>=? AND r.created_at<?"
                     event_period=" AND ae.occurred_at>=? AND ae.occurred_at<?"
                     args=[start,end]
