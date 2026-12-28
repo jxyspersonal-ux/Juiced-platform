@@ -95,7 +95,17 @@ class CustomerRentalUiTest {
         server.enqueue(json("""{"id":"rental-ui-00000001","amount_minor":900,"status":"awaiting_payment"}"""))
         click("CREATE CUSTOMER RENTAL")
         awaitStatus("Rental confirmed:")
-        awaitStatus("9.00")
+        onActivity { activity ->
+            val confirmation = requireNotNull(
+                findView(activity.findViewById(android.R.id.content)) {
+                    it is TextView && it.text.toString().startsWith("Rental confirmed:")
+                } as? TextView
+            ) { "Rental confirmation status is missing" }
+            assertTrue(
+                "Expected selected-plan confirmation to show $9.00; actual: ${confirmation.text}",
+                confirmation.text.toString().contains("9.00")
+            )
+        }
 
         val request = requireNotNull(server.takeRequest(3, TimeUnit.SECONDS))
         assertEquals("POST", request.method)
