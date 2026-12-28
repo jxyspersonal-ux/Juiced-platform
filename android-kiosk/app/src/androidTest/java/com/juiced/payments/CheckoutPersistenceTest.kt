@@ -99,6 +99,29 @@ class CheckoutPersistenceTest {
     }
 
     @Test
+    fun incompleteCreatingCheckoutFailsClosedWhenRequestIdentityIsMissing() {
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("juiced_customer_checkout", Activity.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .putString("checkout_state", "creating")
+            .putString("idempotency_key", "persisted-create-key-without-request-id")
+            .putString("plan_id", "30_minutes")
+            .remove("request_rental_id")
+            .commit()
+        val scenario = launchVerifiedActivity(clearPreferences = false)
+        try {
+            loadCatalog(scenario, expectPending = true)
+            onActivity(scenario) { activity ->
+                assertFalse("A create attempt with incomplete idempotency data must not generate a fresh ID", button(activity, "CREATE CUSTOMER RENTAL").isEnabled)
+                assertFalse(spinner(activity).isEnabled)
+            }
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
     fun incompletePendingCheckoutFailsClosedInsteadOfAllowingNewRental() {
         InstrumentationRegistry.getInstrumentation().targetContext
             .getSharedPreferences("juiced_customer_checkout", Activity.MODE_PRIVATE)
