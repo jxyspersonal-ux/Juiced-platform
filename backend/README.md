@@ -58,3 +58,10 @@ python backend/backup.py restore-check \
 The restored copy is checked before it is published at the new target path. This command does not change `JUICED_DB`, restart the service, or replace a live database. An operator must separately review the restored copy, confirm schema/application compatibility, and follow an approved maintenance procedure before any live database replacement.
 
 Set the backup cadence and retention based on the location's accepted recovery-point and recovery-time objectives. Until those values, encryption/access ownership, and off-site replication are configured and rehearsed for the selected host, do not claim a guaranteed RPO/RTO or treat local backups as disaster recovery.
+
+### Scheduling and failure notification are deployment prerequisites
+
+The backup command is a one-shot utility. It does not install or manage a scheduler, send notifications, or prove that a backup ran on a recurring cadence. Before production acceptance, the operator must select and configure a scheduler supported by the chosen host (for example, a host cron/systemd timer or a managed scheduled job), invoke the documented backup command with secrets supplied through the host's secret/environment configuration, and route every non-zero exit to an operator-visible monitoring or alerting destination. The selected schedule must match an approved recovery-point objective; retention, encrypted/off-site storage, and restore-rehearsal cadence must be documented for that host.
+
+Validate the failure path in a disposable environment by forcing a backup command to fail and confirming that the configured alert reaches the responsible operator. Do not put database URLs, credentials, backup contents, or customer data in alert payloads or logs. Until the selected host's schedule and failure alert have both been configured and tested, recurring backup and operational notification are not implemented and Issue #51 remains open.
+
