@@ -262,9 +262,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not name or name != path.rsplit("/",1)[-1]: raise APIError(404,"File not found")
                 media=ROOT/"uploads"/"ads"/name
                 if not media.is_file(): raise APIError(404,"File not found")
-                content=media.read_bytes(); mime=mimetypes.guess_type(name)[0] or "application/octet-stream"
+                mime_by_ext={".jpg":"image/jpeg",".png":"image/png",".webp":"image/webp",".gif":"image/gif",".mp4":"video/mp4",".webm":"video/webm",".pdf":"application/pdf"}
+                mime=mime_by_ext.get(media.suffix.lower())
+                if not mime: raise APIError(404,"File not found")
+                content=media.read_bytes()
+                disposition="attachment; filename=juiced-campaign.pdf" if mime=="application/pdf" else "inline"
                 self.send_response(200); self.send_header("Content-Type",mime); self.send_header("Content-Length",str(len(content)))
-                self.send_header("X-Content-Type-Options","nosniff"); self.send_header("Cache-Control","public, max-age=3600")
+                self.send_header("Content-Disposition",disposition); self.send_header("X-Content-Type-Options","nosniff"); self.send_header("Cache-Control","public, max-age=3600")
                 self.end_headers(); self.wfile.write(content); return
             self.require_admin(path)
             if path == "/health":
@@ -440,20 +444,32 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/v1/admin/ads/upload":
                 length=int(self.headers.get("Content-Length","0"))
                 if length < 1: raise APIError(400,"Choose a file to upload")
-                if length > 50*1024*1024: raise APIError(413,"File exceeds the 50 MB limit")
+                if length > UPLOAD_MAX_FILE_BYTES: raise APIError(413,"File exceeds the configured upload size limit")
                 mime=self.headers.get("Content-Type","").split(";",1)[0].strip().lower()
                 allowed={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","video/mp4":"mp4","video/webm":"webm","application/pdf":"pdf"}
                 if mime not in allowed: raise APIError(415,"Supported files: JPG, PNG, WEBP, GIF, MP4, WEBM, PDF")
                 raw=self.rfile.read(length)
                 if len(raw)!=length: raise APIError(400,"Upload was incomplete")
-                if mime.startswith("image/") and not raw.startswith((b"\xff\xd8\xff",b"\x89PNG\r\n\x1a\n",b"GIF87a",b"GIF89a",b"RIFF")):
-                    raise APIError(415,"The file content does not match its image type")
-                if mime=="application/pdf" and not raw.startswith(b"%PDF-"): raise APIError(415,"Invalid PDF file")
-                if mime=="video/mp4" and b"ftyp" not in raw[:32]: raise APIError(415,"Invalid MP4 file")
-                ext=allowed[mime]; filename=f"{uuid.uuid4().hex}.{ext}"; folder=ROOT/"uploads"/"ads"; folder.mkdir(parents=True,exist_ok=True)
-                (folder/filename).write_bytes(raw)
+                validate_ad_upload(raw,mime)
                 media_type="video" if mime.startswith("video/") else ("file" if mime=="application/pdf" else "image")
-                return self.send_json(201,{"url":"/uploads/ads/"+filename,"media_type":media_type,"content_type":mime,"size_bytes":len(raw)})
+                UPLOAD_DIR.mkdir(parents=True,exist_ok=True)
+                filename=f"{uuid.uuid4().hex}.{allowed[mime]}"
+                final_path=UPLOAD_DIR/filename
+                with UPLOAD_LOCK:
+                    used=sum(p.stat().st_size for p in UPLOAD_DIR.iterdir() if p.is_file() and not p.name.startswith(".upload-"))
+                    if used + len(raw) > UPLOAD_MAX_STORAGE_BYTES:
+                        raise APIError(413,"Advertising media storage quota is full")
+                    temp_path=None
+                    try:
+                        with tempfile.NamedTemporaryFile(prefix=".upload-",dir=UPLOAD_DIR,delete=False) as temp:
+                            temp.write(raw); temp.flush(); os.fsync(temp.fileno()); temp_path=Path(temp.name)
+                        os.replace(temp_path,final_path)
+                    finally:
+                        if temp_path and temp_path.exists():
+                            try: temp_path.unlink()
+                            except OSError: pass
+                digest=hashlib.sha256(raw).hexdigest()
+                return self.send_json(201,{"url":"/uploads/ads/"+filename,"media_type":media_type,"content_type":mime,"size_bytes":len(raw),"sha256":digest})
             data = self.body()
             if path == "/api/v1/admin/customers":
                 cref=str(data.get("customer_ref","")).strip(); name=str(data.get("display_name","")).strip() or None
