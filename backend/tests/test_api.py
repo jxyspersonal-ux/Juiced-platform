@@ -865,8 +865,10 @@ def test_vendor_callback_event_id_is_deduplicated(client):
 
 
 @pytest.mark.parametrize("field,value", [
+    ("id", "pi_wrong_intent"),
     ("amount", 1),
     ("currency", "eur"),
+    ("metadata", {"rental_id":"rental-other-rental","machine_id":"machine-webhook-guard"}),
     ("metadata", {"rental_id":"rental-webhook-guard","machine_id":"machine-other"}),
 ])
 def test_stripe_webhook_rejects_payment_intent_mismatch_without_dispatch(client, monkeypatch, field, value):
