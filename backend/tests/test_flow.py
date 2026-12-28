@@ -10,7 +10,7 @@ import app
 from app import Handler, ThreadingHTTPServer
 from PIL import Image
 from pypdf import PdfWriter
-from media_validation import save_media_upload, MediaQuotaExceeded
+from media_validation import save_media_upload, MediaQuotaExceeded, cleanup_orphaned_media
 app.init_db()
 with app.db() as c:
     import uuid
@@ -144,6 +144,35 @@ class FlowTests(unittest.TestCase):
             for worker in workers: worker.join(timeout=3)
             self.assertEqual(sorted(outcomes),["quota","saved"])
             self.assertEqual(len(list(folder.glob("*.png"))),1)
+
+    def test_orphan_media_cleanup_dry_run_and_referenced_asset_protection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder=Path(directory)
+            orphan=folder/("a"*32+".png")
+            referenced=folder/("b"*32+".png")
+            orphan.write_bytes(b"orphan"); referenced.write_bytes(b"referenced")
+            (orphan.with_suffix(".json")).write_text('{"content_type":"image/png"}')
+            old=1_700_000_000
+            os.utime(orphan,(old,old)); os.utime(referenced,(old,old))
+            urls={"https://example.test/uploads/ads/"+referenced.name+"?cache=1"}
+            dry=cleanup_orphaned_media(folder,urls,60,apply=False,now_timestamp=old+3600)
+            self.assertEqual([item["filename"] for item in dry],[orphan.name])
+            self.assertTrue(orphan.exists()); self.assertTrue(referenced.exists())
+            removed=cleanup_orphaned_media(folder,urls,60,apply=True,now_timestamp=old+3600)
+            self.assertEqual([item["filename"] for item in removed],[orphan.name])
+            self.assertFalse(orphan.exists()); self.assertFalse(orphan.with_suffix(".json").exists())
+            self.assertTrue(referenced.exists())
+
+    def test_orphan_media_cleanup_ignores_non_uuid_and_symlink_paths(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
+            folder=Path(directory); external=Path(outside)/"external.png"; external.write_bytes(b"outside")
+            invalid=folder/"client-name.png"; invalid.write_bytes(b"not managed")
+            link=folder/("c"*32+".png")
+            link.symlink_to(external)
+            result=cleanup_orphaned_media(folder,set(),0,apply=True)
+            self.assertEqual(result,[])
+            self.assertTrue(invalid.exists()); self.assertTrue(external.exists())
+            self.assertTrue(link.is_symlink())
 
     def test_admin_media_upload_rejects_unsupported_type(self):
         request=urllib.request.Request(BASE+"/api/v1/admin/ads/upload",data=b"bad",headers={"Content-Type":"text/html"},method="POST")
