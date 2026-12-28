@@ -1,6 +1,7 @@
 import os, sqlite3, tempfile, unittest, sys
 from pathlib import Path
 from unittest.mock import patch
+import backup as backup_module
 BACKEND=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(BACKEND))
 from backup import create_backup, restore_to_new_target, validate_persistent_storage, verify, deployment_environment
@@ -52,6 +53,40 @@ class BackupRestoreTests(unittest.TestCase):
 
         self.assertEqual(target.read_bytes(),b"created by concurrent process")
         self.assertEqual(list(self.root.glob("*.restore-tmp")),[])
+
+    def test_failed_restore_copy_removes_partial_temporary_file(self):
+        backup, _ = create_backup(self.source, self.root / "backups")
+        target = self.root / "restore" / "restored.sqlite3"
+        real_connect = sqlite3.connect
+
+        class FailingBackupConnection(sqlite3.Connection):
+            def backup(self, *_args, **_kwargs):
+                raise RuntimeError("injected restore-copy failure")
+
+        def connect_with_failing_source(database, *args, **kwargs):
+            if isinstance(database, str) and "mode=ro" in database:
+                return real_connect(
+                    database,
+                    *args,
+                    factory=FailingBackupConnection,
+                    **kwargs,
+                )
+            return real_connect(database, *args, **kwargs)
+
+        with patch.object(
+            backup_module.sqlite3,
+            "connect",
+            side_effect=connect_with_failing_source,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "injected restore-copy failure"):
+                restore_to_new_target(backup, target)
+
+        self.assertFalse(target.exists())
+        self.assertEqual(
+            list(target.parent.glob(target.name + ".*.restore-tmp")),
+            [],
+        )
+
     def test_corrupt_backup_fails_integrity_validation(self):
         bad=self.root/"bad.sqlite3"; bad.write_bytes(b"not sqlite")
         with self.assertRaises(sqlite3.DatabaseError): verify(bad)
