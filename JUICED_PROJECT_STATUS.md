@@ -577,3 +577,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** CustomerRentalUiTest.kt on branch test/android-customer-rental-ui; canonical status file on main.
 - **Git commit / PR:** Follow-up commits 8b6b0cf560271be939c787a15809cc0b3fbb04a4 and b9e2034fc246d35ffe6c50214361b68497bdea9d; draft PR #119. Canonical status revision 025 committed separately.
 - **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; verification is pending.
+
+## Session record — Issue #20 companion PR dependency verification (revision 026)
+
+- **Task:** Verify the companion station-isolation test and migration/ORM parity changes that stack with PR #117 for Issue #20.
+- **Responsible area:** Backend & API; database migration readiness; QA & security.
+- **Status:** Read-only dependency review completed; both companion PRs have passing backend CI on their current fetched heads.
+- **Completion evidence:** Fetched PR #25 and PR #27 current metadata and diffs. PR #25 head `5b13903f5f49db650f467f0581478c95d335375a` adds a regression test proving the same idempotency key can create distinct rentals for two independently authenticated stations. PR #27 head `432272dacf07b5f70129a89d454a29acd2828914` aligns migration 0007's primary-key type and named station/idempotency unique constraint with the SQLAlchemy ORM model; its station and rental lookup indexes remain present. Both PRs target `integration/pricing-webhook-safe`, the same base as PR #117.
+- **Tests performed:** Read-only inspection of both PR diffs and exact-head GitHub Actions runs.
+- **Test results:** PR #25 backend workflow `52197013973` completed successfully on exact head `5b13903f5f49db650f467f0581478c95d335375a`. PR #27 backend workflow `52197114163` completed successfully on exact head `432272dacf07b5f70129a89d454a29acd2828914`. PR #117 backend workflow `52218431119` remains queued on exact head `9e80b49a19fc1adf22fb31b6c83c5117d6b93449`; no pass is claimed for PR #117.
+- **Remaining dependencies:** Review merge order and combined-base compatibility for PRs #25, #27, and #117; await PR #117 exact-head CI; ensure all three are reviewed against the same current integration base and the complete Issue #20 criteria before closing the issue. Do not apply migration 0007 to any deployed database.
+- **Physical testing required:** No. Test/migration source review only. No database migration execution, deployment, Stripe calls, UART access, serial writes, hardware dispatch, or physical battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Canonical status update committed to `main`, revision 026.
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1%; successful CI on open PRs is not merged or accepted completion. Physical acceptance remains 0%.
