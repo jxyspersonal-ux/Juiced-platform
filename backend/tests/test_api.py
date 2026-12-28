@@ -1173,3 +1173,49 @@ def test_request_id_is_validated_returned_and_logs_exclude_secrets(client, caplo
     assert record["status_code"] == 200
     assert all("private_query" not in item.message for item in caplog.records if item.name == "juiced.request")
     assert all("test-admin-token" not in item.message for item in caplog.records if item.name == "juiced.request")
+
+def test_customer_rental_idempotency_is_scoped_to_station_and_survives_new_sessions(client):
+    c, sessions = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+
+    for machine_id, station_did in (
+        ("machine-idem-station-a", "DID-IDEM-STATION-A"),
+        ("machine-idem-station-b", "DID-IDEM-STATION-B"),
+    ):
+        created = c.post("/api/v1/admin/machines", headers=admin, json={
+            "id": machine_id, "name": machine_id, "station_did": station_did,
+        })
+        assert created.status_code == 200, created.text
+
+    station_a = station_device_headers(c, admin, "machine-idem-station-a")
+    station_b = station_device_headers(c, admin, "machine-idem-station-b")
+    shared_key = "same-idempotency-key-for-two-stations"
+
+    first_a = c.post("/api/v1/device/rentals",
+        headers={**station_a, "Idempotency-Key": shared_key},
+        json={"id": "rental-idem-station-a", "plan_id": "1_hour"})
+    first_b = c.post("/api/v1/device/rentals",
+        headers={**station_b, "Idempotency-Key": shared_key},
+        json={"id": "rental-idem-station-b", "plan_id": "1_hour"})
+
+    assert first_a.status_code == 200, first_a.text
+    assert first_b.status_code == 200, first_b.text
+    assert first_a.json()["id"] == "rental-idem-station-a"
+    assert first_b.json()["id"] == "rental-idem-station-b"
+    assert first_a.json()["station_did"] == "DID-IDEM-STATION-A"
+    assert first_b.json()["station_did"] == "DID-IDEM-STATION-B"
+
+    # Each HTTP request gets a fresh SQLAlchemy Session through get_db.
+    # A retry from station A must still resolve A's durable record, not B's.
+    retry_a = c.post("/api/v1/device/rentals",
+        headers={**station_a, "Idempotency-Key": shared_key},
+        json={"id": "rental-idem-station-a-retry", "plan_id": "1_hour"})
+    assert retry_a.status_code == 200, retry_a.text
+    assert retry_a.json()["id"] == "rental-idem-station-a"
+
+    db = sessions()
+    assert db.query(Rental).filter(
+        Rental.id.in_(["rental-idem-station-a", "rental-idem-station-b"])
+    ).count() == 2
+    assert db.query(Rental).filter_by(id="rental-idem-station-a-retry").count() == 0
+    db.close()
