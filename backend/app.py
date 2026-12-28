@@ -3,7 +3,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from pathlib import Path
-import sqlite3, json, os, uuid, hmac, hashlib, ipaddress, mimetypes
+import sqlite3, json, os, uuid, hmac, hashlib, ipaddress, mimetypes, io, tempfile, subprocess, shutil, threading, warnings
 from datetime import datetime, timezone, timedelta
 from contextlib import contextmanager
 
@@ -11,6 +11,13 @@ ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("JUICED_DB", ROOT / "juiced.sqlite3"))
 WEBHOOK_SECRET = os.getenv("JUICED_DEV_WEBHOOK_SECRET", "local-dev-only-change-me")
 HARDWARE_ENABLED = False
+UPLOAD_DIR = Path(os.getenv("JUICED_UPLOAD_DIR", ROOT / "uploads" / "ads"))
+UPLOAD_MAX_FILE_BYTES = int(os.getenv("JUICED_UPLOAD_MAX_FILE_BYTES", str(50 * 1024 * 1024)))
+UPLOAD_MAX_STORAGE_BYTES = int(os.getenv("JUICED_UPLOAD_MAX_STORAGE_BYTES", str(500 * 1024 * 1024)))
+UPLOAD_MAX_IMAGE_PIXELS = int(os.getenv("JUICED_UPLOAD_MAX_IMAGE_PIXELS", "40000000"))
+UPLOAD_MAX_IMAGE_FRAMES = int(os.getenv("JUICED_UPLOAD_MAX_IMAGE_FRAMES", "120"))
+UPLOAD_MAX_PDF_PAGES = int(os.getenv("JUICED_UPLOAD_MAX_PDF_PAGES", "100"))
+UPLOAD_LOCK = threading.Lock()
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -119,6 +126,96 @@ def rowdict(row):
 class APIError(Exception):
     def __init__(self, status, message):
         self.status, self.message = status, message
+
+def validate_ad_upload(raw, mime):
+    """Validate actual media structure with bounded, local parsers only."""
+    if mime in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+        try:
+            from PIL import Image, ImageSequence
+            Image.MAX_IMAGE_PIXELS = UPLOAD_MAX_IMAGE_PIXELS
+            expected = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP", "image/gif": "GIF"}[mime]
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
+                with Image.open(io.BytesIO(raw)) as image:
+                    if image.format != expected:
+                        raise APIError(415, "The file content does not match its image type")
+                    width, height = image.size
+                    if width < 1 or height < 1 or width * height > UPLOAD_MAX_IMAGE_PIXELS:
+                        raise APIError(413, "Image dimensions exceed the allowed limit")
+                    if int(getattr(image, "n_frames", 1)) > UPLOAD_MAX_IMAGE_FRAMES:
+                        raise APIError(413, "Animated image contains too many frames")
+                    image.verify()
+                with Image.open(io.BytesIO(raw)) as decoded:
+                    for frame in ImageSequence.Iterator(decoded):
+                        frame.load()
+        except APIError:
+            raise
+        except Exception:
+            raise APIError(415, "Image is malformed, truncated, or exceeds safe decoding limits")
+        return
+    if mime == "application/pdf":
+        if not raw.startswith(b"%PDF-") or b"%%EOF" not in raw[-2048:]:
+            raise APIError(415, "Invalid or incomplete PDF file")
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(io.BytesIO(raw), strict=True)
+            if reader.is_encrypted:
+                raise APIError(415, "Encrypted PDF files are not supported")
+            root = reader.trailer["/Root"]
+            if any(key in root for key in ("/OpenAction", "/AA")):
+                raise APIError(415, "PDF files with automatic actions are not supported")
+            names = root.get("/Names")
+            if names and ("/JavaScript" in names or "/EmbeddedFiles" in names):
+                raise APIError(415, "PDF files with scripts or embedded files are not supported")
+            page_count = len(reader.pages)
+            if page_count < 1 or page_count > UPLOAD_MAX_PDF_PAGES:
+                raise APIError(413, "PDF page count exceeds the allowed limit")
+            for page in reader.pages:
+                page.get("/MediaBox")
+        except APIError:
+            raise
+        except Exception:
+            raise APIError(415, "PDF is malformed, truncated, or cannot be safely parsed")
+        return
+    if mime in ("video/mp4", "video/webm"):
+        executable = shutil.which(os.getenv("JUICED_FFPROBE_PATH", "ffprobe"))
+        if not executable:
+            raise APIError(503, "Video upload validation is not configured on this server")
+        suffix = ".mp4" if mime == "video/mp4" else ".webm"
+        temp_name = None
+        try:
+            with tempfile.NamedTemporaryFile(prefix="juiced-media-check-", suffix=suffix, delete=False) as temp:
+                temp.write(raw)
+                temp.flush()
+                temp_name = temp.name
+            result = subprocess.run(
+                [executable, "-v", "error", "-protocol_whitelist", "file",
+                 "-probesize", "10M", "-analyzeduration", "10000000",
+                 "-show_entries", "format=format_name:stream=codec_type", "-of", "json", temp_name],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            if result.returncode != 0:
+                raise APIError(415, "Video container is malformed or unsupported")
+            parsed = json.loads(result.stdout)
+            names = str(parsed.get("format", {}).get("format_name", "")).split(",")
+            expected = {"mp4": {"mov", "mp4"}, "webm": {"matroska", "webm"}}[suffix[1:]]
+            if not expected.intersection(names) or not any(stream.get("codec_type") == "video" for stream in parsed.get("streams", [])):
+                raise APIError(415, "Video container does not match its declared media type")
+        except APIError:
+            raise
+        except subprocess.TimeoutExpired:
+            raise APIError(413, "Video validation exceeded the processing time limit")
+        except Exception:
+            raise APIError(415, "Video container is malformed or unsupported")
+        finally:
+            if temp_name:
+                try:
+                    os.unlink(temp_name)
+                except OSError:
+                    pass
+        return
+    raise APIError(415, "Unsupported media type")
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "JUICED/0.1"
