@@ -391,3 +391,57 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: Targeted, currently active creatives }
+
+  /api/v1/admin/battery-health:
+    get:
+      security: [{ AdminBearer: [] }]
+      summary: Summarize reported battery health telemetry
+      description: Telemetry is unverified development data and does not authorize hardware operations.
+      responses:
+        '200': { description: Battery health summary }
+  /api/v1/admin/ads/upload:
+    post:
+      security: [{ AdminBearer: [] }]
+      summary: Upload campaign media
+      description: Current upload validation uses bounded size and basic signature checks; it is not a full media decoder.
+      responses:
+        '201': { description: Media accepted and stored under an opaque server-generated name }
+        '400': { description: Empty or incomplete upload }
+        '413': { description: Upload exceeds 50 MB }
+        '415': { description: Unsupported media type or basic signature mismatch }
+  /api/v1/admin/pricing/{id}/update:
+    post:
+      security: [{ AdminBearer: [] }]
+      summary: Update a rental pricing rule
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Pricing rule updated }
+        '400': { description: Invalid pricing values }
+        '404': { description: Pricing rule not found }
+  /api/v1/admin/pricing/{id}/delete:
+    post:
+      security: [{ AdminBearer: [] }]
+      summary: Delete a rental pricing rule
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Pricing rule deleted }
+        '404': { description: Pricing rule not found }
+  /uploads/ads/{filename}:
+    get:
+      summary: Serve a stored campaign media asset
+      parameters:
+        - in: path
+          name: filename
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Stored media bytes with explicit media type and nosniff header }
+        '404': { description: File not found }
