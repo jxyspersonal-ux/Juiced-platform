@@ -92,9 +92,20 @@ class CustomerRentalUiTest {
             assertEquals(1, spinner.selectedItemPosition)
         }
 
-        server.enqueue(json("""{"id":"rental-ui-00000001","amount_minor":600,"status":"awaiting_payment"}"""))
+        server.enqueue(json("""{"id":"rental-ui-00000001","amount_minor":900,"status":"awaiting_payment"}"""))
         click("CREATE CUSTOMER RENTAL")
         awaitStatus("Rental confirmed:")
+        onActivity { activity ->
+            val confirmation = requireNotNull(
+                findView(activity.findViewById(android.R.id.content)) {
+                    it is TextView && it.text.toString().startsWith("Rental confirmed:")
+                } as? TextView
+            ) { "Rental confirmation status is missing" }
+            assertTrue(
+                "Expected selected-plan confirmation to show $9.00; actual: ${confirmation.text}",
+                confirmation.text.toString().contains("9.00")
+            )
+        }
 
         val request = requireNotNull(server.takeRequest(3, TimeUnit.SECONDS))
         assertEquals("POST", request.method)
@@ -208,11 +219,17 @@ class CustomerRentalUiTest {
     }
 
     private fun launchAndVerifyStation() {
+        // Resolve MockWebServer's host name on the instrumentation thread,
+        // not inside ActivityScenario.onActivity (the Android main thread).
+        val baseUrl = server.url("/")
+            .toString()
+            .replace("http://", "https://")
+            .removeSuffix("/")
         server.enqueue(json("""{"machine_id":"test-machine","station_did":"DID-UI-TEST-001"}"""))
         scenario = ActivityScenario.launch(MainActivity::class.java)
         onActivity { activity ->
             findEditText(activity, "JUICED HTTPS API URL")
-                .setText(server.url("/").toString().replace("http://", "https://").removeSuffix("/"))
+                .setText(baseUrl)
             findEditText(activity, "Station-specific bearer token").setText("test-station-token-0123456789")
             findButton(activity, "VERIFY JUICED STATION CONNECTION").performClick()
         }
