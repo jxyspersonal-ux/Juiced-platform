@@ -173,6 +173,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/health":
                 return self.send_json(200, {"service":"juiced-api","status":"ok","hardware_enabled":HARDWARE_ENABLED})
             if path.startswith("/api/v1/rentals/"):
+                # Rental detail contains operational and transaction metadata. Until a
+                # customer-scoped read credential exists, expose it to admins only.
+                if not self.admin_authorized():
+                    raise APIError(401, "Administrator authentication required")
                 rid = path.rsplit("/",1)[-1]
                 with db() as c: r = c.execute("SELECT id rental_id,status,amount_minor,currency,machine_id,duration_minutes,created_at,paid_at,returned_at FROM rentals WHERE id=?", (rid,)).fetchone()
                 if not r: raise APIError(404, "Rental not found")
