@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var customerPlanSelector: Spinner
     private lateinit var customerRentalButton: Button
     private val customerPlanIds = mutableListOf<String>()
+    private val checkoutPrefs by lazy { getSharedPreferences("juiced_customer_checkout", MODE_PRIVATE) }
     private lateinit var credentialStore: DeviceCredentialStore
     private lateinit var commandJournal: StationCommandJournal
     private lateinit var eventOutbox: StationEventOutbox
@@ -164,8 +165,22 @@ class MainActivity : Activity() {
                                 customerPlanSelector.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, labels).also {
                                     it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
                                 }
-                                customerRentalButton.isEnabled = labels.isNotEmpty()
+                                val savedPlanId = checkoutPrefs.getString("plan_id", null)
+                                val savedPlanIndex = customerPlanIds.indexOf(savedPlanId)
+                                if (savedPlanIndex >= 0) customerPlanSelector.setSelection(savedPlanIndex)
+                                val savedRentalId = checkoutPrefs.getString("rental_id", null)
+                                val paymentPending = checkoutPrefs.getString("checkout_state", null) == "payment_pending" && !savedRentalId.isNullOrBlank()
+                                if (paymentPending) {
+                                    rentalId.setText(savedRentalId)
+                                    customerRentalButton.isEnabled = false
+                                    customerPlanSelector.isEnabled = false
+                                } else {
+                                    customerRentalButton.isEnabled = labels.isNotEmpty()
+                                    customerPlanSelector.isEnabled = true
+                                }
                                 if (labels.isEmpty()) "The server returned no usable rental plans."
+                                else if (paymentPending) "Existing rental $savedRentalId is awaiting payment or reconciliation. Use the payment and status controls; a second rental is blocked."
+                                else "Loaded ${labels.size} server-priced plans. Select one and create a customer rental."
                                 else "Loaded ${labels.size} server-priced plans. Select one and create a customer rental."
                             }
                         },
@@ -191,7 +206,7 @@ class MainActivity : Activity() {
                     show("Load the current rental catalog and select a plan first.")
                     return@setOnClickListener
                 }
-                val prefs = getSharedPreferences("juiced_customer_checkout", MODE_PRIVATE)
+                val prefs = checkoutPrefs
                 val savedPlan = prefs.getString("plan_id", null)
                 val savedKey = prefs.getString("idempotency_key", null)
                 val savedRentalId = prefs.getString("rental_id", null)
@@ -211,18 +226,25 @@ class MainActivity : Activity() {
                 customerRentalButton.isEnabled = false
                 customerPlanSelector.isEnabled = false
                 show("Creating or safely recovering the same customer rental…")
+                prefs.edit().putString("checkout_state", "creating").apply()
                 api.createCustomerRental(requestRentalId, planId, requestKey, null) { result ->
-                    customerRentalButton.isEnabled = true
-                    customerPlanSelector.isEnabled = true
                     result.fold(
                         onSuccess = { rental ->
-                            prefs.edit().clear().apply()
                             val confirmedRentalId = rental.optString("rental_id").ifBlank { rental.optString("id") }
+                            prefs.edit()
+                                .putString("rental_id", confirmedRentalId)
+                                .putString("checkout_state", "payment_pending")
+                                .apply()
                             rentalId.setText(confirmedRentalId)
+                            customerRentalButton.isEnabled = false
+                            customerPlanSelector.isEnabled = false
                             val amount = rental.optInt("amount_minor", -1)
-                            show("Rental confirmed: $confirmedRentalId · ${amount / 100}.${String.format("%02d", amount % 100)}. Initialize Stripe Terminal, find the reader, then run sandbox payment.")
+                            show("Rental created: $confirmedRentalId · ${amount / 100}.${String.format("%02d", amount % 100)}. Payment is pending. Complete payment or check status before starting another rental.")
                         },
                         onFailure = { error ->
+                            customerRentalButton.isEnabled = true
+                            customerPlanSelector.isEnabled = true
+                            prefs.edit().putString("checkout_state", "creating").apply()
                             show("Rental request not confirmed: ${error.message}. Retry the same plan; JUICED will reuse the saved idempotency key.")
                         }
                     )
@@ -309,6 +331,7 @@ class MainActivity : Activity() {
         })
         locationId = field("Stripe TEST Terminal Location ID (tml_…)")
         rentalId = field("Existing JUICED rental ID")
+        checkoutPrefs.getString("rental_id", null)?.let { rentalId.setText(it) }
         content.addView(Button(this).apply {
             text = "ENABLE LOCATION PERMISSION"
             setOnClickListener { requestReaderPermission() }
@@ -413,7 +436,13 @@ class MainActivity : Activity() {
                         runCatching {
                             credentialStore.save(token)
                             juicedApi = api
-                            controller = JuicedTerminalController(applicationContext, api, location, ::show)
+                            controller = JuicedTerminalController(applicationContext, api, location, ::show) { resolvedRentalId, resolvedStatus ->
+                                if (checkoutPrefs.getString("rental_id", null) == resolvedRentalId) {
+                                    checkoutPrefs.edit().clear().apply()
+                                    customerRentalButton.isEnabled = customerPlanIds.isNotEmpty()
+                                    customerPlanSelector.isEnabled = true
+                                }
+                            }
                             controller?.initialize()
                             show("Station verified: ${identity.optString("machine_id")} · Stripe Terminal initializing.")
                         }.onFailure { error ->
