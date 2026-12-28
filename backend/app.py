@@ -418,12 +418,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(201,{"event_id":eid,"event_type":event,"occurred_at":stamp})
             if path == "/api/v1/admin/inventory/status":
                 serial=str(data.get("serial_number","")).strip(); status=str(data.get("status","")).strip().lower()
+                reason=str(data.get("reason","")).strip()
+                if not serial: raise APIError(400,"serial_number is required")
                 if status not in ("available","rented","maintenance","retired","missing"): raise APIError(400,"Invalid inventory status")
+                if not reason or len(reason)>500: raise APIError(400,"A reason of 1 to 500 characters is required")
+                actor_digest=hashlib.sha256(self.headers.get("Authorization","").encode()).hexdigest()[:16]
+                actor_ref="admin-token:"+actor_digest
                 with db() as c:
-                    bank=c.execute("SELECT id FROM power_banks WHERE serial_number=?",(serial,)).fetchone()
+                    bank=c.execute("SELECT id,status FROM power_banks WHERE serial_number=?",(serial,)).fetchone()
                     if not bank: raise APIError(404,"Power bank not found")
-                    c.execute("UPDATE power_banks SET status=? WHERE id=?",(status,bank['id'])); audit(c,"admin_local",None,"bank.status_changed","power_bank",bank['id'],{"status":status}); c.commit()
-                return self.send_json(200,{"serial_number":serial,"status":status,"hardware_control_enabled":False})
+                    previous_status=bank["status"]
+                    c.execute("UPDATE power_banks SET status=? WHERE id=?",(status,bank['id']))
+                    audit(c,"admin_local",actor_ref,"bank.status_changed","power_bank",bank['id'],{"previous_status":previous_status,"status":status,"reason":reason})
+                    c.commit()
+                return self.send_json(200,{"serial_number":serial,"previous_status":previous_status,"status":status,"hardware_control_enabled":False})
             if path.startswith("/api/v1/admin/rentals/") and path.endswith("/extension-quote"):
                 rid=path.split("/")[-2]; minutes=data.get("extension_minutes")
                 if not isinstance(minutes,int) or minutes<1 or minutes>10080: raise APIError(400,"extension_minutes must be 1 to 10080")
@@ -551,8 +559,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200,{"machine_id":machine_id,"location_id":location_id})
             if path == "/api/v1/admin/banks/assign":
                 serial=str(data.get("serial_number"," ")).strip(); machine_code=str(data.get("machine_code","")).strip(); slot=data.get("slot_number")
+                reason=str(data.get("reason","")).strip()
                 if not serial or (slot is not None and (not isinstance(slot,int) or slot<1)):
                     raise APIError(400,"serial_number and a positive slot_number (or null) are required")
+                if not reason or len(reason)>500: raise APIError(400,"A reason of 1 to 500 characters is required")
+                actor_digest=hashlib.sha256(self.headers.get("Authorization","").encode()).hexdigest()[:16]
+                actor_ref="admin-token:"+actor_digest
                 with db() as c:
                     bank=c.execute("SELECT id,machine_id,slot_number FROM power_banks WHERE serial_number=?",(serial,)).fetchone()
                     if not bank: raise APIError(404,"Power bank not found")
@@ -564,8 +576,10 @@ class Handler(BaseHTTPRequestHandler):
                     if machine_id and slot is not None:
                         clash=c.execute("SELECT serial_number FROM power_banks WHERE machine_id=? AND slot_number=? AND id!=?",(machine_id,slot,bank["id"])).fetchone()
                         if clash: raise APIError(409,"That machine slot is already assigned to another bank")
+                    previous_machine_id=bank["machine_id"]; previous_slot=bank["slot_number"]
                     c.execute("UPDATE power_banks SET machine_id=?,slot_number=? WHERE id=?",(machine_id,slot,bank["id"]))
-                    audit(c,"admin_local",None,"bank.slot_assigned","power_bank",bank["id"],{"machine_code":machine_code or None,"slot_number":slot}); c.commit()
+                    audit(c,"admin_local",actor_ref,"bank.slot_assigned","power_bank",bank["id"],{"previous_machine_id":previous_machine_id,"previous_slot_number":previous_slot,"machine_code":machine_code or None,"slot_number":slot,"reason":reason})
+                    c.commit()
                 return self.send_json(200,{"serial_number":serial,"machine_code":machine_code or None,"slot_number":slot,"hardware_control_enabled":False})
             if path == "/api/v1/admin/banks/assign":
                 serial=str(data.get("serial_number"," ")).strip(); machine_code=str(data.get("machine_code","")).strip(); slot=data.get("slot_number")
