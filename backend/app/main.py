@@ -1,4 +1,4 @@
-import os, json, hmac, hashlib, secrets
+import os, json, hmac, hashlib, secrets, logging, time
 from datetime import timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, BackgroundTasks
@@ -17,10 +17,40 @@ from .dispatch import queue_dispense_command, process_device_command
 from .pricing import list_rental_plans, RENTAL_PLANS
 
 app = FastAPI(title="JUICED API", version="0.2.0")
+access_logger = logging.getLogger("juiced.access")
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    response = await call_next(request)
+    # Always generate the correlation ID server-side. Do not trust arbitrary
+    # client-supplied IDs as log fields.
+    request_id = secrets.token_hex(16)
+    started = time.perf_counter()
+    response = None
+    outcome = "server_error"
+    try:
+        response = await call_next(request)
+        outcome = (
+            "success" if response.status_code < 400
+            else "client_error" if response.status_code < 500
+            else "server_error"
+        )
+        response.headers["X-Request-ID"] = request_id
+        return response
+    finally:
+        route = request.scope.get("route")
+        route_template = getattr(route, "path", None) or "unmatched"
+        status_code = response.status_code if response is not None else 500
+        # Deliberately omit raw URL/query, headers, bodies, customer identifiers,
+        # payment identifiers, and exception messages.
+        access_logger.info(json.dumps({
+            "event": "http_request_complete",
+            "request_id": request_id,
+            "method": request.method,
+            "route": route_template,
+            "status": status_code,
+            "outcome": outcome,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+        }, separators=(",", ":"), sort_keys=True))
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
