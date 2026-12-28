@@ -30,3 +30,12 @@ The backend currently uses the Python standard library for its core runtime. The
 - Physical battery release is disabled by default. Do not enable it until the TS58 cabinet-controller protocol and acknowledgements are verified on the actual hardware.
 - The smart-bank module is a policy reference, not a USB power-switch driver.
 - Do not commit Stripe keys, webhook secrets, signing keys, customer records, or production credentials.
+
+## Owner report date-range semantics
+
+For `GET /api/v1/admin/reports?start=...&end=...`, the interval is start-inclusive and end-exclusive:
+
+- `totals`, `locations`, and `rental_status` describe rentals whose `created_at` falls in the requested interval. The location join keeps locations with zero matching rentals visible.
+- `campaigns` counts impression/click events whose `ad_events.occurred_at` falls in the same interval. Campaigns with no matching events remain present with zero counts.
+- `bank_status` is a current inventory snapshot, not a historical period total. The response labels it with `bank_status_scope: "current_snapshot"` and an `bank_status_as_of` timestamp.
+- When no interval is supplied, rental and ad-event sections retain their all-time behavior; the bank inventory section remains a current snapshot.
