@@ -25,6 +25,14 @@ class JuicedApi(
 
     data class ApiResult(val status: Int, val body: JSONObject)
 
+    /** Verify an operator credential without persisting it on the kiosk. */
+    fun verifyAdmin(adminToken: String, callback: (Result<JSONObject>) -> Unit) {
+        require(adminToken.length >= 24) { "Administrator token is too short" }
+        request("/api/v1/admin/summary", "GET", JSONObject(), authToken = adminToken) { result ->
+            callback(result.map { it.body })
+        }
+    }
+
     fun verifyDevice(callback: (Result<JSONObject>) -> Unit) {
         request("/api/v1/device/identity", "GET", JSONObject()) { result ->
             callback(result.map { it.body })
