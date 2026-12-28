@@ -106,7 +106,7 @@ class CustomerKioskActivity : Activity() {
             status.text = "This station is not provisioned yet. Please ask an attendant for assistance."
             return
         }
-        val client = runCatching { JuicedApi(JuicedApi.DEFAULT_BASE_URL, credential) }.getOrElse {
+        val client = runCatching { JuicedApi(CUSTOMER_PREVIEW_API_BASE_URL, credential) }.getOrElse {
             status.text = "Station connection is unavailable. Please ask an attendant for assistance."
             return
         }
@@ -215,7 +215,7 @@ class CustomerKioskActivity : Activity() {
                 }
                 status.text = "Verifying operator access…"
                 val verifier = runCatching {
-                    JuicedApi(JuicedApi.DEFAULT_BASE_URL, "operator-gate-placeholder")
+                    JuicedApi(CUSTOMER_PREVIEW_API_BASE_URL, "operator-gate-placeholder")
                 }.getOrElse {
                     status.text = "Operator verification is unavailable."
                     return@setPositiveButton
@@ -238,5 +238,10 @@ class CustomerKioskActivity : Activity() {
     override fun onDestroy() {
         api?.close()
         super.onDestroy()
+    }
+
+    private companion object {
+        // Temporary staging target; issue #22 owns the explicit per-build environment configuration.
+        const val CUSTOMER_PREVIEW_API_BASE_URL = "https://juiced-stripe-staging.onrender.com"
     }
 }
