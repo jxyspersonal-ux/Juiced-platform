@@ -902,6 +902,7 @@ def test_vendor_callback_event_id_is_deduplicated(client):
     ("currency", "eur"),
     ("metadata", {"rental_id":"rental-other-rental","machine_id":"machine-webhook-guard"}),
     ("metadata", {"rental_id":"rental-webhook-guard","machine_id":"machine-other"}),
+    ("metadata", {"rental_id":"rental-webhook-guard","machine_id":"machine-webhook-guard","station_did":"DID-OTHER"}),
 ])
 def test_stripe_webhook_rejects_payment_intent_mismatch_without_dispatch(client, monkeypatch, field, value):
     c, sessions = client
@@ -920,7 +921,8 @@ def test_stripe_webhook_rejects_payment_intent_mismatch_without_dispatch(client,
     db.close()
 
     intent={"id":"pi_webhook_guard","amount":600,"currency":"usd",
-            "metadata":{"rental_id":"rental-webhook-guard","machine_id":"machine-webhook-guard"}}
+            "metadata":{"rental_id":"rental-webhook-guard","machine_id":"machine-webhook-guard",
+                       "station_did":"DID-WEBHOOK-GUARD"}}
     intent[field]=value
     event=SimpleNamespace(id="evt_webhook_guard_"+field,type="payment_intent.succeeded",
         livemode=False,data=SimpleNamespace(object=SimpleNamespace(**intent)))
