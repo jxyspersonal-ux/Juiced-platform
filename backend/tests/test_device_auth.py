@@ -332,3 +332,27 @@ def test_legacy_staging_webhook_path_accepts_legacy_secret_env_name(isolated_cli
     # 404 would mean the configured Stripe destination still targets a missing route,
     # while 503 would mean the signing-secret alias was not read.
     assert response.status_code == 400
+
+
+def test_payment_device_token_alias_is_not_accepted_as_station_identity(isolated_client, monkeypatch):
+    c, _ = isolated_client
+    payment_token = "payment-device-token-that-is-not-station-bound-012345"
+    monkeypatch.setenv("JUICED_PAYMENT_DEVICE_TOKEN", payment_token)
+    monkeypatch.setenv("JUICED_ALLOW_LEGACY_DEVICE_TOKEN", "false")
+    monkeypatch.delenv("JUICED_DEVICE_TOKEN", raising=False)
+
+    rejected = c.get(
+        "/api/v1/device/identity",
+        headers={"Authorization": "Bearer " + payment_token},
+    )
+    assert rejected.status_code == 401
+
+    # Even when the separate legacy compatibility switch is enabled, the
+    # payment-device variable is not treated as the legacy device token.
+    monkeypatch.setenv("JUICED_ALLOW_LEGACY_DEVICE_TOKEN", "true")
+    monkeypatch.setenv("JUICED_DEVICE_TOKEN", "different-legacy-token-0123456789-abcdefgh")
+    still_rejected = c.get(
+        "/api/v1/device/identity",
+        headers={"Authorization": "Bearer " + payment_token},
+    )
+    assert still_rejected.status_code == 401
