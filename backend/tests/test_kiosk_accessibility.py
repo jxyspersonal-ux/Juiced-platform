@@ -16,7 +16,7 @@ class KioskAccessibilityTests(unittest.TestCase):
         self.assertNotIn("maximum-scale=1", match.group(1))
 
     def test_price_choices_have_group_and_selection_semantics(self):
-        self.assertIn('id="prices" role="group" aria-label="Available rental durations"', self.html)
+        self.assertIn('id="prices" role="group" aria-label="Rental duration and price options"', self.html)
         self.assertIn("setAttribute('aria-pressed','false')", self.html)
         self.assertIn("el.setAttribute('aria-pressed','true')", self.html)
 
