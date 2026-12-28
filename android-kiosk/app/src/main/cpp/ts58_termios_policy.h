@@ -13,6 +13,9 @@ inline bool ts58_termios_is_byte_preserving(const termios& settings) {
 #ifdef BRKINT
     input_forbidden |= BRKINT;
 #endif
+#ifdef IGNPAR
+    input_forbidden |= IGNPAR;
+#endif
 #ifdef PARMRK
     input_forbidden |= PARMRK;
 #endif
@@ -30,6 +33,9 @@ inline bool ts58_termios_is_byte_preserving(const termios& settings) {
 #endif
 #ifdef ICRNL
     input_forbidden |= ICRNL;
+#endif
+#ifdef IUCLC
+    input_forbidden |= IUCLC;
 #endif
 #ifdef IXON
     input_forbidden |= IXON;
