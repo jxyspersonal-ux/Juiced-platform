@@ -219,6 +219,8 @@ class Handler(BaseHTTPRequestHandler):
                 for item in rows:
                     for key in ("expected_serials","observed_serials","discrepancies"):
                         item[key]=json.loads(item[key])
+                    item["actor_ref_source"]="request_body_self_reported"
+                    item["actor_ref_verified"]=False
                 return self.send_json(200,{"items":rows,"count":len(rows)})
             if path == "/api/v1/admin/overview":
                 with db() as c:
@@ -472,11 +474,13 @@ class Handler(BaseHTTPRequestHandler):
                         VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                         (rid,machine["id"],actor_ref,reason,json.dumps(expected),json.dumps(normalized),
                          json.dumps(discrepancies),len(expected),len(normalized),discrepancy_count,stamp))
-                    audit(c,"operator",actor_ref,"inventory.reconciled","machine",machine["id"],
+                    audit(c,"self_reported_operator",actor_ref,"inventory.reconciled","machine",machine["id"],
                           {"reconciliation_id":rid,"reason":reason,"expected_count":len(expected),
-                           "observed_count":len(normalized),"discrepancy_count":discrepancy_count})
+                           "observed_count":len(normalized),"discrepancy_count":discrepancy_count,
+                           "actor_ref_source":"request_body_self_reported","actor_ref_verified":False})
                     c.commit()
                 return self.send_json(201,{"reconciliation_id":rid,"machine_code":machine_code,
+                    "actor_ref":actor_ref,"actor_ref_source":"request_body_self_reported","actor_ref_verified":False,
                     "expected_count":len(expected),"observed_count":len(normalized),
                     "discrepancy_count":discrepancy_count,"discrepancies":discrepancies,
                     "inventory_mutated":False,"telemetry_overwritten":False,"created_at":stamp})
