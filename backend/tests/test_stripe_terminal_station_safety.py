@@ -109,11 +109,16 @@ def test_terminal_connection_token_uses_configured_location_with_station_auth(cl
 
 
 def test_payment_intent_rejects_foreign_station_and_mismatched_rental_station(client, monkeypatch):
-    c, _ = client
+    c, sessions = client
     station_a = create_station(c, "payment-machine-a", "DID-PAYMENT-A")
     create_station(c, "payment-machine-b", "DID-PAYMENT-B")
     create_rental(c, "payment-machine-b", "DID-PAYMENT-B", "rental-owned-by-b")
-    create_rental(c, "payment-machine-a", "DID-SPOOFED", "rental-did-mismatch")
+    create_rental(c, "payment-machine-a", "DID-PAYMENT-A", "rental-did-mismatch")
+    # Simulate corrupted/stale persisted data; normal admin creation rejects this mismatch.
+    db = sessions()
+    db.get(Rental, "rental-did-mismatch").station_did = "DID-SPOOFED"
+    db.commit()
+    db.close()
 
     monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
     calls = []
