@@ -214,9 +214,10 @@ class MainActivity : Activity() {
                     result.fold(
                         onSuccess = { rental ->
                             prefs.edit().clear().apply()
-                            rentalId.setText(rental.optString("id"))
+                            val confirmedRentalId = rental.optString("rental_id").ifBlank { rental.optString("id") }
+                            rentalId.setText(confirmedRentalId)
                             val amount = rental.optInt("amount_minor", -1)
-                            show("Rental confirmed: ${rental.optString("id")} · ${amount / 100}.${String.format("%02d", amount % 100)}. Initialize Stripe Terminal, find the reader, then run sandbox payment.")
+                            show("Rental confirmed: $confirmedRentalId · ${amount / 100}.${String.format("%02d", amount % 100)}. Initialize Stripe Terminal, find the reader, then run sandbox payment.")
                         },
                         onFailure = { error ->
                             show("Rental request not confirmed: ${error.message}. Retry the same plan; JUICED will reuse the saved idempotency key.")
