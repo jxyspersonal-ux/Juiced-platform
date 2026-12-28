@@ -285,24 +285,36 @@ class Handler(BaseHTTPRequestHandler):
                 params=parse_qs(urlparse(self.path).query)
                 start=params.get('start',[None])[0]; end=params.get('end',[None])[0]
                 if bool(start)!=bool(end): raise APIError(400,"start and end must be supplied together")
-                where=""; args=[]
+                rental_period=""; event_period=""; args=[]
                 if start and end:
-                    where=" AND r.created_at>=? AND r.created_at<?"; args=[start,end]
+                    rental_period=" AND r.created_at>=? AND r.created_at<?"
+                    event_period=" AND ae.occurred_at>=? AND ae.occurred_at<?"
+                    args=[start,end]
                 with db() as c:
                     totals=rowdict(c.execute("""SELECT COUNT(*) rental_count,
                         SUM(CASE WHEN r.status IN ('paid','active','returned') THEN 1 ELSE 0 END) paid_rental_count,
                         COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
-                        FROM rentals r WHERE 1=1"""+where,args).fetchone())
+                        FROM rentals r WHERE 1=1"""+rental_period,args).fetchone())
                     by_location=[rowdict(r) for r in c.execute("""SELECT l.id location_id,l.name,COUNT(r.id) rental_count,
                         COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
-                        FROM locations l LEFT JOIN machines m ON m.location_id=l.id LEFT JOIN rentals r ON r.machine_id=m.id"""+where+" GROUP BY l.id ORDER BY gross_minor DESC",args)]
+                        FROM locations l LEFT JOIN machines m ON m.location_id=l.id
+                        LEFT JOIN rentals r ON r.machine_id=m.id"""+rental_period+" GROUP BY l.id ORDER BY gross_minor DESC",args)]
                     bank_status={r['status']:r['n'] for r in c.execute("SELECT status,COUNT(*) n FROM power_banks GROUP BY status")}
-                    rental_status={r['status']:r['n'] for r in c.execute("SELECT status,COUNT(*) n FROM rentals GROUP BY status")}
-                    campaign_stats=[rowdict(r) for r in c.execute("""SELECT ca.id,ca.name,
+                    rental_status_sql="SELECT r.status,COUNT(*) n FROM rentals r WHERE 1=1"+rental_period+" GROUP BY r.status"
+                    rental_status={r['status']:r['n'] for r in c.execute(rental_status_sql,args)}
+                    campaign_sql="""SELECT ca.id,ca.name,
                         SUM(CASE WHEN ae.event_type='impression' THEN 1 ELSE 0 END) impressions,
                         SUM(CASE WHEN ae.event_type='click' THEN 1 ELSE 0 END) clicks
-                        FROM campaigns ca LEFT JOIN ad_events ae ON ae.campaign_id=ca.id GROUP BY ca.id ORDER BY ca.name""")]
-                return self.send_json(200,{"period":{"start":start,"end":end},"totals":totals,"locations":by_location,"bank_status":bank_status,"rental_status":rental_status,"campaigns":campaign_stats,"currency":"USD"})
+                        FROM campaigns ca LEFT JOIN ad_events ae ON ae.campaign_id=ca.id"""+event_period+""" GROUP BY ca.id ORDER BY ca.name"""
+                    campaigns=[rowdict(r) for r in c.execute(campaign_sql,args)]
+                return self.send_json(200,{"period":{"start":start,"end":end},"totals":totals,"locations":by_location,
+                    "bank_status":bank_status,"bank_status_scope":"current_snapshot","bank_status_as_of":now(),
+                    "rental_status":rental_status,"campaigns":campaigns,
+                    "section_scopes":{"totals":"rentals_created_in_period" if start else "all_time",
+                        "locations":"rentals_created_in_period" if start else "all_time",
+                        "rental_status":"rentals_created_in_period" if start else "all_time",
+                        "campaigns":"ad_events_occurred_in_period" if start else "all_time",
+                        "bank_status":"current_snapshot"},"currency":"USD"})
             if path == "/api/v1/admin/maintenance":
                 with db() as c:
                     rows = [rowdict(r) for r in c.execute("""SELECT x.id,x.category,x.description,x.status,x.priority,x.created_at,x.resolved_at,
