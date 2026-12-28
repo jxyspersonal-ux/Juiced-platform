@@ -1,5 +1,6 @@
-import sqlite3, tempfile, unittest, sys
+import os, sqlite3, tempfile, unittest, sys
 from pathlib import Path
+from unittest.mock import patch
 BACKEND=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(BACKEND))
 from backup import create_backup, restore_to_new_target, validate_persistent_storage, verify, deployment_environment
@@ -71,5 +72,48 @@ class BackupRestoreTests(unittest.TestCase):
 
     def test_development_does_not_require_mount(self):
         validate_persistent_storage(self.source,None,"development")
+
+    def test_retention_preserves_unrelated_prefix_matching_files(self):
+        backup_dir = self.root / "backups"
+        first_backup, first_manifest = create_backup(self.source, backup_dir, retention=14)
+        unrelated = backup_dir / "juiced-important.sqlite3"
+        unrelated.write_bytes(b"operator-managed file")
+        os.utime(unrelated, (1, 1))
+
+        second_backup, second_manifest = create_backup(self.source, backup_dir, retention=1)
+
+        self.assertTrue(second_backup.is_file())
+        self.assertTrue(second_manifest.is_file())
+        self.assertFalse(first_backup.exists())
+        self.assertFalse(first_manifest.exists())
+        self.assertEqual(unrelated.read_bytes(), b"operator-managed file")
+
+    def test_failed_online_backup_removes_partial_temporary_file(self):
+        backup_dir = self.root / "backups"
+        real_connect = sqlite3.connect
+        calls = 0
+
+        class FailingBackupConnection:
+            def backup(self, *_args, **_kwargs):
+                raise RuntimeError("injected online backup failure")
+
+            def close(self):
+                pass
+
+        def connect_with_injected_failure(database, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return real_connect(database, *args, **kwargs)
+            Path(database).write_bytes(b"partial backup")
+            return FailingBackupConnection()
+
+        with patch("backup.sqlite3.connect", side_effect=connect_with_injected_failure):
+            with self.assertRaisesRegex(RuntimeError, "injected online backup failure"):
+                create_backup(self.source, backup_dir)
+
+        self.assertEqual(list(backup_dir.glob("*.tmp")), [])
+        self.assertEqual(list(backup_dir.glob("*.sqlite3")), [])
+
 
 if __name__=="__main__": unittest.main()
