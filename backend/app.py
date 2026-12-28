@@ -459,8 +459,8 @@ class Handler(BaseHTTPRequestHandler):
                     audit(c,"admin_local",None,"maintenance.created","maintenance",mid,{"machine_code":machine_code,"category":category,"priority":priority})
                     c.commit()
                 return self.send_json(201,{"maintenance_id":mid,"machine_code":machine_code,"status":"open","priority":priority,"created_at":created})
-            if path.startswith("/api/v1/admin/maintenance/") and path.endswith("/status"):
-                mid=path.split("/")[-2]; status=str(data.get("status","")).strip().lower()
+            if path.startswith("/api/v1/admin/maintenance/") and (path.endswith("/status") or path.endswith("/resolve")):
+                mid=path.split("/")[-2]; status="resolved" if path.endswith("/resolve") else str(data.get("status","")).strip().lower()
                 allowed={"open":{"in_progress","resolved","closed"},"in_progress":{"resolved","closed"}}
                 if status not in {"open","in_progress","resolved","closed"}: raise APIError(400,"Invalid maintenance status")
                 with db() as c:
