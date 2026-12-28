@@ -28,6 +28,14 @@ class MainActivitySmokeTest {
                 containsText(root, "0.1.1-diagnostic")
             )
             assertTrue(
+                "The configured build environment should be visible",
+                containsText(root, "API TARGET: CI")
+            )
+            assertTrue(
+                "The app must not display the retired hard-coded Render target",
+                !containsText(root, "juiced-api-5pii.onrender.com")
+            )
+            assertTrue(
                 "Read-only serial diagnostic action should be visible",
                 containsText(root, "RUN READ-ONLY TS58 SERIAL DIAGNOSTIC")
             )
