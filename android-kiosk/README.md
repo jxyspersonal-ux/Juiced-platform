@@ -58,3 +58,10 @@ The backend's JUICED_LOCAL_HARDWARE_ENABLED flag is false by default. When expli
 ### Recovered BW serial workflow
 
 The vendor APK queues BW order strings, avoids duplicates, caps the queue at 100, and sends the head item as BW,<epoch-seconds>,<queued-order>, through command ID 0. It schedules retries at 3-second intervals and processes BW responses to finish queue entries. JUICED has a payload builder for this message, but the order schema and physical controller action are not yet verified; command ID 0 remains disabled by default.
+
+
+## Current-branch APK provenance
+
+The Android CI workflow verifies the current TS58 debug APK after building it and before emulator tests. It checks the exact application ID (`com.juiced.payments`), the `armeabi-v7a` native library, Android package/version metadata, and APK signature. It emits a provenance record with the APK SHA-256, signer-certificate SHA-256 fingerprint, source commit, and workflow run URL.
+
+The provenance record is uploaded separately as `juiced-ts58-apk-provenance` with 90-day retention. This is an auditable **debug/sandbox** artifact, not a production-signed release. A valid debug signature proves artifact integrity and signer identity only; it does not authorize production use or hardware release. Physical TS58 installation, Reader M2 sandbox validation, supplier-approved read-only controller investigation, and separate owner authorization remain outstanding.
