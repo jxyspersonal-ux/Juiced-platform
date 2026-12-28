@@ -846,13 +846,23 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
     # TERMS requires this exact plain-text acknowledgement to complete the callback.
     return PlainTextResponse("success")
 
+def _bounded_env_int(name: str, *, default: int, minimum: int, maximum: int) -> int:
+    """Read an optional integer setting without allowing bad config to break health reporting."""
+    raw = os.getenv(name)
+    try:
+        value = int(raw) if raw is not None and raw.strip() else default
+    except (TypeError, ValueError):
+        value = default
+    return min(maximum, max(minimum, value))
+
+
 @app.get("/api/v1/admin/operations/status", dependencies=[Depends(require_admin)])
 def admin_operations_status(db: Session=Depends(get_db)):
     """Read-only operational snapshot; never polls stations or dispatches work."""
     now = utcnow()
-    heartbeat_timeout = max(15, int(os.getenv("JUICED_HEARTBEAT_TIMEOUT_SECONDS", "90")))
-    stale_multiplier = min(10, max(1, int(os.getenv("JUICED_STALE_HEARTBEAT_MULTIPLIER", "2"))))
-    unresolved_age = max(60, int(os.getenv("JUICED_UNRESOLVED_RENTAL_ALERT_SECONDS", "300")))
+    heartbeat_timeout = _bounded_env_int("JUICED_HEARTBEAT_TIMEOUT_SECONDS", default=90, minimum=15, maximum=3600)
+    stale_multiplier = _bounded_env_int("JUICED_STALE_HEARTBEAT_MULTIPLIER", default=2, minimum=1, maximum=10)
+    unresolved_age = _bounded_env_int("JUICED_UNRESOLVED_RENTAL_ALERT_SECONDS", default=300, minimum=60, maximum=86400)
 
     station_counts = {"registered": 0, "online": 0, "late": 0, "stale": 0, "never_seen": 0}
     for machine in db.scalars(select(Machine)).all():
