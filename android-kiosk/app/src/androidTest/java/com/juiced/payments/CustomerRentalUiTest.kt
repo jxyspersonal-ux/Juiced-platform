@@ -80,6 +80,7 @@ class CustomerRentalUiTest {
         ]}"""))
         click("LOAD CUSTOMER RENTAL PRICES")
         awaitStatus("Loaded 2 server-priced plans")
+        takeCatalogRequest()
 
         onActivity { activity ->
             val spinner = findSpinner(activity)
@@ -108,6 +109,7 @@ class CustomerRentalUiTest {
         server.enqueue(json("""{"plans":[]}"""))
         click("LOAD CUSTOMER RENTAL PRICES")
         awaitStatus("no usable rental plans")
+        takeCatalogRequest()
 
         onActivity { activity ->
             assertEquals(0, findSpinner(activity).adapter.count)
@@ -123,6 +125,7 @@ class CustomerRentalUiTest {
         server.enqueue(json("""{"items":[]}"""))
         click("LOAD CUSTOMER RENTAL PRICES")
         awaitStatus("missing plans")
+        takeCatalogRequest()
         click("CREATE CUSTOMER RENTAL")
         awaitStatus("Load the current rental catalog")
         assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
@@ -137,6 +140,7 @@ class CustomerRentalUiTest {
         )
         click("LOAD CUSTOMER RENTAL PRICES")
         awaitStatus("Unable to load customer prices")
+        takeCatalogRequest()
         click("CREATE CUSTOMER RENTAL")
         awaitStatus("Load the current rental catalog")
         assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
@@ -150,6 +154,7 @@ class CustomerRentalUiTest {
         ]}"""))
         click("LOAD CUSTOMER RENTAL PRICES")
         awaitStatus("Loaded 1 server-priced plans")
+        takeCatalogRequest()
 
         server.enqueue(
             json("""{"id":"rental-ui-00000002","amount_minor":600,"status":"awaiting_payment"}""")
@@ -208,6 +213,15 @@ class CustomerRentalUiTest {
             findButton(activity, "VERIFY JUICED STATION CONNECTION").performClick()
         }
         awaitStatus("HTTPS connection successful")
+        val identityRequest = requireNotNull(server.takeRequest(3, TimeUnit.SECONDS))
+        assertEquals("GET", identityRequest.method)
+        assertEquals("/api/v1/device/identity", identityRequest.path)
+    }
+
+    private fun takeCatalogRequest() {
+        val request = requireNotNull(server.takeRequest(3, TimeUnit.SECONDS))
+        assertEquals("GET", request.method)
+        assertEquals("/api/v1/rental-plans", request.path)
     }
 
     private fun json(body: String) = MockResponse()
