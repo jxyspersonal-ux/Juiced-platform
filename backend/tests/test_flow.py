@@ -61,6 +61,44 @@ class FlowTests(unittest.TestCase):
         s,_=req("/api/v1/admin/audit?limit=abc")
         self.assertEqual(s,400)
 
+    def test_bank_assignment_rejects_invalid_slot_and_unknown_references(self):
+        status,created=req(
+            "/api/v1/admin/banks/register",
+            {"serial_number":"BANK-ASSIGN-ERRORS","model":"TP6000"}
+        )
+        self.assertEqual(status,200)
+        status,_=req(
+            "/api/v1/admin/banks/assign",
+            {"serial_number":"BANK-ASSIGN-ERRORS","machine_code":"","slot_number":0}
+        )
+        self.assertEqual(status,400)
+        status,_=req(
+            "/api/v1/admin/banks/assign",
+            {"serial_number":"BANK-ASSIGN-MISSING","machine_code":"","slot_number":1}
+        )
+        self.assertEqual(status,404)
+        status,_=req(
+            "/api/v1/admin/banks/assign",
+            {"serial_number":"BANK-ASSIGN-ERRORS","machine_code":"NO-SUCH-MACHINE","slot_number":1}
+        )
+        self.assertEqual(status,404)
+
+    def test_location_update_rejects_invalid_and_duplicate_values(self):
+        status,first=req("/api/v1/admin/locations",{"name":"Update Validation A"})
+        self.assertEqual(status,201)
+        status,second=req("/api/v1/admin/locations",{"name":"Update Validation B"})
+        self.assertEqual(status,201)
+        status,_=req(
+            "/api/v1/admin/locations/"+first["location_id"]+"/update",
+            {"name":"","timezone":"America/New_York","status":"active"}
+        )
+        self.assertEqual(status,400)
+        status,_=req(
+            "/api/v1/admin/locations/"+first["location_id"]+"/update",
+            {"name":"Update Validation B","timezone":"America/New_York","status":"active"}
+        )
+        self.assertEqual(status,409)
+
     def test_bank_assignment_prevents_slot_collision(self):
         req("/api/v1/admin/machines/register",{"public_code":"SLOT-2","display_name":"Slot Test"})
         req("/api/v1/admin/banks/register",{"serial_number":"BANK-A","model":"TP6000","machine_code":"TEST-01","slot_number":1})
