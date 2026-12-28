@@ -343,7 +343,7 @@ def test_rental_activates_only_after_payment_and_matching_dispense(client, monke
     assert admin_state["status"] == "dispensed_waiting_for_payment"
 
     event=SimpleNamespace(id="evt_test_1",type="payment_intent.succeeded",
-        data=SimpleNamespace(object=SimpleNamespace(id="pi_test_123",metadata={"rental_id":"rental-0001"})))
+        livemode=False,data=SimpleNamespace(object=SimpleNamespace(id="pi_test_123",amount=600,currency="usd",metadata={"rental_id":"rental-0001","machine_id":"machine-1"})))
     monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
     response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
@@ -420,7 +420,7 @@ def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatc
     monkeypatch.setattr(dispatch_module,"vendor",FakeVendor())
     monkeypatch.setattr(dispatch_module,"SessionLocal",sessions)
     event=SimpleNamespace(id="evt_test_2",type="payment_intent.succeeded",
-        data=SimpleNamespace(object=SimpleNamespace(id="pi_test_456",metadata={"rental_id":"rental-0002"})))
+        livemode=False,data=SimpleNamespace(object=SimpleNamespace(id="pi_test_456",amount=900,currency="usd",metadata={"rental_id":"rental-0002","machine_id":"machine-2"})))
     monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
     response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
@@ -462,8 +462,8 @@ def test_late_payment_failure_webhook_cannot_downgrade_success(client, monkeypat
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
 
     event=SimpleNamespace(id="evt_payment_succeeded",type="payment_intent.succeeded",
-        data=SimpleNamespace(object=SimpleNamespace(id="pi_webhook_order",
-            metadata={"rental_id":"rental-webhook-order"})))
+        livemode=False,data=SimpleNamespace(object=SimpleNamespace(id="pi_webhook_order",amount=600,currency="usd",
+            metadata={"rental_id":"rental-webhook-order","machine_id":"machine-webhook-order"})))
     monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",
         lambda payload,signature,secret:event)
     succeeded=c.post("/api/v1/stripe/webhook",content=b"{}",
@@ -861,3 +861,69 @@ def test_vendor_callback_event_id_is_deduplicated(client):
     assert len(rows) == 1
     db.close()
 
+
+
+@pytest.mark.parametrize("field,value", [
+    ("amount", 1),
+    ("currency", "eur"),
+    ("metadata", {"rental_id":"rental-webhook-guard","machine_id":"machine-other"}),
+])
+def test_stripe_webhook_rejects_payment_intent_mismatch_without_dispatch(client, monkeypatch, field, value):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-webhook-guard","name":"Webhook Guard","station_did":"DID-WEBHOOK-GUARD"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-webhook-guard","machine_id":"machine-webhook-guard",
+        "amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-webhook-guard")
+    rental.payment_intent_id="pi_webhook_guard"
+    db.commit()
+    db.close()
+
+    intent={"id":"pi_webhook_guard","amount":600,"currency":"usd",
+            "metadata":{"rental_id":"rental-webhook-guard","machine_id":"machine-webhook-guard"}}
+    intent[field]=value
+    event=SimpleNamespace(id="evt_webhook_guard_"+field,type="payment_intent.succeeded",
+        livemode=False,data=SimpleNamespace(object=SimpleNamespace(**intent)))
+    monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
+    response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
+    assert response.status_code == 400
+    db=sessions()
+    saved=db.get(Rental,"rental-webhook-guard")
+    assert saved.payment_status == "unpaid"
+    assert db.query(DeviceCommand).filter_by(rental_id="rental-webhook-guard").count() == 0
+    db.close()
+
+
+def test_stripe_webhook_rejects_live_mode_event_without_mutation(client, monkeypatch):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-live-event","name":"Live Event Guard","station_did":"DID-LIVE-EVENT"
+    })
+    c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-live-event","machine_id":"machine-live-event",
+        "amount_minor":600,"duration_minutes":30
+    })
+    db=sessions()
+    rental=db.get(Rental,"rental-live-event")
+    rental.payment_intent_id="pi_live_event"
+    db.commit()
+    db.close()
+    event=SimpleNamespace(id="evt_live_mode",type="payment_intent.succeeded",livemode=True,
+        data=SimpleNamespace(object=SimpleNamespace(id="pi_live_event",amount=600,currency="usd",
+            metadata={"rental_id":"rental-live-event","machine_id":"machine-live-event"})))
+    monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
+    response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
+    assert response.status_code == 400
+    db=sessions()
+    saved=db.get(Rental,"rental-live-event")
+    assert saved.payment_status == "unpaid"
+    assert db.query(DeviceCommand).filter_by(rental_id="rental-live-event").count() == 0
+    db.close()
