@@ -60,23 +60,25 @@ def implemented_routes():
                 for route in facts["equals"]:
                     routes.add((http_method, route))
                 for prefix in facts["prefixes"]:
-                    if prefix == "/uploads/ads/":
+                    suffixes = facts["suffixes"]
+                    if prefix == "/uploads/ads/" and http_method == "get":
                         routes.add(("get", "/uploads/ads/{filename}"))
-                    elif prefix == "/api/v1/rentals/":
-                        # The GET detail branch is the only prefix-only rental route.
-                        if http_method == "get" and not facts["suffixes"]:
-                            routes.add((http_method, "/api/v1/rentals/{rental_id}"))
-                    elif facts["suffixes"]:
-                        suffix = facts["suffixes"][0]
-                        parameter = (
-                            "machine_code" if prefix == "/api/v1/machines/" else
-                            "customer_ref" if prefix == "/api/v1/admin/customers/" else
-                            "rental_id" if prefix == "/api/v1/rentals/" else "id"
-                        )
-                        base = prefix.rstrip("/")
-                        routes.add((http_method, base + "/{" + parameter + "}" + suffix))
+                    elif suffixes:
+                        if prefix == "/api/v1/machines/":
+                            parameter = "machine_code"
+                        elif prefix == "/api/v1/admin/customers/":
+                            parameter = "customer_ref"
+                        elif prefix == "/api/v1/rentals/":
+                            parameter = "rental_id"
+                        else:
+                            parameter = "id"
+                        routes.add((
+                            http_method,
+                            prefix.rstrip("/") + "/{" + parameter + "}" + suffixes[0],
+                        ))
+                    elif prefix == "/api/v1/rentals/" and http_method == "get":
+                        routes.add(("get", "/api/v1/rentals/{rental_id}"))
     return routes
-
 
 class OpenAPIContractTests(unittest.TestCase):
     @classmethod
