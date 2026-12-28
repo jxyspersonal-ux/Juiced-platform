@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 013  
-**Last updated:** 2026-12-28 03:40 UTC
+**Status revision:** 014  
+**Last updated:** 2026-12-28 03:42 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -307,3 +307,19 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session; PR #116 and #117 implementation files were authored on their existing branches by their PR owners.
 - **Git commit / PR:** Canonical status revision 014 on `main`; existing PRs #107, #114, #116 and #117.
 - **Progress impact:** No weighted area or overall percentage increase. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — exact-head CI reconciliation and TS58 approval-gate review (revision 014)
+
+- **Task:** Verify newly completed backend/Android CI, review the supplier-approved UART access gate and its operator limitations, and synchronize the canonical progress record.
+- **Responsible area:** Project coordination / cross-workstream verification; QA & security.
+- **Status:** CI reconciliation completed; TS58 safety review note posted; no runtime code changes made in this session.
+- **Completion evidence:** Refreshed canonical revision 013 and open PR inventory. Confirmed PR #114 exact head `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9` and PR #107 exact head `293a4287aced8521c3183581fd3884bc99a48db2`. Reviewed PR #101 source at `safety/ts58-approved-port-probe-gate`, including `Ts58ProbeAuthorization.kt`, `Ts58ReadOnlyAccessProbe.kt`, and the MainActivity confirmation flow. Confirmed the code's authorization object is a traceable operator attestation and does not independently authenticate supplier approval. The UI accepts a reference string and a positive confirmation; actual written supplier approval must still be independently checked by the operator.
+- **Tests performed:** Inspected every job step for Backend workflow `52217851871` and Android workflow `52216827133`; reviewed PR #101 changed files and current branch source; refreshed PR #116 exact head and its current workflow run.
+- **Test results:** PR #114 backend workflow `52217851871` completed successfully on exact head `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9`; backend tests, real HTTP station API smoke test, container build, and Docker Compose validation all passed. PR #107 Android workflow `52216827133` completed successfully on exact head `293a4287aced8521c3183581fd3884bc99a48db2`; ABI/APK build, protocol unit tests, emulator smoke test, and instrumentation report upload passed. PR #116 current head is `5760c8175444507976139f2009b4c79506f13b36`; workflow `52218021039` remains in progress and is not counted as passed.
+- **Review finding / coordination:** Posted PR #101 comment ID `8138080436` clarifying that a typed reference is not proof of written approval and that the operator must verify the supplier's written response identifies the exact UART path and confirms the supplier service can safely be stopped. No UART was opened; no serial bytes were read or written.
+- **Remaining dependencies:** Await PR #116 exact-head CI and review the final instrumentation results. PR #101/#102/#105/#108 remain a stacked TS58 chain; preserve the exact base relationships and do not treat individual CI passes as integrated hardware readiness. Actual supplier written approval and physical port mapping are still absent from verified evidence. No independent campaign analytics implementation was started because PR #83's contract explicitly blocks ingestion until station-authentication work in issue #4 is merged/reviewed and PR #99 remains active.
+- **Physical testing required:** No for this source review. Physical battery dispense/return remains NO-GO. No live Stripe charge, production deployment, serial access, hardware dispatch, or battery release was performed.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session.
+- **Git commit / PR:** Review comment on PR #101 (ID `8138080436`); canonical status commit recorded separately on `main`.
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1%; physical acceptance remains 0%.
