@@ -2,7 +2,7 @@ import sqlite3, tempfile, unittest, sys
 from pathlib import Path
 BACKEND=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(BACKEND))
-from backup import create_backup, restore_to_new_target, validate_persistent_storage, verify
+from backup import create_backup, restore_to_new_target, validate_persistent_storage, verify, deployment_environment
 
 class BackupRestoreTests(unittest.TestCase):
     def setUp(self):
@@ -43,7 +43,32 @@ class BackupRestoreTests(unittest.TestCase):
         volume=self.root/"volume"; volume.mkdir()
         validate_persistent_storage(volume/"db.sqlite3",str(volume),"production")
         with self.assertRaisesRegex(RuntimeError,"inside"): validate_persistent_storage(self.root/"db.sqlite3",str(volume),"production")
-    def test_development_does_not_require_mount(self):
+
+    def test_restore_rejects_tampered_manifest_checksum(self):
+        backup, metadata=create_backup(self.source,self.root/"backups")
+        manifest=__import__("json").loads(metadata.read_text())
+        manifest["sha256"]="0"*64
+        metadata.write_text(__import__("json").dumps(manifest))
+        with self.assertRaisesRegex(ValueError,"SHA-256"):
+            restore_to_new_target(backup,self.root/"restore"/"tampered.sqlite3")
+
+    def test_restore_rejects_modified_backup_file(self):
+        backup,_=create_backup(self.source,self.root/"backups")
+        with backup.open("ab") as stream: stream.write(b"tamper")
+        with self.assertRaisesRegex(ValueError,"size|SHA-256"):
+            restore_to_new_target(backup,self.root/"restore"/"modified.sqlite3")
+
+    def test_restore_requires_backup_manifest(self):
+        backup,_=create_backup(self.source,self.root/"backups")
+        backup.with_suffix(".json").unlink()
+        with self.assertRaisesRegex(FileNotFoundError,"manifest"):
+            restore_to_new_target(backup,self.root/"restore"/"no-manifest.sqlite3")
+
+    def test_render_runtime_defaults_to_production_environment(self):
+        self.assertEqual(deployment_environment(None,"true"),"production")
+        self.assertEqual(deployment_environment(None,"false"),"development")
+        self.assertEqual(deployment_environment("staging","true"),"staging")
+\n    def test_development_does_not_require_mount(self):
         validate_persistent_storage(self.source,None,"development")
 
 if __name__=="__main__": unittest.main()
