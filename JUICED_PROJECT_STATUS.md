@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 020  
-**Last updated:** 2026-12-28 03:45 UTC
+**Status revision:** 021  
+**Last updated:** 2026-12-28 03:46 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -413,7 +413,7 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; this is a review finding, not an implemented or verified fix.
 
 
-## Session record — PR #117 migration-preflight semantic index review (revision 018)
+## Session record — PR #117 migration-preflight semantic index review (revision 021)
 
 - **Task:** Independently review the new customer-rental migration preflight and reconcile its schema expectations with the existing migration 0007 DDL.
 - **Responsible area:** Backend & API; QA & security; database migration readiness.
