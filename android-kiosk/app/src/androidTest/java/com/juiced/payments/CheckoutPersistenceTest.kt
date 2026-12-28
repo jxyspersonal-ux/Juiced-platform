@@ -152,7 +152,7 @@ class CheckoutPersistenceTest {
             loadCatalog(scenario, expectPending = false)
             server.enqueue(response(201, """{"rental_id":"rental-persist-exception-001","status":"awaiting_payment","amount_minor":600,"currency":"USD"}"""))
             onActivity(scenario) { button(it, "CREATE CUSTOMER RENTAL").performClick() }
-            waitForStatus("Rental confirmed: rental-persist-exception-001")
+            waitForStatus(scenario, "Rental confirmed: rental-persist-exception-001")
             server.takeRequest(5, TimeUnit.SECONDS)
 
             server.enqueue(response(200, """{"id":"rental-persist-exception-001","status":"dispense_exception","payment_status":"succeeded"}"""))
