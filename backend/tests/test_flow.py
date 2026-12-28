@@ -96,15 +96,27 @@ class FlowTests(unittest.TestCase):
         filename=uploaded["url"].rsplit("/",1)[-1]; folder=app.ROOT/"uploads"/"ads"
         (folder/filename).unlink(missing_ok=True); (folder/(filename.rsplit(".",1)[0]+".json")).unlink(missing_ok=True)
 
-    def test_admin_media_upload_rejects_malformed_image_and_mime_mismatch(self):
-        malformed=b"\x89PNG\r\n\x1a\nnot-a-png"
+    def test_admin_media_upload_rejects_malformed_image_mime_mismatch_and_polyglot(self):
+        malformed=b"\\x89PNG\\r\\n\\x1a\\nnot-a-png"
         image=Image.new("RGB",(2,2),(1,2,3)); buffer=io.BytesIO(); image.save(buffer,format="PNG")
         valid_png=buffer.getvalue()
-        for mime,payload in (("image/png",malformed),("image/jpeg",valid_png)):
+        cases=(("image/png",malformed),("image/jpeg",valid_png),("image/png",valid_png+b"<html>payload</html>"))
+        for mime,payload in cases:
             request=urllib.request.Request(BASE+"/api/v1/admin/ads/upload",data=payload,headers={"Content-Type":mime},method="POST")
             with self.assertRaises(urllib.error.HTTPError) as raised:
                 urllib.request.urlopen(request)
             self.assertEqual(raised.exception.code,415)
+
+    def test_video_upload_fails_closed_without_validated_ffprobe(self):
+        payload=b"not-a-real-video-container"
+        request=urllib.request.Request(BASE+"/api/v1/admin/ads/upload",data=payload,headers={"Content-Type":"video/mp4"},method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            urllib.request.urlopen(request)
+        self.assertEqual(raised.exception.code,415 if shutil.which("ffprobe") else 503)
+
+    def test_asset_route_rejects_non_opaque_media_names(self):
+        status,_=req("/uploads/ads/not-a-uuid.png")
+        self.assertEqual(status,404)
 
     def test_admin_media_upload_rejects_oversized_image_dimensions(self):
         image=Image.new("RGB",(8193,1)); buffer=io.BytesIO(); image.save(buffer,format="PNG")
