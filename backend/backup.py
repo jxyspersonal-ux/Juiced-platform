@@ -110,10 +110,20 @@ def restore_to_new_target(backup,target):
     manifest=verify_backup_manifest(backup)
     target.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     temp=target.with_name(target.name+"."+uuid.uuid4().hex+".restore-tmp")
-    src=_ro(backup); out=sqlite3.connect(temp)
-    try: src.backup(out,pages=256,sleep=0.05); out.commit()
-    finally: out.close(); src.close()
+    src=None; out=None
     try:
+        try:
+            src=_ro(backup)
+            out=sqlite3.connect(temp)
+            src.backup(out,pages=256,sleep=0.05)
+            out.commit()
+        finally:
+            # Close both connections even if backup(), commit(), or close()
+            # fails. The outer exception handler owns temporary-file cleanup.
+            try:
+                if out is not None: out.close()
+            finally:
+                if src is not None: src.close()
         checks=verify(temp)
         if _sha(temp) != manifest["sha256"]:
             raise ValueError("Restored copy checksum differs from verified backup manifest")
@@ -126,7 +136,9 @@ def restore_to_new_target(backup,target):
         os.link(temp,target)
         temp.unlink()
         return {**checks,"restored_to":str(target),"size_bytes":target.stat().st_size,"sha256":_sha(target)}
-    except Exception: temp.unlink(missing_ok=True); raise
+    except Exception:
+        temp.unlink(missing_ok=True)
+        raise
 
 def deployment_environment(explicit=None, render_value=None):
     """Prefer an explicit environment; treat Render runtime as production by default."""
