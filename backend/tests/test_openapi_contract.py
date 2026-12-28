@@ -199,6 +199,81 @@ class OpenAPIContractTests(unittest.TestCase):
                     self.assertTrue(responses, "Operation must document its response statuses")
                     self.assertTrue(all(re.fullmatch(r"\d{3}", str(code)) for code in responses))
 
+    def test_request_bodies_match_required_fields_and_header_contracts(self):
+        quote_operation = self.paths["/api/v1/rentals/quote"]["post"]
+        quote_body = quote_operation["requestBody"]
+        self.assertTrue(quote_body["required"])
+        quote_schema = quote_body["content"]["application/json"]["schema"]
+        self.assertEqual(quote_schema["$ref"], "#/components/schemas/QuoteRequest")
+        quote_component = self.document["components"]["schemas"]["QuoteRequest"]
+        self.assertEqual(set(quote_component["required"]), {"machine_id", "duration_minutes"})
+        self.assertEqual(quote_component["properties"]["duration_minutes"]["minimum"], 1)
+        self.assertEqual(quote_component["properties"]["duration_minutes"]["maximum"], 10080)
+
+        rental_operation = self.paths["/api/v1/rentals"]["post"]
+        rental_body = rental_operation["requestBody"]
+        self.assertTrue(rental_body["required"])
+        rental_schema = rental_body["content"]["application/json"]["schema"]
+        self.assertEqual(rental_schema["$ref"], "#/components/schemas/RentalCreate")
+        rental_component = self.document["components"]["schemas"]["RentalCreate"]
+        self.assertEqual(set(rental_component["required"]), {"quote_id", "customer_ref"})
+        self.assertGreaterEqual(rental_component["properties"]["customer_ref"]["minLength"], 1)
+
+        webhook = self.paths["/api/v1/payments/webhooks/dev"]["post"]
+        signature = next(p for p in webhook["parameters"] if p.get("name") == "X-JUICED-Signature")
+        self.assertEqual(signature["in"], "header")
+        self.assertTrue(signature["required"])
+        self.assertTrue(webhook["requestBody"]["required"])
+        self.assertEqual(
+            webhook["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/DevPaymentEvent",
+        )
+        event = self.document["components"]["schemas"]["DevPaymentEvent"]
+        self.assertEqual(
+            set(event["required"]),
+            {"event_type", "rental_id", "payment_ref", "event_ref", "amount_minor", "currency"},
+        )
+
+    def test_representative_response_schemas_cover_customer_kiosk_admin_and_errors(self):
+        def response_schema(path, method, status):
+            return (
+                self.paths[path][method]["responses"][status]["content"]
+                ["application/json"]["schema"]
+            )
+
+        expected_refs = [
+            ("/api/v1/machines/{machine_code}/pricing", "get", "200", "MachinePricing"),
+            ("/api/v1/rentals/quote", "post", "201", "Quote"),
+            ("/api/v1/rentals", "post", "201", "Rental"),
+            ("/api/v1/rentals/{rental_id}/payment-intent", "post", "501", "PaymentPlaceholder"),
+            ("/api/v1/kiosk/ads", "get", "200", "KioskAds"),
+            ("/api/v1/admin/overview", "get", "200", "AdminOverview"),
+            ("/api/v1/admin/banks", "get", "200", "InventoryList"),
+            ("/api/v1/rentals/quote", "post", "400", "Error"),
+            ("/api/v1/rentals", "post", "409", "Error"),
+            ("/api/v1/admin/overview", "get", "401", "Error"),
+        ]
+        for path, method, status, schema_name in expected_refs:
+            with self.subTest(path=path, method=method, status=status):
+                self.assertEqual(
+                    response_schema(path, method, status)["$ref"],
+                    f"#/components/schemas/{schema_name}",
+                )
+
+        schemas = self.document["components"]["schemas"]
+        self.assertEqual(
+            set(schemas["Quote"]["required"]),
+            {"quote_id", "machine_id", "amount_minor", "currency", "duration_minutes", "expires_at"},
+        )
+        self.assertEqual(
+            set(schemas["Rental"]["required"]),
+            {"rental_id", "status", "amount_minor", "currency", "machine_id", "duration_minutes", "created_at"},
+        )
+        self.assertEqual(schemas["PaymentPlaceholder"]["required"], ["error", "rental_id", "required_next"])
+        self.assertEqual(schemas["KioskAds"]["required"], ["items", "count"])
+        self.assertEqual(schemas["AdminOverview"]["properties"]["hardware_enabled"]["const"], False)
+        self.assertEqual(schemas["InventoryList"]["properties"]["hardware_control_enabled"]["const"], False)
+
     def test_customer_rental_contract_preserves_idempotency_and_placeholders(self):
         rental_create = self.paths["/api/v1/rentals"]["post"]
         headers = {p["name"]: p for p in rental_create.get("parameters", []) if p.get("in") == "header"}
