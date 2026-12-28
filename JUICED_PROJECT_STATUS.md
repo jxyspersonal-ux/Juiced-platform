@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 015  
-**Last updated:** 2026-12-28 03:43 UTC
+**Status revision:** 016  
+**Last updated:** 2026-12-28 03:44 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -338,3 +338,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this synchronization update; PR #117 test file remains `backend/tests/test_customer_rental_idempotency_concurrency.py`.
 - **Git commit / PR:** PR #117 exact head `7ce500aa09675e86a0b051589f52c1b26222a5ca`: https://github.com/jxyspersonal-ux/Juiced-platform/pull/117. Canonical status update committed on `main`.
 - **Progress impact:** No overall percentage increase; test-only coverage is verified but migration parity and integration review remain. Official weighted completion remains 60.1%.
+
+## Session record — customer-rental migration preflight added to PR #117 (revision 016)
+
+- **Task:** Close the remaining Issue #20 migration-readiness gap by adding a read-only preflight for the customer-rental idempotency schema.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Preflight implementation, tests, and runbook update committed to the existing draft PR #117; exact-head CI is pending.
+- **Completion evidence:** Reviewed PR #90's changed files and README patch. Its migration preflight checks `device_credentials` only, so it does not satisfy Issue #20's requirement to verify `customer_rental_requests` before enabling customer rental creation. Added `backend/scripts/check_customer_rental_idempotency_migration.py`, which checks the required table/columns, the station-scoped unique constraint (or equivalent unique index), and both lookup indexes without creating or changing schema. Added four tests for missing table, valid schema, missing uniqueness, and missing lookup index. Updated `backend/README.md` with the exact preflight command and fail-closed rollout requirement. Expanded PR #117's title/body to cover the complete Issue #20 test/preflight slice.
+- **Tests performed:** Read back and reviewed the committed script and test files; verified PR #117 now changes only the backend README, the preflight script, and the two focused test files. Queried exact-head Actions for commit `882419bfead9cbd90df1bffabbfc7888a42247bb`.
+- **Test results:** Earlier commit `7ce500aa09675e86a0b051589f52c1b26222a5ca` passed backend CI run `52218004620`, including backend tests, real HTTP station API smoke test, container build, and Docker Compose checks. New exact-head workflow `52218204416` is pending; the additional preflight tests are not yet verified. No local execution is claimed.
+- **Remaining dependencies:** Await and inspect workflow `52218204416` on exact head `882419bfead9cbd90df1bffabbfc7888a42247bb`. If it passes, reconcile PR #117 with PR #25 (station isolation) and PR #27 (migration 0007 parity), verify the actual migration 0007 DDL against this preflight, and review the stack before considering Issue #20 complete. Do not apply the migration to any deployed database as part of this work.
+- **Physical testing required:** No. Documentation/preflight/tests only. No production database migration, live Stripe charge, deployment, serial write, hardware dispatch, or physical battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/scripts/check_customer_rental_idempotency_migration.py`, `backend/tests/test_customer_rental_idempotency_migration_preflight.py`, and `backend/README.md` on `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Final code commit `882419bfead9cbd90df1bffabbfc7888a42247bb`; draft PR #117: https://github.com/jxyspersonal-ux/Juiced-platform/pull/117.
+- **Progress impact:** No weighted completion increase until the latest exact-head CI passes and PRs are reviewed/merged in dependency order. Official weighted completion remains 60.1%; physical acceptance remains 0%.
