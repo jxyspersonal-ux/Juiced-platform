@@ -1,5 +1,5 @@
 """Safe SQLite online backup and non-destructive restore validation."""
-import argparse, hashlib, json, os, sqlite3, sys, uuid
+import argparse, hashlib, json, os, re, sqlite3, sys, uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,10 +37,17 @@ def create_backup(source, destination, retention=14):
     stem="juiced-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]
     final=dest/(stem+".sqlite3"); meta=dest/(stem+".json")
     temp=dest/(stem+".sqlite3.tmp"); temp_meta=dest/(stem+".json.tmp")
-    src=_ro(source); out=sqlite3.connect(temp)
-    try: src.backup(out,pages=256,sleep=0.05); out.commit()
-    finally: out.close(); src.close()
+    src=None; out=None
     try:
+        # Include the online copy itself in the cleanup scope. A failed SQLite
+        # backup must not leave a partial .tmp file that looks like an artifact.
+        src=_ro(source)
+        out=sqlite3.connect(temp)
+        src.backup(out,pages=256,sleep=0.05)
+        out.commit()
+        out.close(); out=None
+        src.close(); src=None
+
         checks=verify(temp); size=temp.stat().st_size; checksum=_sha(temp)
         os.chmod(temp,0o600); os.replace(temp,final)
         data={"created_at":datetime.now(timezone.utc).isoformat(),"source_database_name":source.name,
@@ -48,9 +55,29 @@ def create_backup(source, destination, retention=14):
         temp_meta.write_text(json.dumps(data,indent=2,sort_keys=True)+"\n",encoding="utf-8")
         os.chmod(temp_meta,0o600); os.replace(temp_meta,meta)
     except Exception:
-        temp.unlink(missing_ok=True); temp_meta.unlink(missing_ok=True); final.unlink(missing_ok=True); meta.unlink(missing_ok=True); raise
-    for stale in sorted(dest.glob("juiced-*.sqlite3"),key=lambda p:p.stat().st_mtime,reverse=True)[retention:]:
-        stale.unlink(missing_ok=True); stale.with_suffix(".json").unlink(missing_ok=True)
+        if out is not None:
+            out.close()
+        if src is not None:
+            src.close()
+        temp.unlink(missing_ok=True); temp_meta.unlink(missing_ok=True); final.unlink(missing_ok=True); meta.unlink(missing_ok=True)
+        raise
+
+    # Retain only files created by this tool with an exact generated name and
+    # a matching, valid manifest. Never delete arbitrary operator-managed files
+    # merely because their names share the "juiced-" prefix.
+    generated_name=re.compile(r"juiced-\\d{8}T\\d{6}Z-[0-9a-f]{8}\\.sqlite3\\Z")
+    owned=[]
+    for candidate in dest.iterdir():
+        if not candidate.is_file() or not generated_name.fullmatch(candidate.name):
+            continue
+        try:
+            verify_backup_manifest(candidate)
+        except (OSError, ValueError, sqlite3.DatabaseError):
+            continue
+        owned.append(candidate)
+    for stale in sorted(owned,key=lambda p:p.stat().st_mtime,reverse=True)[retention:]:
+        stale.unlink(missing_ok=True)
+        stale.with_suffix(".json").unlink(missing_ok=True)
     return final,meta
 
 def verify_backup_manifest(backup):
