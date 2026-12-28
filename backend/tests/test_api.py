@@ -1144,3 +1144,32 @@ def test_admin_inventory_register_is_read_only_filtered_and_does_not_claim_prese
     assert db.query(main_module.Battery).count() == before
     assert db.get(main_module.Battery,"BAT-INV-1").status == "available"
     db.close()
+
+
+def test_request_id_is_validated_returned_and_logs_exclude_secrets(client, caplog):
+    import json
+    import logging
+
+    c, _ = client
+    caplog.set_level(logging.INFO, logger="juiced.request")
+    response = c.get(
+        "/api/v1/rental-plans?private_query=do-not-log",
+        headers={
+            "X-Request-ID": "not-a-valid-id\\nforged",
+            "Authorization": "Bearer test-admin-token-should-never-appear",
+        },
+    )
+    assert response.status_code == 200
+    request_id = response.headers["X-Request-ID"]
+    assert len(request_id) == 36
+    record = next(
+        json.loads(item.message)
+        for item in caplog.records
+        if item.name == "juiced.request" and '"event":"http_request"' in item.message
+    )
+    assert record["request_id"] == request_id
+    assert record["method"] == "GET"
+    assert record["path"] == "/api/v1/rental-plans"
+    assert record["status_code"] == 200
+    assert "private_query" not in item.message
+    assert "test-admin-token" not in item.message
