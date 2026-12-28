@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 053  
-**Last updated:** 2026-12-28 03:46 UTC
+**Status revision:** 54  
+**Last updated:** 2026-12-28 03:46:30 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -960,3 +960,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/backup.py`, `backend/tests/test_backup.py` on PR #64 branch; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** Implementation commit `05281c46e46219233786f6479277c5a0e1764b88`; test commit `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`; PR #64. PR comment ID `8138269268`.
 - **Progress impact:** No weighted area or overall completion increase pending exact-head CI and review. Official overall remains 60.1%.
+
+
+## Session record — PR #64 follow-up review of concurrent restore fix (revision 54)
+
+- **Task:** Re-review PR #64 after the author pushed a fix for the restore publication race.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** One of two previously reported restore findings is fixed in the new head; one cleanup gap remains and has been reported.
+- **Completion evidence:** Refreshed PR #64 and reviewed new head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`. The implementation now publishes with same-filesystem `os.link()` and includes a deterministic test that creates the target immediately before publication, verifying the existing bytes are preserved. The restore-side `src.backup(out)` still runs before the cleanup `except`; an injected copy failure can leave the `*.restore-tmp` file even though connections are closed. Posted follow-up review comment `8138269947` requesting a failing-source test and one cleanup scope.
+- **Tests performed:** Read-only review of updated `backend/backup.py` and `backend/tests/test_backup.py`; queried exact-head workflow `52219267625`.
+- **Test results:** Exact-head workflow `52219267625` is in progress on `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`; no pass is claimed. The new race test is present in source but remains pending CI. No local tests were executed.
+- **Remaining dependencies:** Cover restore-side online-copy failure cleanup with deterministic failure injection, rerun CI on the resulting exact head, and complete Issue #51 scheduler/failure-alert configuration and rehearsal. Keep PR #64 draft until acceptance is complete.
+- **Physical testing required:** No. Disposable SQLite tests only; no production restore, payments, deployment, hardware, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment `8138269947` on PR #64; canonical status update on `main`, revision 54.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; CI is pending and recovery acceptance is incomplete.
