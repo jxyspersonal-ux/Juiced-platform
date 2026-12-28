@@ -129,8 +129,10 @@ class FlowTests(unittest.TestCase):
             c.execute("INSERT INTO power_banks(id,serial_number,model,status,created_at) VALUES(?,?,?,?,?)",
                 (str(uuid.uuid4()),"REPORT-BANK-1","TEST","available","2026-12-01T00:00:00+00:00"))
             c.commit()
-        s,b=req("/api/v1/admin/reports?start=2026-12-10T00:00:00%2B00:00&end=2026-12-11T00:00:00%2B00:00")
+        s,b=req("/api/v1/admin/reports?start=2026-12-10T03:00:00-05:00&end=2026-12-11T00:00:00Z")
         self.assertEqual(s,200)
+        self.assertEqual(b["period"]["start"],"2026-12-10T08:00:00+00:00")
+        self.assertEqual(b["period"]["end"],"2026-12-11T00:00:00+00:00")
         self.assertEqual(b["totals"]["rental_count"],2)
         self.assertEqual(b["totals"]["paid_rental_count"],1)
         self.assertEqual(b["totals"]["gross_minor"],600)
@@ -145,6 +147,16 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(b["bank_status_scope"],"current_snapshot")
         self.assertGreaterEqual(b["bank_status"].get("available",0),1)
         self.assertEqual(b["section_scopes"]["campaigns"],"ad_events_occurred_in_period")
+
+    def test_report_rejects_naive_reversed_and_unpaired_date_bounds(self):
+        for path in (
+            "/api/v1/admin/reports?start=2026-12-10&end=2026-12-11",
+            "/api/v1/admin/reports?start=2026-12-11T00:00:00Z&end=2026-12-10T00:00:00Z",
+            "/api/v1/admin/reports?start=2026-12-10T00:00:00Z",
+        ):
+            with self.subTest(path=path):
+                status,_=req(path)
+                self.assertEqual(status,400)
 
     def test_quote_rental_payment_and_dedupe(self):
         s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30})
