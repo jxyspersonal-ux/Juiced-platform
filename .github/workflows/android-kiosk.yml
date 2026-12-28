@@ -97,7 +97,7 @@ jobs:
           TS58_APK="$(find android-kiosk/app/build/outputs/apk/debug -name "*.apk" -print -quit)"
           test -n "$TS58_APK"
           JUICED_EXPECTED_APPLICATION_ID=com.juiced.payments \
-          JUICED_BUILD_COMMIT="${{ github.sha }}" \
+          JUICED_BUILD_COMMIT="${{ github.event.pull_request.head.sha || github.sha }}" \
           JUICED_PR_HEAD_COMMIT="${{ github.event.pull_request.head.sha || github.sha }}" \
           JUICED_PR_BASE_COMMIT="${{ github.event.pull_request.base.sha || 'not_pull_request' }}" \
           JUICED_EVENT_NAME="${{ github.event_name }}" \
