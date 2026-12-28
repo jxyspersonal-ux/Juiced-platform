@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 046  
-**Last updated:** 2026-12-28 03:44:08 UTC
+**Status revision:** 047  
+**Last updated:** 2026-12-28 03:44:27 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -856,3 +856,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Review comment ID `8138223556` on PR #64; canonical status update on `main`, revision 046.
 - **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; an open PR and CI pass do not establish production recovery acceptance.
+
+## Session record — verify customer rental creation has no payment or dispatch side effects (revision 047)
+
+- **Task:** Complete Issue #20's safety acceptance by asserting idempotent customer rental creation does not initiate payment or create a hardware command.
+- **Responsible area:** Backend & API; Payments & Stripe; hardware release safety; QA & security.
+- **Status:** Added explicit negative assertions to the existing PR #117 station-isolation test; exact-head backend CI queued.
+- **Completion evidence:** Re-read the current integration-base `create_customer_rental` endpoint and confirmed its path creates only the `Rental` and `CustomerRentalRequest` rows; it does not call Stripe or enqueue a `DeviceCommand`. Strengthened the two-station same-key test in `backend/tests/test_customer_rental_idempotency_concurrency.py` to assert each resulting rental remains `payment_status == "unpaid"`, has no `payment_intent_id`, and has zero associated `DeviceCommand` rows. Commit: `2f1f001bef5729dad4d9b6926f87d0e089912a13`.
+- **Tests performed:** Reviewed updated test source and queried exact-head Actions run `52219036347`.
+- **Test results:** PR #117 exact head `2f1f001bef5729dad4d9b6926f87d0e089912a13` workflow `52219036347` is queued; no CI pass claimed for these new assertions. The immediately preceding head `9c650e5670d274f1e734307fe932aa31aa837a13` passed all backend tests, real HTTP smoke, container build, and Compose checks.
+- **Remaining dependencies:** Await run `52219036347` and inspect the full job result. Keep Issue #20 open until the final exact-head checks and dependency review are complete. No live payment or hardware behavior is enabled by these tests.
+- **Physical testing required:** No. No Stripe request/charge, production/staging database migration, deployment, UART access, serial write, hardware dispatch, or physical battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/tests/test_customer_rental_idempotency_concurrency.py` on branch `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Commit `2f1f001bef5729dad4d9b6926f87d0e089912a13`; existing draft PR #117.
+- **Progress impact:** No weighted completion increase pending exact-head CI and integration review. Official overall remains 60.1%; physical acceptance remains 0%.
