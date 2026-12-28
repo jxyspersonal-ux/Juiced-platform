@@ -187,6 +187,55 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(s,200); self.assertEqual(b["amount_minor"],1000)
         s,b=req("/api/v1/machines/TEST-01/pricing")
         self.assertEqual([x["amount_minor"] for x in b["pricing"]],[600,1000])
+    def test_pricing_is_usd_only_and_legacy_currency_cannot_create_ambiguous_quote(self):
+        for currency in ("ABC", "EUR", "usd"):
+            status, body = req("/api/v1/admin/pricing", {
+                "machine_code": "TEST-01", "duration_minutes": 45,
+                "amount_minor": 500, "currency": currency
+            })
+            self.assertEqual(status, 400, (currency, body))
+
+        legacy_id = "legacy-eur-price-test"
+        with app.db() as c:
+            c.execute(
+                "INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency,active) VALUES(?,?,?,?,?,1)",
+                (legacy_id, mid, 30, 500, "EUR")
+            )
+            c.commit()
+        try:
+            status, body = req("/api/v1/rentals/quote", {"machine_id": mid, "duration_minutes": 30})
+            self.assertEqual(status, 409, body)
+        finally:
+            with app.db() as c:
+                c.execute("DELETE FROM pricing_rules WHERE id=?", (legacy_id,))
+                c.commit()
+
+    def test_financial_aggregates_fail_closed_for_mixed_currency_paid_rentals(self):
+        status, quote = req("/api/v1/rentals/quote", {"machine_id": mid, "duration_minutes": 30})
+        self.assertEqual(status, 201)
+        status, rental = req(
+            "/api/v1/rentals",
+            {"quote_id": quote["quote_id"], "customer_ref": "currency-regression"},
+            {"Idempotency-Key": "currency-regression-01"}
+        )
+        self.assertEqual(status, 201)
+        try:
+            with app.db() as c:
+                c.execute("UPDATE rentals SET status='paid',currency='EUR' WHERE id=?", (rental["rental_id"],))
+                c.commit()
+            for path in (
+                "/api/v1/admin/overview",
+                "/api/v1/admin/locations",
+                "/api/v1/admin/reports"
+            ):
+                result, body = req(path)
+                self.assertEqual(result, 409, (path, body))
+        finally:
+            with app.db() as c:
+                c.execute("DELETE FROM rentals WHERE id=?", (rental["rental_id"],))
+                c.execute("DELETE FROM quotes WHERE id=?", (quote["quote_id"],))
+                c.commit()
+
     def test_kiosk_page_served(self):
         r=urllib.request.urlopen(BASE+"/kiosk?machine=TEST-01")
         self.assertEqual(r.status,200); self.assertIn(b"Choose your rental time",r.read())
