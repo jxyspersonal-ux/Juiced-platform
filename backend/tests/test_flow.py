@@ -443,6 +443,20 @@ class FlowTests(unittest.TestCase):
             self.assertEqual(status,400,currency)
             self.assertIn("currency='USD'",payload["error"])
 
+    def test_pricing_cannot_reactivate_a_legacy_non_usd_rule(self):
+        with app.db() as c:
+            c.execute(
+                "INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency,active) VALUES(?,?,?,?,?,0)",
+                (str(uuid.uuid4()),mid,39,900,"EUR"),
+            )
+            c.commit()
+        status, payload = req("/api/v1/admin/pricing", {
+            "machine_code":"TEST-01","duration_minutes":39,
+            "amount_minor":700,"currency":"USD",
+        })
+        self.assertEqual(status,409)
+        self.assertIn("legacy non-USD",payload["error"])
+
     def test_quote_refuses_legacy_non_usd_or_duplicate_active_prices(self):
         with app.db() as c:
             c.execute(
