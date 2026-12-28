@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 001  
-**Last updated:** 2026-12-28 03:30 UTC (2026-12-27 21:30 America/Chicago)  
+**Status revision:** 002  
+**Last updated:** 2026-12-28 03:32 UTC  
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Bootstrapped from current GitHub state; this commit establishes the canonical status file.  
+**Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -15,7 +15,7 @@ Formula: overall = sum(area weight × area completion). The area percentages are
 | Engineering area | Weight | Area completion | Weighted contribution | Evidence and remaining gates |
 |---|---:|---:|---:|---|
 | Hardware & serial communication | 20% | 20% | 4.0% | TS58 evidence worksheet and gated read-only access work exist (PRs #101/#105); correct controller port, supplier-approved read-only communication, response framing/checksum, acknowledgements and recovery remain unverified. No serial writes or battery release. |
-| Android & kiosk | 15% | 92% | 13.8% | Current kiosk/driver builds and M2 selection work exist (PRs #102/#105/#108/#111); current-head CI for #107/#108 and final customer-facing checkout/APK validation must be confirmed. The customer UI is not considered fully accepted. |
+| Android & kiosk | 15% | 92% | 13.8% | Current kiosk/driver builds and M2 selection work exist (PRs #102/#105/#108/#111); PR #108 current-head Android CI passed; PR #107 current-head Android CI is queued; final customer-facing checkout/APK validation remains. The customer UI is not considered fully accepted. |
 | Payments & Stripe | 15% | 70% | 10.5% | Station-bound Terminal integration and regression coverage in #99/#100/#103; staging credential/Terminal location/webhook configuration and controlled test-mode reader transaction remain. No live charge. |
 | Backend & API | 15% | 85% | 12.75% | Active FastAPI service, station-bound auth/payment changes, API contracts and request logging exist; reconcile stacked branches, migration/runtime parity, deployment configuration and full integration behavior. |
 | QA & security | 15% | 70% | 10.5% | Security headers, request correlation, station ownership and fail-closed release-gate tests exist; finish current-head validation, integration regression, and review remaining security gaps. |
@@ -47,10 +47,10 @@ GitHub is the shared auditable coordination surface. The linked repository does 
 | TS58 hardware driver and diagnostics | PRs #2/#3 | Same working branch; inspect branch/base relationship and exact current head before changes. Do not duplicate. |
 | Supplier-approved receive capture | PR #105 | Current head observed: `f33d80525f166307862a902a76893d96c41e5460`; checkpoint reports Android CI passed on that head. This is an access safeguard, not proof of controller communication. |
 | APK provenance | PR #102 | Active; verify current-head workflow before accepting result. |
-| Explicit TS58 API target | PR #108 | Current head observed: `6dadd80f0063e7fa82c3e58365791842e1e8a0bb`; checkpoint says CI is undergoing validation. |
+| Explicit TS58 API target | PR #108 | Current head observed: `6dadd80f0063e7fa82c3e58365791842e1e8a0bb`; Android CI run `52216653134` passed. |
 | Stripe M2 physical reader selection | PR #111 | Current head observed: `208abeef79799c697bd8b7578bf004d2ecb91467`; checkpoint reports Android CI passed. |
-| M2 discovery UI safety tests | PR #107 | Current head observed: `293a4287aced8521c3183581fd3884bc99a48db2`; checkpoint says matching CI pending. |
-| API liveness/readiness | PR #114 | New active draft PR; inspect before assigning duplicate work. |
+| M2 discovery UI safety tests | PR #107 | Current head observed: `293a4287aced8521c3183581fd3884bc99a48db2`; Android CI run `52216827133` was queued at the latest check. |
+| API liveness/readiness | PR #114 | Current head CI failed: 61 passed, 1 failed. Failure: test_readiness_passes_when_database_and_required_schema_are_available expected 200 but received 503 with SQLite sqlite:// under TestClient thread handling. The PR remains active; do not duplicate its implementation. Owner should inspect the readiness function and test-engine threading before changing expected behavior. |
 | Customer kiosk shell / checkout recovery / UI tests | PRs #85/#86/#77 | Existing active work; do not duplicate. |
 | Station-bound Stripe integration and tests | PRs #99/#100/#103 | Stacked/overlapping work; reconcile before merge or new implementation. |
 | Campaign impression/click analytics | Issue #49 and design PR #83 | Implementation gap identified; legacy admin-only ingest cannot be exposed to kiosk. Requires reviewed station-authenticated design and active-service compatibility. |
@@ -85,4 +85,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 
 - Repository: https://github.com/jxyspersonal-ux/Juiced-platform
 - Engineering checkpoint reviewed: PR #112, file `docs/PROJECT_STATUS.md`, head `92d8db9b317f0b68a887ddfd4bb198570d3e0b2d`.
-- Current active PR inventory and metadata fetched from GitHub at 2026-12-28 03:30 UTC.
+- Current active PR inventory, exact-head workflow states and failed PR #114 job log fetched from GitHub at 2026-12-28 03:32 UTC.
+
+
+## Session record — synchronization refresh and duplicate reconciliation (revision 002)
+
+- **Task:** Reconcile this chat with the canonical progress file and current shared GitHub state; prevent a competing status source.
+- **Responsible area:** Project coordination / cross-workstream verification.
+- **Status:** Completed.
+- **Completion evidence:** Read the canonical `JUICED_PROJECT_STATUS.md` from `main` at blob `e18be38bafda0ef31ec72cbfc2a91b4a3a2486d5`, revision 001, official weighted estimate 60.1%. Confirmed that another session committed the canonical file while this session was bootstrapping a duplicate. Closed duplicate PR #115 without merging; the main-branch file remains the sole source of truth.
+- **Tests performed:** Refreshed repository metadata, branch inventory, open PRs/issues, exact PR head SHAs and corresponding workflow runs. Inspected failed PR #114 workflow job `161474748289`.
+- **Test results:** PR #108 Android CI run `52216653134` passed. PR #105 Android CI run `52215424960` passed. PR #111 Android CI run `52215703750` passed. PR #107 Android CI run `52216827133` was queued. PR #2/#3 shared head `bf53a11a48f09c5e5ddc5318f8232e5221ecef58`: backend run `52217225703` passed; Android run `52217225690` was skipped. PR #99 run `52210752545`, PR #100 run `52214887643`, and PR #103 run `52212147524` passed backend CI on their recorded heads. PR #114 run `52217276268` failed: 61 passed, 1 failed; `tests/test_health_readiness.py::test_readiness_passes_when_database_and_required_schema_are_available` expected 200 but got 503. Captured log shows SQLite cross-thread connection handling during TestClient execution; this is a test/engine setup symptom to investigate, not proof that production readiness should be weakened.
+- **Remaining dependencies:** PR #114 owner must diagnose and repair its failing test. PR #107 must complete its queued current-head CI. PR #2/#3 branch ancestry must be reconciled. Supplier authorization, service isolation, controller identification, protocol evidence, staging credential and full sandbox/physical acceptance gates remain.
+- **Physical testing required:** No for this synchronization task. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md`.
+- **Commit / PR:** Revision 002 status update on `main`; commit SHA recorded by the GitHub Contents API response.
