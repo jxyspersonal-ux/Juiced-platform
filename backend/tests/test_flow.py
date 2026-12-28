@@ -494,6 +494,9 @@ class FlowTests(unittest.TestCase):
             "machine_code": "TEST-01", "duration_minutes": 80, "amount_minor": 800, "currency": "USD"
         })
         self.assertEqual(status, 409, body)
+        status, catalog = req("/api/v1/machines/TEST-01/pricing")
+        self.assertEqual(status, 200)
+        self.assertNotIn(80, [item["duration_minutes"] for item in catalog["pricing"]])
         status, body = req("/api/v1/rentals/quote", {
             "machine_id": self._test_machine_id(),
             "duration_minutes": 95
