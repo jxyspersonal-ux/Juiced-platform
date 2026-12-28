@@ -29,7 +29,8 @@ class KioskAccessibilityTests(unittest.TestCase):
         self.assertIn(".prices{grid-template-columns:1fr}", self.html)
 
     def test_keyboard_focus_and_motion_preferences_are_supported(self):
-        self.assertIn(".price:focus-visible,.btn:focus-visible,a:focus-visible", self.html)
+        self.assertIn("button:focus-visible,a:focus-visible", self.html)
+        self.assertIn(".price:focus-visible,.btn:focus-visible", self.html)
         self.assertIn("prefers-reduced-motion: reduce", self.html)
 
     def test_video_ads_have_controls_and_descriptive_accessible_text(self):
