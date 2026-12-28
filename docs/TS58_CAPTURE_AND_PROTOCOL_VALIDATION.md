@@ -31,7 +31,7 @@ Before any live capture:
 
 1. Obtain supplier approval for a specific maintenance/capture window.
 2. Confirm the supplier service has released the UART and identify the physical controller port. Do not assume that a device node existing or opening successfully proves the controller mapping.
-3. Confirm the agreed serial settings and that capture is passive/read-only.
+3. Confirm the agreed serial settings and that capture is passive/read-only. The native probe must verify the already-configured TTY is byte-preserving (no input translation/stripping or software flow-control consumption, no output processing, no canonical buffering/local echo/signals, and receiver enabled); it must fail closed if any such setting is active. It must not call `tcsetattr` or modify supplier settings to force raw mode.
 4. Record the exact firmware version, device identity, port, settings, start/end UTC timestamps, and approval reference.
 5. Capture bytes only. No command transmission, no guessed probe sequence, and no physical battery operation.
 6. Preserve each read chunk and its timestamp exactly; calculate SHA-256 immediately.
