@@ -96,10 +96,10 @@ class FlowTests(unittest.TestCase):
     def test_rejected_framing_does_not_create_a_rental_quote(self):
         with app.db() as c:
             before=c.execute("SELECT COUNT(*) FROM quotes").fetchone()[0]
-        status,_=raw_post(headers=b"Content-Length: 1\r\n")
+        status,_=raw_post(headers=b"")
         with app.db() as c:
             after=c.execute("SELECT COUNT(*) FROM quotes").fetchone()[0]
-        self.assertEqual(status,400)
+        self.assertEqual(status,411)
         self.assertEqual(after,before)
 
     def test_admin_api_requires_configured_bearer_token(self):
