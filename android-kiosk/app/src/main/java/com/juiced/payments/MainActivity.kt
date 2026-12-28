@@ -235,15 +235,22 @@ class MainActivity : Activity() {
                 // Keep the client request ID separate from the backend rental ID.
                 // Persist both idempotency inputs before the request so an ambiguous
                 // timeout or process restart can replay the exact same create operation.
-                prefs.edit()
+                // This identity is the idempotency boundary. It must be on
+                // durable storage before the first network byte is sent; an
+                // asynchronous apply() could be lost if Android kills the process.
+                val identitySaved = prefs.edit()
                     .putString("plan_id", planId)
                     .putString("idempotency_key", requestKey)
                     .putString("request_rental_id", requestRentalId)
-                    .apply()
+                    .putString("checkout_state", "creating")
+                    .commit()
+                if (!identitySaved) {
+                    show("Checkout could not be saved safely on this device. No rental request was sent. Contact the operator before retrying.")
+                    return@setOnClickListener
+                }
                 customerRentalButton.isEnabled = false
                 customerPlanSelector.isEnabled = false
                 show("Creating or safely recovering the same customer rental…")
-                prefs.edit().putString("checkout_state", "creating").apply()
                 api.createCustomerRental(requestRentalId, planId, requestKey, null) { result ->
                     result.fold(
                         onSuccess = { rental ->
