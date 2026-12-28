@@ -1,4 +1,4 @@
-import os, json, hmac, hashlib, secrets
+import os, json, hmac, hashlib, secrets, logging, time, uuid
 from datetime import timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, BackgroundTasks
@@ -18,9 +18,41 @@ from .pricing import list_rental_plans, RENTAL_PLANS
 
 app = FastAPI(title="JUICED API", version="0.2.0")
 
+request_logger = logging.getLogger("juiced.request")
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    response = await call_next(request)
+    # Accept only UUID-shaped caller IDs; never reflect arbitrary header text into logs.
+    supplied_id = request.headers.get("X-Request-ID", "")
+    try:
+        request_id = str(uuid.UUID(supplied_id))
+    except (ValueError, AttributeError):
+        request_id = str(uuid.uuid4())
+    request.state.request_id = request_id
+    started = time.monotonic()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+    except Exception:
+        # Do not log exception messages, request bodies, query strings, or headers.
+        request_logger.exception(json.dumps({
+            "event": "http_request", "request_id": request_id,
+            "method": request.method, "path": request.url.path,
+            "status_code": status_code, "error_class": "unhandled_exception",
+        }, separators=(",", ":")))
+        raise
+    finally:
+        if status_code != 500 or not request_logger.isEnabledFor(logging.ERROR):
+            record = {
+                "event": "http_request", "request_id": request_id,
+                "method": request.method, "path": request.url.path,
+                "status_code": status_code,
+                "duration_ms": round((time.monotonic() - started) * 1000, 2),
+                "error_class": "http_error" if status_code >= 400 else None,
+            }
+            request_logger.info(json.dumps(record, separators=(",", ":")))
+    response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
