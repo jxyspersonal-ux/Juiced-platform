@@ -122,6 +122,17 @@ class APIError(Exception):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "JUICED/0.1"
+
+    def setup(self):
+        super().setup()
+        try:
+            header_idle_timeout = float(os.getenv("JUICED_HEADER_IDLE_TIMEOUT_SECONDS", "10"))
+        except ValueError:
+            header_idle_timeout = 10.0
+        if not 0 < header_idle_timeout <= 60:
+            header_idle_timeout = 10.0
+        self.connection.settimeout(header_idle_timeout)
+
     def log_message(self, fmt, *args):
         print("%s - %s" % (self.address_string(), fmt % args))
 
@@ -169,6 +180,10 @@ class Handler(BaseHTTPRequestHandler):
         if not re.fullmatch(r"[0-9]+", raw_length):
             self.close_connection = True
             raise APIError(400, "Content-Length must be an unsigned decimal integer")
+        # Bound decimal parsing before int() and return a deterministic 4xx.
+        if len(raw_length) > 12:
+            self.close_connection = True
+            raise APIError(413, "Request body too large")
         length = int(raw_length)
         limit = 50 * 1024 * 1024 if path == "/api/v1/admin/ads/upload" else 64_000
         if length > limit:
