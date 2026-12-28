@@ -98,6 +98,29 @@ class CheckoutPersistenceTest {
     }
 
     @Test
+    fun incompletePendingCheckoutFailsClosedInsteadOfAllowingNewRental() {
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("juiced_customer_checkout", Activity.MODE_PRIVATE)
+            .edit()
+            .putString("checkout_state", "payment_pending")
+            .putString("idempotency_key", "persisted-key-without-rental-id")
+            .putString("plan_id", "30_minutes")
+            .remove("rental_id")
+            .commit()
+        val scenario = launchVerifiedActivity(clearPreferences = false)
+        try {
+            loadCatalog(scenario, expectPending = true)
+            onActivity(scenario) { activity ->
+                assertEquals("", input(activity, "Existing JUICED rental ID").text.toString())
+                assertFalse("Missing pending metadata must fail closed", button(activity, "CREATE CUSTOMER RENTAL").isEnabled)
+                assertFalse(spinner(activity).isEnabled)
+            }
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
     fun dispenseExceptionKeepsCheckoutIdentityForOperatorReconciliation() {
         val scenario = launchVerifiedActivity(clearPreferences = true)
         try {
@@ -187,7 +210,7 @@ class CheckoutPersistenceTest {
     private fun loadCatalog(scenario: ActivityScenario<MainActivity>, expectPending: Boolean) {
         server.enqueue(response(200, """{"plans":[{"plan_id":"30_minutes","label":"30 minutes","amount_minor":600,"duration_minutes":30}],"currency":"usd"}"""))
         onActivity(scenario) { button(it, "LOAD CUSTOMER RENTAL PRICES").performClick() }
-        waitForStatus(if (expectPending) "is awaiting payment or reconciliation" else "Loaded 1 server-priced plans")
+        waitForStatus(if (expectPending) "blocked" else "Loaded 1 server-priced plans")
         assertEquals("/api/v1/rental-plans", server.takeRequest(5, TimeUnit.SECONDS)?.path)
     }
 
