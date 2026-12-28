@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3, json, os, uuid, hmac, hashlib, ipaddress, mimetypes
 from datetime import datetime, timezone, timedelta
 from contextlib import contextmanager
+from backup_restore import BackupError, validate_database_storage
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("JUICED_DB", ROOT / "juiced.sqlite3"))
@@ -784,6 +785,10 @@ class Handler(BaseHTTPRequestHandler):
         return {"rental_id":r["id"],"status":r["status"],"amount_minor":r["amount_minor"],"currency":r["currency"],"machine_id":r["machine_id"],"duration_minutes":r["duration_minutes"],"created_at":r["created_at"]}
 
 def main():
+    try:
+        validate_database_storage(DB_PATH, os.getenv("JUICED_PERSISTENT_DIR"), os.getenv("JUICED_ENV", "development"))
+    except BackupError as exc:
+        raise SystemExit(str(exc)) from exc
     init_db()
     host, port = os.getenv("JUICED_HOST","127.0.0.1"), int(os.getenv("JUICED_PORT","8080"))
     try:
