@@ -53,19 +53,53 @@ def create_backup(source, destination, retention=14):
         stale.unlink(missing_ok=True); stale.with_suffix(".json").unlink(missing_ok=True)
     return final,meta
 
+def verify_backup_manifest(backup):
+    """Require the tool's sidecar and verify its checksum and schema metadata."""
+    backup=Path(backup).expanduser().resolve()
+    manifest_path=backup.with_suffix(".json")
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"Backup manifest is missing: {manifest_path}")
+    try:
+        manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("Backup manifest is unreadable or invalid JSON") from exc
+    if manifest.get("backup_file") != backup.name:
+        raise ValueError("Backup manifest filename does not match the selected backup")
+    if manifest.get("size_bytes") != backup.stat().st_size:
+        raise ValueError("Backup size does not match its manifest")
+    expected_hash=manifest.get("sha256")
+    if not isinstance(expected_hash,str) or len(expected_hash)!=64 or _sha(backup)!=expected_hash:
+        raise ValueError("Backup SHA-256 does not match its manifest")
+    checks=verify(backup)
+    for key in ("integrity","user_version","table_count","foreign_key_errors"):
+        if manifest.get(key) != checks.get(key):
+            raise ValueError(f"Backup {key} does not match its manifest")
+    return manifest
+
 def restore_to_new_target(backup,target):
     backup=Path(backup).expanduser().resolve(); target=Path(target).expanduser().resolve()
     if target.exists(): raise FileExistsError(f"Refusing to overwrite existing restore target: {target}")
     if backup==target: raise ValueError("Restore target must differ from backup")
-    verify(backup); target.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+    manifest=verify_backup_manifest(backup)
+    target.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     temp=target.with_name(target.name+"."+uuid.uuid4().hex+".restore-tmp")
     src=_ro(backup); out=sqlite3.connect(temp)
     try: src.backup(out,pages=256,sleep=0.05); out.commit()
     finally: out.close(); src.close()
     try:
-        checks=verify(temp); os.chmod(temp,0o600); os.replace(temp,target)
+        checks=verify(temp)
+        if _sha(temp) != manifest["sha256"]:
+            raise ValueError("Restored copy checksum differs from verified backup manifest")
+        os.chmod(temp,0o600); os.replace(temp,target)
         return {**checks,"restored_to":str(target),"size_bytes":target.stat().st_size,"sha256":_sha(target)}
     except Exception: temp.unlink(missing_ok=True); raise
+
+def deployment_environment(explicit=None, render_value=None):
+    """Prefer an explicit environment; treat Render runtime as production by default."""
+    configured=(explicit if explicit is not None else os.getenv("JUICED_ENV","")).strip()
+    if configured: return configured
+    render=(render_value if render_value is not None else os.getenv("RENDER","")).strip().lower()
+    return "production" if render == "true" else "development"
 
 def validate_persistent_storage(database_path,persistent_root,environment):
     if str(environment).strip().lower() not in ("production","prod"): return
