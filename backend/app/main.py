@@ -31,10 +31,12 @@ async def security_headers(request: Request, call_next):
     request.state.request_id = request_id
     started = time.monotonic()
     status_code = 500
+    unhandled_exception = False
     try:
         response = await call_next(request)
         status_code = response.status_code
     except Exception:
+        unhandled_exception = True
         # Do not log exception messages, request bodies, query strings, or headers.
         request_logger.exception(json.dumps({
             "event": "http_request", "request_id": request_id,
@@ -43,7 +45,7 @@ async def security_headers(request: Request, call_next):
         }, separators=(",", ":")))
         raise
     finally:
-        if status_code != 500 or not request_logger.isEnabledFor(logging.ERROR):
+        if not unhandled_exception:
             record = {
                 "event": "http_request", "request_id": request_id,
                 "method": request.method, "path": request.url.path,
@@ -51,7 +53,10 @@ async def security_headers(request: Request, call_next):
                 "duration_ms": round((time.monotonic() - started) * 1000, 2),
                 "error_class": "http_error" if status_code >= 400 else None,
             }
-            request_logger.info(json.dumps(record, separators=(",", ":")))
+            request_logger.log(
+                logging.ERROR if status_code >= 500 else logging.INFO,
+                json.dumps(record, separators=(",", ":")),
+            )
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
