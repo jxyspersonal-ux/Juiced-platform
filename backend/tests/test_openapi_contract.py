@@ -422,6 +422,30 @@ class OpenAPIContractTests(unittest.TestCase):
             {"machine_id", "location_id"},
         )
 
+    def test_bank_assignment_contract_matches_inventory_handler(self):
+        operation = self.paths["/api/v1/admin/banks/assign"]["post"]
+        self.assertTrue(operation["requestBody"]["required"])
+        self.assertEqual(
+            operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/BankAssignRequest",
+        )
+        schemas = self.document["components"]["schemas"]
+        request = schemas["BankAssignRequest"]
+        self.assertEqual(set(request["required"]), {"serial_number"})
+        self.assertEqual(request["properties"]["slot_number"]["type"], ["integer", "null"])
+        self.assertEqual(request["properties"]["slot_number"]["minimum"], 1)
+        self.assertEqual(
+            operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/BankAssigned",
+        )
+        self.assertTrue({"400", "404", "409"}.issubset(operation["responses"]))
+        result = schemas["BankAssigned"]
+        self.assertEqual(
+            set(result["required"]),
+            {"serial_number", "machine_code", "slot_number", "hardware_control_enabled"},
+        )
+        self.assertIs(result["properties"]["hardware_control_enabled"]["const"], False)
+
     def test_customer_rental_contract_preserves_idempotency_and_placeholders(self):
         rental_create = self.paths["/api/v1/rentals"]["post"]
         headers = {p["name"]: p for p in rental_create.get("parameters", []) if p.get("in") == "header"}
