@@ -53,17 +53,19 @@ class JuicedApi(
     fun createCustomerRental(
         rentalId: String,
         planId: String,
+        idempotencyKey: String,
         slotNumber: Int? = null,
         callback: (Result<JSONObject>) -> Unit
     ) {
         require(rentalId.matches(Regex("[A-Za-z0-9-]{8,80}"))) { "Invalid rental ID" }
         require(planId.matches(Regex("[A-Za-z0-9_-]{3,40}"))) { "Invalid rental plan ID" }
+        require(idempotencyKey.length in 8..120 && idempotencyKey.all { it.isLetterOrDigit() || it in "-_." }) { "Invalid idempotency key" }
         require(slotNumber == null || slotNumber in 1..1000) { "Invalid slot number" }
         val payload = JSONObject()
             .put("id", rentalId)
             .put("plan_id", planId)
         slotNumber?.let { payload.put("slot_number", it) }
-        request("/api/v1/device/rentals", "POST", payload) { result ->
+        request("/api/v1/device/rentals", "POST", payload, extraHeaders = mapOf("Idempotency-Key" to idempotencyKey)) { result ->
             callback(result.map { it.body })
         }
     }
@@ -167,6 +169,7 @@ class JuicedApi(
         method: String,
         payload: JSONObject,
         authToken: String = deviceToken,
+        extraHeaders: Map<String, String> = emptyMap(),
         callback: (Result<ApiResult>) -> Unit
     ) {
         executor.execute {
@@ -179,6 +182,7 @@ class JuicedApi(
                     connection.setRequestProperty("Authorization", "Bearer $authToken")
                     connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     connection.setRequestProperty("Accept", "application/json")
+                    extraHeaders.forEach { (name, value) -> connection.setRequestProperty(name, value) }
                     connection.doOutput = method != "GET"
                     if (connection.doOutput) {
                         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
