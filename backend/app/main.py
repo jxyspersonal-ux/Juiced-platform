@@ -14,7 +14,8 @@ from .security import require_admin, require_station_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
 from .dispatch import queue_dispense_command, process_device_command
-from .pricing import list_rental_plans, RENTAL_PLANS
+from .pricing import list_rental_plans, RENTAL_PLANS, calculate_net_distribution
+from .settlement import retrieve_stripe_fee_minor
 
 app = FastAPI(title="JUICED API", version="0.2.0")
 
@@ -777,8 +778,51 @@ def admin_summary(db: Session=Depends(get_db)):
     counts=dict(db.query(Rental.status,func.count(Rental.id)).group_by(Rental.status).all())
     machines=db.scalar(select(func.count(Machine.id))) or 0
     revenue=db.scalar(select(func.coalesce(func.sum(Rental.amount_minor),0)).where(Rental.payment_status=="succeeded")) or 0
-    return {"machines":machines,"rentals_total":sum(counts.values()),"rentals_by_status":counts,"revenue_minor":revenue,"currency":"usd","vendor":vendor.readiness(),
+    fee=db.scalar(select(func.coalesce(func.sum(Rental.stripe_fee_minor),0)).where(Rental.payment_status=="succeeded",Rental.fee_reconciliation_status=="reconciled")) or 0
+    location_share=db.scalar(select(func.coalesce(func.sum(Rental.location_commission_minor),0)).where(Rental.payment_status=="succeeded",Rental.fee_reconciliation_status=="reconciled")) or 0
+    juiced_net=db.scalar(select(func.coalesce(func.sum(Rental.juiced_net_minor),0)).where(Rental.payment_status=="succeeded",Rental.fee_reconciliation_status=="reconciled")) or 0
+    pending_fees=db.scalar(select(func.count(Rental.id)).where(Rental.payment_status=="succeeded",Rental.fee_reconciliation_status!="reconciled")) or 0
+    return {"machines":machines,"rentals_total":sum(counts.values()),"rentals_by_status":counts,
+            "revenue_minor":revenue,"stripe_fee_minor":fee,"net_after_stripe_minor":revenue-fee,
+            "location_commission_minor":location_share,"juiced_net_minor":juiced_net,
+            "fee_reconciliation_pending_count":pending_fees,"currency":"usd","vendor":vendor.readiness(),
             "hardware_release_enabled":os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() == "true"}
+
+@app.post("/api/v1/admin/rentals/{rental_id}/reconcile-fees", dependencies=[Depends(require_admin)])
+def reconcile_rental_fees(rental_id: str, db: Session=Depends(get_db)):
+    """Fetch the actual Stripe BalanceTransaction fee; leave unsettled charges pending."""
+    rental=db.get(Rental,rental_id)
+    if not rental:
+        raise HTTPException(404,"Rental not found")
+    if rental.payment_status != "succeeded" or not rental.payment_intent_id:
+        raise HTTPException(409,"Only paid rentals with a PaymentIntent can be reconciled")
+    if rental.fee_reconciliation_status == "reconciled":
+        return {"rental_id":rental.id,"status":"reconciled","stripe_fee_minor":rental.stripe_fee_minor,
+                "location_commission_minor":rental.location_commission_minor,"juiced_net_minor":rental.juiced_net_minor,
+                "duplicate":True}
+    if not stripe.api_key or not stripe.api_key.startswith("sk_test_"):
+        raise HTTPException(503,"JUICED sandbox fee reconciliation requires a Stripe test secret key")
+    try:
+        fee_minor=retrieve_stripe_fee_minor(rental.payment_intent_id)
+    except Exception as exc:
+        raise HTTPException(502,"Stripe fee could not be retrieved; reconciliation remains pending") from exc
+    if fee_minor is None:
+        rental.fee_reconciliation_status="pending"
+        db.commit()
+        return {"rental_id":rental.id,"status":"pending","message":"Stripe BalanceTransaction fee is not available yet"}
+    try:
+        amounts=calculate_net_distribution(rental.amount_minor,fee_minor)
+    except ValueError as exc:
+        raise HTTPException(502,"Stripe returned a fee inconsistent with the rental amount") from exc
+    rental.stripe_fee_minor=amounts["stripe_fee_minor"]
+    rental.net_after_stripe_minor=amounts["net_after_stripe_minor"]
+    rental.location_commission_minor=amounts["location_commission_minor"]
+    rental.juiced_net_minor=amounts["juiced_net_minor"]
+    rental.fee_reconciliation_status="reconciled"
+    rental.fee_reconciled_at=utcnow()
+    db.commit()
+    return {"rental_id":rental.id,"status":"reconciled",**amounts}
+
 
 @app.get("/api/v1/admin/vendor-status", dependencies=[Depends(require_admin)])
 def vendor_status(): return vendor.readiness()
