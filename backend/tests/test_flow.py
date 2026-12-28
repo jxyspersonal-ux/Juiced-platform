@@ -100,7 +100,7 @@ class FlowTests(unittest.TestCase):
 
     def test_dashboard_dynamic_actions_do_not_interpolate_into_inline_handlers(self):
         dashboard=(app.ROOT/"dashboard.html").read_text(encoding="utf-8")
-        self.assertIsNone(re.search(r'onclick\\s*=\\s*["\\'][^"\\']*\\$\\{',dashboard))
+        self.assertIsNone(re.search(r'onclick\s*=\s*["\'][^"\']*\$\{',dashboard))
         for action in ("edit-price","delete-price","edit-location","toggle-location",
                        "rental-extension","assign-machine","set-bank-status","assign-bank",
                        "set-campaign-status"):
