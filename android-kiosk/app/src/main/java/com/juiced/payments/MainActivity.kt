@@ -181,7 +181,6 @@ class MainActivity : Activity() {
                                 if (labels.isEmpty()) "The server returned no usable rental plans."
                                 else if (paymentPending) "Existing rental $savedRentalId is awaiting payment or reconciliation. Use the payment and status controls; a second rental is blocked."
                                 else "Loaded ${labels.size} server-priced plans. Select one and create a customer rental."
-                                else "Loaded ${labels.size} server-priced plans. Select one and create a customer rental."
                             }
                         },
                         { error -> "Unable to load customer prices: " + error.message }
