@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 056  
-**Last updated:** 2026-12-28 03:48 UTC
+**Status revision:** 057  
+**Last updated:** 2026-12-28 03:47:46 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1035,3 +1035,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Review comment `8138287916` on PR #122; canonical status update on `main`.
 - **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; contract coverage claims are not considered verified until assertions and exact-head CI are present.
+
+## Session record — first OpenAPI route/auth conformance slice (revision 057)
+
+- **Task:** Start Issue #55 by enforcing route-to-OpenAPI parity and security declaration checks for the legacy hand-written HTTP handler.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** First implementation slice complete and exact-head CI passed; draft PR remains open. Issue #55 is intentionally not closed because request/response schema conformance and representative response-shape assertions remain.
+- **Completion evidence:** Confirmed Issue #55 was open, unassigned, and had no matching active PR before starting. Created branch `test/openapi-contract-conformance` from `main` and draft PR #122. Added an AST-derived inventory test for the GET/POST handler's literal path guards, comparing implemented API operations with OpenAPI operations in both directions. Added checks that admin operations declare the AdminBearer scheme, public API operations do not inherit admin authentication, all path parameters are declared and required, every operation documents three-digit response codes, customer rental creation requires Idempotency-Key and documents 200/201/409, and payment/return placeholders remain explicitly 501/409. Added missing OpenAPI operations for battery-health, creative upload, and pricing update/delete. Added a backend CI workflow running existing regression tests and the new contract suite.
+- **Tests performed:** Exact PR head `cda99e7071db6da397493a755e46775a80c95be5`; workflow run `52219376127`; reviewed complete job steps.
+- **Test results:** Backend regression and OpenAPI contract test step passed; PyYAML install passed; full workflow completed SUCCESS on exact PR head. This validates the contract-test slice and existing backend regression suite on the PR branch, not merged-main deployment behavior.
+- **Remaining dependencies:** Complete request-body schema conformance (including quote, rental, and development webhook fields), representative JSON response schemas and observed status assertions for pricing, quote, rental, payment placeholder, kiosk ads, admin overview, inventory, and errors. Review the AST route extractor against future handler syntax changes and ensure new route guard patterns remain covered. Keep Issue #55 open until all acceptance criteria pass.
+- **Physical testing required:** No. Documentation and tests only. No payment, credential, staging/production, UART, serial write, hardware dispatch, or battery action occurred. Physical battery testing remains NO-GO.
+- **Files changed:** `.github/workflows/backend-tests.yml`, `backend/openapi.yaml`, and `backend/tests/test_openapi_contract.py` on branch `test/openapi-contract-conformance`; this canonical status file on `main`.
+- **Git commit / PR:** PR #122, head `cda99e7071db6da397493a755e46775a80c95be5`; CI run `52219376127`; issue progress comment `8138293943`.
+- **Progress impact:** No weighted area or overall completion increase. The contract suite is a first verification slice on an open draft PR; overall remains 60.1%. Physical acceptance remains 0%.
