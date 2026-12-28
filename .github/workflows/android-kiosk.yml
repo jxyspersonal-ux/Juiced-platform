@@ -2,7 +2,7 @@ name: Android kiosk build
 # CI validates the Android 10 / armeabi-v7a payment companion.
 on:
   push:
-    branches: [main, work/ts58-independent-hardware-probe]
+    branches: [main, work/ts58-independent-hardware-probe, release/ts58-provenance-current-driver]
     paths:
       - "android-kiosk/**"
       - ".github/workflows/android-kiosk.yml"
