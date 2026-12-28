@@ -203,8 +203,15 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     counts = {r["status"]:r["n"] for r in c.execute("SELECT status,COUNT(*) n FROM rentals GROUP BY status")}
                     machines = [rowdict(r) for r in c.execute("SELECT public_code,display_name,status,adapter_type,last_seen_at FROM machines ORDER BY public_code")]
-                    totals = c.execute("SELECT COUNT(*) rentals, COALESCE(SUM(amount_minor),0) gross_minor FROM rentals WHERE status IN ('paid','active','returned')").fetchone()
-                return self.send_json(200, {"rental_counts":counts,"machines":machines,"paid_rentals":totals["rentals"],"gross_minor":totals["gross_minor"],"currency":"USD","hardware_enabled":HARDWARE_ENABLED})
+                    totals = c.execute("""SELECT COUNT(*) rentals,
+                        COALESCE(SUM(CASE WHEN currency='USD' THEN amount_minor ELSE 0 END),0) gross_minor,
+                        SUM(CASE WHEN currency!='USD' THEN 1 ELSE 0 END) non_usd_paid_rentals
+                        FROM rentals WHERE status IN ('paid','active','returned')""").fetchone()
+                    gross_by_currency = {row["currency"]:row["gross_minor"] for row in c.execute(
+                        """SELECT currency,COALESCE(SUM(amount_minor),0) gross_minor FROM rentals
+                           WHERE status IN ('paid','active','returned') GROUP BY currency ORDER BY currency"""
+                    )}
+                return self.send_json(200, {"rental_counts":counts,"machines":machines,"paid_rentals":totals["rentals"],"gross_minor":totals["gross_minor"],"currency":"USD","gross_by_currency":gross_by_currency,"non_usd_paid_rentals":totals["non_usd_paid_rentals"],"hardware_enabled":HARDWARE_ENABLED})
             if path == "/api/v1/admin/locations":
                 with db() as c:
                     rows = [rowdict(r) for r in c.execute("""SELECT l.id,l.name,l.timezone,l.status,
@@ -291,10 +298,15 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     totals=rowdict(c.execute("""SELECT COUNT(*) rental_count,
                         SUM(CASE WHEN r.status IN ('paid','active','returned') THEN 1 ELSE 0 END) paid_rental_count,
-                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
+                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency='USD' THEN r.amount_minor ELSE 0 END),0) gross_minor,
+                        SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency!='USD' THEN 1 ELSE 0 END) non_usd_paid_rentals
                         FROM rentals r WHERE 1=1"""+where,args).fetchone())
+                    gross_by_currency={row["currency"]:row["gross_minor"] for row in c.execute(
+                        """SELECT r.currency,COALESCE(SUM(r.amount_minor),0) gross_minor FROM rentals r
+                           WHERE r.status IN ('paid','active','returned')"""+where+" GROUP BY r.currency ORDER BY r.currency",args)}
                     by_location=[rowdict(r) for r in c.execute("""SELECT l.id location_id,l.name,COUNT(r.id) rental_count,
-                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
+                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency='USD' THEN r.amount_minor ELSE 0 END),0) gross_minor,
+                        SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency!='USD' THEN 1 ELSE 0 END) non_usd_paid_rentals
                         FROM locations l LEFT JOIN machines m ON m.location_id=l.id LEFT JOIN rentals r ON r.machine_id=m.id"""+where+" GROUP BY l.id ORDER BY gross_minor DESC",args)]
                     bank_status={r['status']:r['n'] for r in c.execute("SELECT status,COUNT(*) n FROM power_banks GROUP BY status")}
                     rental_status={r['status']:r['n'] for r in c.execute("SELECT status,COUNT(*) n FROM rentals GROUP BY status")}
@@ -302,7 +314,7 @@ class Handler(BaseHTTPRequestHandler):
                         SUM(CASE WHEN ae.event_type='impression' THEN 1 ELSE 0 END) impressions,
                         SUM(CASE WHEN ae.event_type='click' THEN 1 ELSE 0 END) clicks
                         FROM campaigns ca LEFT JOIN ad_events ae ON ae.campaign_id=ca.id GROUP BY ca.id ORDER BY ca.name""")]
-                return self.send_json(200,{"period":{"start":start,"end":end},"totals":totals,"locations":by_location,"bank_status":bank_status,"rental_status":rental_status,"campaigns":campaign_stats,"currency":"USD"})
+                return self.send_json(200,{"period":{"start":start,"end":end},"totals":totals,"gross_by_currency":gross_by_currency,"locations":by_location,"bank_status":bank_status,"rental_status":rental_status,"campaigns":campaign_stats,"currency":"USD"})
             if path == "/api/v1/admin/maintenance":
                 with db() as c:
                     rows = [rowdict(r) for r in c.execute("""SELECT x.id,x.category,x.description,x.status,x.priority,x.created_at,x.resolved_at,
