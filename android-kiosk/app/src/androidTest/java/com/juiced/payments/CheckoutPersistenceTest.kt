@@ -140,10 +140,14 @@ class CheckoutPersistenceTest {
     }
 
     private fun launchVerifiedActivity(clearPreferences: Boolean): ActivityScenario<MainActivity> {
+        if (clearPreferences) {
+            InstrumentationRegistry.getInstrumentation().targetContext
+                .getSharedPreferences("juiced_customer_checkout", Activity.MODE_PRIVATE)
+                .edit().clear().commit()
+        }
         server.enqueue(response(200, """{"machine_id":"android-persistence-station","station_did":"DID-PERSIST-001"}"""))
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         onActivity(scenario) { activity ->
-            if (clearPreferences) activity.getSharedPreferences("juiced_customer_checkout", Activity.MODE_PRIVATE).edit().clear().commit()
             input(activity, "JUICED HTTPS API URL").setText("https://localhost:${server.port}")
             input(activity, "Station-specific bearer token").setText("ci-persistence-station-token")
             input(activity, "TS58 station DID / device ID").setText("DID-PERSIST-001")
