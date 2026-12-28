@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 002  
+**Status revision:** 003  
 **Last updated:** 2026-12-28 03:32 UTC  
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -100,3 +100,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Physical testing required:** No for this synchronization task. Physical battery testing remains NO-GO.
 - **Files changed:** `JUICED_PROJECT_STATUS.md`.
 - **Commit / PR:** Revision 002 status update on `main`; commit SHA recorded by the GitHub Contents API response.
+
+
+## Session record — active-work refresh and unclaimed-task audit (revision 003)
+
+- **Task:** Refresh active CI/PR state and identify the next genuinely unclaimed engineering task without duplicating existing work.
+- **Responsible area:** Project coordination / cross-workstream verification; reviewed dashboard/business analytics and backend API dependencies.
+- **Status:** Completed audit; no new implementation branch opened because the candidate issue already has an active design contract and its implementation prerequisites are not yet satisfied on the integration branch.
+- **Completion evidence:** Re-read this canonical file at revision 002 before proceeding. Refreshed current PR heads, open issues, branches and Actions runs. Confirmed PR #108 current head `6dadd80f0063e7fa82c3e58365791842e1e8a0bb` passed Android CI run `52216653134`; PR #107 current head `293a4287aced8521c3183581fd3884bc99a48db2` is still running Android CI run `52216827133`; PR #114 current head `4eac04e7d867026a17013c15d269e0133c2b0d77` remains failed in backend CI run `52217276268`; PRs #2/#3 share head `bf53a11a48f09c5e5ddc5318f8232e5221ecef58`, whose backend run `52217225703` passed while Android run `52217225690` was skipped. Issue #49 has no assignee and PR #83 contains only a design contract, not implementation. The active FastAPI integration branch has station-device authentication middleware, but its models and API do not yet expose the campaign/targeting data required by the contract; issue #4 remains open on main. Therefore issue #49 is a valid future implementation candidate, but its prerequisite campaign model/targeting contract and dependency on station-auth integration must be resolved before safely enabling event ingestion.
+- **Tests performed:** GitHub API reads for repository, branches, all active PRs/issues, exact PR heads, Actions runs; inspected PR #83 contract and active integration branch `backend/app/main.py`, `backend/app/security.py`, `backend/app/models.py`, `backend/tests/test_device_auth.py`.
+- **Test results:** PR #108 Android CI passed. PR #107 current-head Android CI in progress. PR #114 backend CI failed; current status file retains its diagnosis. PR #2/#3 backend CI passed on current recorded head; Android workflow was skipped, not passed.
+- **Remaining dependencies:** PR #114 owner must resolve its readiness-test failure; PR #107 needs current-head CI completion; PR #2/#3 Android CI must run on the current shared head; issue #49 requires campaign/targeting persistence and station-auth integration before implementation can be safely activated.
+- **Physical testing required:** No for this audit. Physical battery acceptance remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md`.
+- **Commit / PR:** This revision 003 update on `main`; verify commit SHA and refreshed content after push.
