@@ -148,14 +148,27 @@ class FlowTests(unittest.TestCase):
         self.assertIn(b"HTTP/1.0 400",response)
         self.assertIn(b"Connection: close",response)
 
-    def test_slow_incomplete_request_body_times_out(self):
+    def test_slow_incomplete_request_body_times_out_even_when_bytes_drip(self):
         previous=Handler.REQUEST_READ_TIMEOUT_SECONDS
         Handler.REQUEST_READ_TIMEOUT_SECONDS=0.2
         try:
             raw=(b"POST /api/v1/rentals/quote HTTP/1.1\r\nHost: localhost\r\n"
                  b"Content-Type: application/json\r\nContent-Length: 20\r\n"
                  b"Connection: close\r\n\r\n{")
-            response=raw_req(raw,pause=0.35)
+            with socket.create_connection(("127.0.0.1",server.server_port),timeout=2) as sock:
+                sock.settimeout(2); sock.sendall(raw); time.sleep(0.12); sock.sendall(b'"')
+                time.sleep(0.12)
+                response=sock.recv(4096)
+            self.assertIn(b"HTTP/1.0 408",response)
+            self.assertIn(b"Connection: close",response)
+        finally:
+            Handler.REQUEST_READ_TIMEOUT_SECONDS=previous
+
+    def test_incomplete_request_headers_time_out(self):
+        previous=Handler.REQUEST_READ_TIMEOUT_SECONDS
+        Handler.REQUEST_READ_TIMEOUT_SECONDS=0.2
+        try:
+            response=raw_req(b"POST /api/v1/rentals/quote HTTP/1.1",pause=0.35)
             self.assertIn(b"HTTP/1.0 408",response)
             self.assertIn(b"Connection: close",response)
         finally:
