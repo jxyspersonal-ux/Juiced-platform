@@ -243,6 +243,31 @@ components:
         serial_number: { type: string }
         status: { type: string, enum: [available, rented, maintenance, retired, missing] }
         hardware_control_enabled: { type: boolean, const: false }
+    LocationUpdateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        timezone: { type: string, minLength: 1, maxLength: 80, default: America/Chicago }
+        status: { type: string, enum: [active, inactive], default: active }
+    LocationUpdated:
+      type: object
+      required: [location_id, name, timezone, status]
+      properties:
+        location_id: { type: string }
+        name: { type: string }
+        timezone: { type: string }
+        status: { type: string, enum: [active, inactive] }
+    MachineAssignRequest:
+      type: object
+      properties:
+        location_id: { type: [string, 'null'] }
+    MachineAssigned:
+      type: object
+      required: [machine_id, location_id]
+      properties:
+        machine_id: { type: string }
+        location_id: { type: [string, 'null'] }
 paths:
   /health:
     get:
@@ -721,8 +746,20 @@ paths:
           name: id
           required: true
           schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LocationUpdateRequest' }
       responses:
-        '200': { description: Venue updated }
+        '200':
+          description: Venue updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LocationUpdated' }
+        '400': { description: Invalid name, timezone, or status }
+        '404': { description: Location not found }
+        '409': { description: Duplicate location name }
   /api/v1/admin/machines/{id}/assign:
     post:
       security: [{ AdminBearer: [] }]
@@ -732,8 +769,18 @@ paths:
           name: id
           required: true
           schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MachineAssignRequest' }
       responses:
-        '200': { description: Machine assignment updated }
+        '200':
+          description: Machine assignment updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MachineAssigned' }
+        '404': { description: Machine or active location not found }
   /api/v1/admin/banks/assign:
     post:
       security: [{ AdminBearer: [] }]
