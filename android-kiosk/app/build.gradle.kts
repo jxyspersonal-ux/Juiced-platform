@@ -19,7 +19,7 @@ if (juicedApiEnvironment in setOf("STAGING", "PRODUCTION") && juicedApiBaseUrl.i
 }
 if (juicedApiBaseUrl.isNotBlank()) {
     val parsed = runCatching { URI(juicedApiBaseUrl) }.getOrNull()
-    if (parsed == null || !parsed.scheme.equals("https", ignoreCase = true) ||
+    if (parsed == null || parsed.scheme?.equals("https", ignoreCase = true) != true ||
         parsed.host.isNullOrBlank() || parsed.rawUserInfo != null ||
         parsed.rawQuery != null || parsed.rawFragment != null ||
         parsed.rawPath !in listOf("", "/")) {
