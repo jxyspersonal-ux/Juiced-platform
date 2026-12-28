@@ -1029,3 +1029,29 @@ def test_readiness_fails_closed_without_leaking_database_errors(client, monkeypa
     live = c.get("/health")
     assert live.status_code == 200
     assert live.json()["ok"] is True
+
+
+def test_rental_status_is_station_scoped_and_hides_existence(client):
+    c, _ = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    for machine_id, station_did in (
+        ("machine-rental-owner", "DID-RENTAL-OWNER"),
+        ("machine-rental-other", "DID-RENTAL-OTHER"),
+    ):
+        created=c.post("/api/v1/admin/machines",headers=admin,json={
+            "id":machine_id,"name":machine_id,"station_did":station_did
+        })
+        assert created.status_code == 200
+    created_rental=c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-private-scope","machine_id":"machine-rental-owner",
+        "station_did":"DID-RENTAL-OWNER","amount_minor":600,"duration_minutes":30
+    })
+    assert created_rental.status_code == 200
+    owner=station_device_headers(c,admin,"machine-rental-owner")
+    other=station_device_headers(c,admin,"machine-rental-other")
+    assert c.get("/api/v1/rentals/rental-private-scope").status_code == 401
+    assert c.get("/api/v1/rentals/rental-private-scope",headers=owner).status_code == 200
+    inaccessible=c.get("/api/v1/rentals/rental-private-scope",headers=other)
+    nonexistent=c.get("/api/v1/rentals/rental-does-not-exist",headers=other)
+    assert inaccessible.status_code == nonexistent.status_code == 404
+    assert inaccessible.json() == nonexistent.json() == {"detail":"Rental not found"}
