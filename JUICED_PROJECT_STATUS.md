@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 017  
-**Last updated:** 2026-12-28 03:44 UTC
+**Status revision:** 018  
+**Last updated:** 2026-12-28 03:38:22 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -367,3 +367,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** No runtime files changed by this review; inspected `backend/backup.py`, `backend/tests/test_backup.py`, `backend/app.py`, and `backend/README.md`.
 - **Git commit / PR:** Review comment ID `6525667647` on draft PR #64: https://github.com/jxyspersonal-ux/Juiced-platform/pull/64. Canonical status update committed separately to `main`.
 - **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; this is a review finding, not an implemented or verified fix.
+
+## Session record — PR #117 preflight nullability review (revision 018)
+
+- **Task:** Review the newly added customer-rental idempotency migration preflight for false-ready cases before the updated CI run completes.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Non-blocking schema-hardening review comment submitted to the active PR.
+- **Completion evidence:** Re-fetched canonical revision 017 from `main`. Re-read PR #117 current exact head `882419bfead9cbd90df1bffabbfc7888a42247bb`, including its full patch. The new read-only preflight verifies table presence, required column names, station/idempotency uniqueness and named lookup indexes. Identified one false-ready case: required columns are checked for presence but not NOT NULL semantics. A schema with nullable `station_did` or `idempotency_key` and a unique constraint can pass, although PostgreSQL unique constraints permit multiple NULL values and the ORM/migration define these fields as NOT NULL. Submitted non-blocking review ID `6525669025` requesting nullability checks for the required columns and a regression test.
+- **Tests performed:** Read-only PR diff/source review and exact-head workflow lookup. The previous PR #117 head `7ce500aa09675e86a0b051589f52c1b26222a5ca` passed backend CI, but the updated head `882419bfead9cbd90df1bffabbfc7888a42247bb` has a new backend run `52218204416` pending; no pass is claimed for the new head.
+- **Test results:** No tests executed locally. The review finding is a schema-contract gap, not an observed CI failure.
+- **Remaining dependencies:** PR #117 author should address or explicitly disposition the nullability finding; await run `52218204416` on the exact updated head. PR #116 Android emulator smoke test remains in progress on head `5760c8175444507976139f2009b4c79506f13b36`. Issue #20 remains open until migration PR #27, station isolation PR #25, concurrency/restart tests and migration preflight are reviewed together.
+- **Physical testing required:** No. No deployed database migration, production deployment, Stripe call, UART access, serial write, hardware dispatch, or physical battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session; PR #117 implementation was authored on its existing branch by the PR owner.
+- **Git commit / PR:** Review ID `6525669025` on draft PR #117; canonical status revision 018 on `main`.
+- **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; physical acceptance remains 0%.
