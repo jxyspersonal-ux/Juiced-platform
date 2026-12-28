@@ -392,3 +392,48 @@ def test_terminal_connection_token_requires_station_credential(isolated_client, 
     assert authorized.status_code == 200
     assert authorized.json() == {"secret": "pst_test_connection_secret"}
     assert calls == [{"location": "tml_test_juiced"}]
+
+
+def test_existing_payment_intent_is_validated_before_reuse_or_success_reconciliation(isolated_client, monkeypatch):
+    c, sessions = isolated_client
+    issued = create_station(c, "machine-existing-pi", "DID-EXISTING-PI")
+    admin = {"Authorization": f"Bearer {ADMIN}"}
+    created = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-existing-pi", "machine_id": "machine-existing-pi",
+        "amount_minor": 600, "duration_minutes": 30,
+    })
+    assert created.status_code == 200
+    db = sessions()
+    rental = db.get(Rental, "rental-existing-pi")
+    rental.payment_intent_id = "pi_existing_mismatch"
+    db.commit()
+    db.close()
+
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    retrieve_calls = []
+    def retrieve_intent(payment_intent_id):
+        retrieve_calls.append(payment_intent_id)
+        return SimpleNamespace(
+            id="pi_existing_mismatch",
+            status="succeeded",
+            amount=900,
+            currency="usd",
+            client_secret="must-not-be-returned",
+            metadata={
+                "rental_id": "rental-existing-pi",
+                "machine_id": "machine-existing-pi",
+                "station_did": "DID-OTHER",
+            },
+        )
+    monkeypatch.setattr(main_module.stripe.PaymentIntent, "retrieve", retrieve_intent)
+
+    response = c.post("/api/v1/rentals/rental-existing-pi/payment-intent",
+        headers={"Authorization": "Bearer " + issued["token"]})
+    assert response.status_code == 409
+    assert "must-not-be-returned" not in response.text
+    assert retrieve_calls == ["pi_existing_mismatch"]
+
+    db = sessions()
+    saved = db.get(Rental, "rental-existing-pi")
+    assert saved.payment_status == "unpaid"
+    db.close()
