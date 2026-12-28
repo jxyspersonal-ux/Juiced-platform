@@ -464,14 +464,14 @@ def test_customer_rental_uses_server_price_and_station_identity(client):
         "id":"machine-customer-pricing","name":"Customer Pricing","station_did":"DID-CUSTOMER-PRICING"
     })
     device=station_device_headers(c,admin,"machine-customer-pricing")
-    response=c.post("/api/v1/device/rentals",headers=device,json={
+    response=c.post("/api/v1/device/rentals",headers={**device,"Idempotency-Key":"checkout-customer-pricing-01"},json={
         "id":"rental-customer-pricing-01","plan_id":"1_hour","slot_number":2,"cable_type":3
     })
     assert response.status_code == 200, response.text
     assert response.json()["amount_minor"] == 900
     assert response.json()["duration_minutes"] == 60
     assert response.json()["machine_id"] == "machine-customer-pricing"
-    bad=c.post("/api/v1/device/rentals",headers=device,json={
+    bad=c.post("/api/v1/device/rentals",headers={**device,"Idempotency-Key":"checkout-customer-pricing-02"},json={
         "id":"rental-customer-pricing-02","plan_id":"all_day"
     })
     assert bad.status_code == 422
@@ -962,3 +962,48 @@ def test_stripe_webhook_rejects_live_mode_event_without_mutation(client, monkeyp
     assert saved.payment_status == "unpaid"
     assert db.query(DeviceCommand).filter_by(rental_id="rental-live-event").count() == 0
     db.close()
+
+
+
+def test_customer_rental_idempotency_returns_original_on_retry_and_rejects_changed_request(client):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-rental-idem","name":"Rental Idempotency","station_did":"DID-RENTAL-IDEM"
+    })
+    device=station_device_headers(c,admin,"machine-rental-idem")
+    headers={**device,"Idempotency-Key":"checkout-idempotency-0001"}
+    first=c.post("/api/v1/device/rentals",headers=headers,json={
+        "id":"rental-idempotency-first","plan_id":"1_hour","slot_number":2,"cable_type":3
+    })
+    assert first.status_code == 200, first.text
+    retry=c.post("/api/v1/device/rentals",headers=headers,json={
+        "id":"rental-idempotency-new-id","plan_id":"1_hour","slot_number":2,"cable_type":3
+    })
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == first.json()["id"]
+    assert retry.json()["amount_minor"] == 900
+    db=sessions()
+    assert db.query(Rental).filter_by(machine_id="machine-rental-idem").count() == 1
+    db.close()
+
+    changed=c.post("/api/v1/device/rentals",headers=headers,json={
+        "id":"rental-idempotency-changed","plan_id":"2_hours","slot_number":2,"cable_type":3
+    })
+    assert changed.status_code == 409
+    db=sessions()
+    assert db.query(Rental).filter_by(machine_id="machine-rental-idem").count() == 1
+    db.close()
+
+
+def test_customer_rental_requires_idempotency_key(client):
+    c, _ = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-rental-idem-required","name":"Rental Idempotency Required","station_did":"DID-RENTAL-IDEM-REQ"
+    })
+    device=station_device_headers(c,admin,"machine-rental-idem-required")
+    response=c.post("/api/v1/device/rentals",headers=device,json={
+        "id":"rental-idempotency-required","plan_id":"30_minutes"
+    })
+    assert response.status_code == 422
