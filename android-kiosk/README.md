@@ -42,3 +42,9 @@ Never embed Stripe secret keys in the app or commit device bearer tokens.
 3. Actual TS58 + Reader M2 Bluetooth discovery, connection, and test payment.
 4. Per-machine device credentials and secure configuration.
 5. Independently verified kiosk controller protocol before any battery release is enabled.
+
+## APK artifact provenance
+
+The Android CI workflow verifies the TS58 APK signature with Android `apksigner`, checks that the package contains the expected `armeabi-v7a` native ABI, and emits a provenance record containing the application ID, version code/name, APK SHA-256, signer-certificate SHA-256 fingerprint, source commit, and workflow run URL.
+
+The provenance record is uploaded separately as `juiced-ts58-apk-provenance` with a 90-day retention period. The current TS58 build remains a **debug/sandbox artifact**: signature verification proves that the APK is signed and identifies its signer, but does not make the debug signing key suitable for production. A protected release keystore, signed release variant, actual TS58 installation test, and owner authorization remain separate release gates.
