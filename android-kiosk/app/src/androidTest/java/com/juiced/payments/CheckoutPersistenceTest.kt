@@ -135,7 +135,7 @@ class CheckoutPersistenceTest {
             server.enqueue(response(200, """{"id":"rental-persist-exception-001","status":"dispense_exception","payment_status":"succeeded"}"""))
             onActivity(scenario) { button(it, "CHECK EXISTING RENTAL STATUS").performClick() }
             assertEquals("/api/v1/rentals/rental-persist-exception-001", server.takeRequest(5, TimeUnit.SECONDS)?.path)
-            waitForStatus("operator reconciliation")
+            waitForStatus("requires reconciliation")
             val prefs = preferences(scenario)
             assertEquals("payment_pending", prefs.getString("checkout_state", null))
             assertNotNull(prefs.getString("idempotency_key", null))
