@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 047  
-**Last updated:** 2026-12-28 03:44:27 UTC
+**Status revision:** 048  
+**Last updated:** 2026-12-28 03:44:55 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -870,3 +870,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/tests/test_customer_rental_idempotency_concurrency.py` on branch `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** Commit `2f1f001bef5729dad4d9b6926f87d0e089912a13`; existing draft PR #117.
 - **Progress impact:** No weighted completion increase pending exact-head CI and integration review. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — PR #64 backup operations acceptance and restore race review (revision 048)
+
+- **Task:** Continue independent acceptance review of the SQLite backup/restore work against Issue #51.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Review completed; two further acceptance gaps reported on the existing PR. No duplicate implementation branch or runtime code change created.
+- **Completion evidence:** Re-fetched PR #64 exact head `53b2ead31543a69bb07b2c3cb6ddc3c51378758c` and reviewed its current patch, issue scope, prior comments, and successful exact-head workflows `52218480408` and `52218474991`. The implementation now includes SQLite online backup, sidecar checksum/schema validation, exact generated-name retention, Render production detection, and cleanup on backup-copy failure. Two gaps remain: (1) restore target publication uses an existence precheck followed by `os.replace`, which can overwrite a target created in the race window; (2) Issue #51 requires configurable backup frequency and failure reporting, while the current README leaves scheduling to operator choice and only provides stderr/non-zero CLI failure, without a concrete scheduler/alert contract.
+- **Tests performed:** Inspected the current PR diff, test suite, README, exact-head workflow results, and Issue #51 acceptance criteria. Posted review comments `8138223556` (atomic no-clobber restore publication) and `8138238459` (scheduler and operational failure-notification prerequisite).
+- **Test results:** Exact-head CI `52218480408` and `52218474991` succeeded on `53b2ead31543a69bb07b2c3cb6ddc3c51378758c`. No new tests executed by this review; no-clobber race and scheduler/alert path are not covered by those runs.
+- **Remaining dependencies:** Use an atomic create-if-absent publication primitive and a deterministic race test; document and configure a supported scheduler for the selected host plus a failure-notification/monitoring path, or explicitly record those as deployment prerequisites and keep Issue #51 open until verified.
+- **Physical testing required:** No. Disposable SQLite backup/restore only; no production restore, payment, hardware, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment IDs `8138223556` and `8138238459` on PR #64; canonical status update on `main`, revision 048.
+- **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; an open PR and CI success do not establish production recovery acceptance.
