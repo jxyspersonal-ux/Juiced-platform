@@ -481,5 +481,8 @@ class FlowTests(unittest.TestCase):
         self.assertIn("if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)adTimer=setTimeout", markup)
         self.assertIn("media.alt=ad.name", markup)
         self.assertIn("Learn more about '+ad.name+' (opens in a new tab)", markup)
+        self.assertIn("@media(max-width:520px)", markup)
+        self.assertIn(".steps{grid-template-columns:1fr}", markup)
+        self.assertIn(".prices{grid-template-columns:1fr}", markup)
 
 if __name__=="__main__": unittest.main()
