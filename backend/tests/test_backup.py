@@ -36,6 +36,22 @@ class BackupRestoreTests(unittest.TestCase):
         backup,_=create_backup(self.source,self.root/"backups"); target=self.root/"existing.sqlite3"; target.write_bytes(b"keep")
         with self.assertRaises(FileExistsError): restore_to_new_target(backup,target)
         self.assertEqual(target.read_bytes(),b"keep")
+
+    def test_restore_does_not_overwrite_target_created_during_publication(self):
+        backup,_=create_backup(self.source,self.root/"backups")
+        target=self.root/"raced.sqlite3"
+        real_link=os.link
+
+        def create_target_before_atomic_link(source,temp_target):
+            target.write_bytes(b"created by concurrent process")
+            return real_link(source,temp_target)
+
+        with patch("backup.os.link", side_effect=create_target_before_atomic_link):
+            with self.assertRaises(FileExistsError):
+                restore_to_new_target(backup,target)
+
+        self.assertEqual(target.read_bytes(),b"created by concurrent process")
+        self.assertEqual(list(self.root.glob("*.restore-tmp")),[])
     def test_corrupt_backup_fails_integrity_validation(self):
         bad=self.root/"bad.sqlite3"; bad.write_bytes(b"not sqlite")
         with self.assertRaises(sqlite3.DatabaseError): verify(bad)
