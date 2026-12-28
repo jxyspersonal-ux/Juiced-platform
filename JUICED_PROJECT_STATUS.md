@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 067  
-**Last updated:** 2026-12-28 03:52 UTC
+**Status revision:** 068  
+**Last updated:** 2026-12-28 03:53 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1259,3 +1259,18 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** `backend/app.py`, `backend/openapi.yaml`, and `backend/tests/test_flow.py` on PR #82 branch; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** API `3e521b21465df1660aaeb21ab83117b83a545973`; OpenAPI `a80292823ab07ac576d972c6c9e00949dc63427e`; test/current head `9d7376cabb7d299c4ed9d1597d3497429fd2deb2`; PR #82; CI `52220013586` / `52220011666`; comment ID `8138395005`.
 - **Progress impact:** No weighted area or overall completion increase pending exact-head CI and PR review. Official overall remains 60.1%.
+
+
+## Session record — PR #82 self-reported actor attribution exact-head CI passed (revision 068)
+
+- **Task:** Verify the inventory reconciliation self-reported actor attribution change on the exact PR head.
+- **Responsible area:** Backend & API; QA & security; Dashboard & business features.
+- **Status:** Completed code/test change and exact-head CI verification; PR remains open/draft.
+- **Completion evidence:** Re-fetched canonical revision 067 before update. PR #82 exact current head is `9d7376cabb7d299c4ed9d1597d3497429fd2deb2`. API response and history label `actor_ref_source=request_body_self_reported` and `actor_ref_verified=false`; audit event type is `self_reported_operator` and audit metadata records the same provenance. OpenAPI descriptions and regression assertions cover all three surfaces.
+- **Tests performed:** Fetched exact workflow `52220013586` and all job/step conclusions; inspected exact current PR head.
+- **Test results:** Backend workflow `52220013586` completed SUCCESS on exact head `9d7376cabb7d299c4ed9d1597d3497429fd2deb2`; all steps passed, including backend regression tests. Duplicate workflow `52220011666` was triggered on the same head; no separate result is needed to establish the successful run.
+- **Remaining dependencies:** PR #82 remains open/draft and requires review/merge. Individual authenticated operator identity is still not available through the shared admin bearer; the implementation deliberately labels the submitted reference as self-reported rather than verified. Actual stock count still requires physical operator reconciliation.
+- **Physical testing required:** Yes for actual inventory reconciliation; no for this API/test change. No hardware command, serial access, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/app.py`, `backend/openapi.yaml`, and `backend/tests/test_flow.py` on PR #82 branch; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** API `3e521b21465df1660aaeb21ab83117b83a545973`; OpenAPI `a80292823ab07ac576d972c6c9e00949dc63427e`; test/current head `9d7376cabb7d299c4ed9d1597d3497429fd2deb2`; PR #82; workflow `52220013586`; comment ID `8138402441`.
+- **Progress impact:** No weighted area or overall completion increase. This resolves the attribution-label ambiguity in code and tests, but the PR is unmerged and does not establish authenticated individual identity. Official overall remains 60.1%.
