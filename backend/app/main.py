@@ -505,6 +505,43 @@ def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine=Depen
     return {"received":True,"duplicate":False,"event_type":body.event_type,
             "rental":serialize_rental(rental) if rental else None}
 
+@app.get("/api/v1/admin/inventory", dependencies=[Depends(require_admin)])
+def list_admin_inventory(
+    station_did: str | None = None,
+    machine_id: str | None = None,
+    status: str | None = None,
+    limit: int = 200,
+    db: Session = Depends(get_db),
+):
+    """Read-only inventory register. Recorded status is not proof of physical presence."""
+    query = select(Battery)
+    if station_did:
+        query = query.where(Battery.station_did == station_did)
+    if machine_id:
+        query = query.where(Battery.machine_id == machine_id)
+    if status:
+        query = query.where(Battery.status == status)
+    rows = db.scalars(
+        query.order_by(Battery.station_did, Battery.machine_id, Battery.slot_number, Battery.id)
+        .limit(min(max(limit, 1), 500))
+    ).all()
+    items = [{
+        "battery_id": battery.id,
+        "station_did": battery.station_did,
+        "machine_id": battery.machine_id,
+        "slot_number": battery.slot_number,
+        "recorded_status": battery.status,
+        "last_rental_id": battery.last_rental_id,
+        "last_seen_at": battery.last_seen_at.isoformat() if battery.last_seen_at else None,
+        "physical_presence_confirmed": False,
+    } for battery in rows]
+    counts = {}
+    for item in items:
+        counts[item["recorded_status"]] = counts.get(item["recorded_status"], 0) + 1
+    return {"items": items, "returned": len(items), "counts_in_result": counts,
+            "limit": min(max(limit, 1), 500), "physical_presence_confirmed": False}
+
+
 @app.get("/api/v1/admin/hardware/reconciliation-queue", dependencies=[Depends(require_admin)])
 def list_hardware_reconciliation_queue(limit: int=100, db: Session=Depends(get_db)):
     rows=db.scalars(
