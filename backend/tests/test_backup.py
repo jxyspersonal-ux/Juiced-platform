@@ -68,7 +68,8 @@ class BackupRestoreTests(unittest.TestCase):
         self.assertEqual(deployment_environment(None,"true"),"production")
         self.assertEqual(deployment_environment(None,"false"),"development")
         self.assertEqual(deployment_environment("staging","true"),"staging")
-\n    def test_development_does_not_require_mount(self):
+
+    def test_development_does_not_require_mount(self):
         validate_persistent_storage(self.source,None,"development")
 
 if __name__=="__main__": unittest.main()
