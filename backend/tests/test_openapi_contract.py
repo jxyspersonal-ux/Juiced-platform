@@ -305,6 +305,79 @@ class OpenAPIContractTests(unittest.TestCase):
         self.assertEqual(pricing["responses"]["200"]["content"]["application/json"]["schema"]["$ref"], "#/components/schemas/PricingRule")
         self.assertTrue({"400", "404"}.issubset(pricing["responses"]))
 
+    def test_customer_campaign_and_inventory_admin_contracts_match_handler(self):
+        schemas = self.document["components"]["schemas"]
+
+        customer = self.paths["/api/v1/admin/customers"]["post"]
+        self.assertTrue(customer["requestBody"]["required"])
+        self.assertEqual(
+            customer["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/CustomerCreateRequest",
+        )
+        customer_request = schemas["CustomerCreateRequest"]
+        self.assertEqual(set(customer_request["required"]), {"customer_ref"})
+        self.assertEqual(customer_request["properties"]["customer_ref"]["maxLength"], 120)
+        self.assertEqual(customer_request["properties"]["display_name"]["maxLength"], 120)
+        self.assertEqual(customer_request["properties"]["email"]["maxLength"], 254)
+        self.assertEqual(customer_request["properties"]["phone"]["maxLength"], 40)
+        self.assertEqual(
+            customer["responses"]["201"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/CustomerCreated",
+        )
+        self.assertTrue({"400", "409"}.issubset(customer["responses"]))
+        self.assertEqual(
+            set(schemas["CustomerCreated"]["required"]),
+            {"customer_id", "customer_ref", "status", "created_at"},
+        )
+
+        campaign = self.paths["/api/v1/admin/campaigns"]["post"]
+        self.assertTrue(campaign["requestBody"]["required"])
+        self.assertEqual(
+            campaign["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/CampaignCreateRequest",
+        )
+        campaign_request = schemas["CampaignCreateRequest"]
+        self.assertEqual(set(campaign_request["required"]), {"name"})
+        self.assertEqual(campaign_request["properties"]["name"]["maxLength"], 120)
+        self.assertEqual(
+            campaign_request["properties"]["creative_type"]["enum"],
+            ["image", "video", "file", "html"],
+        )
+        self.assertEqual(campaign_request["properties"]["duration_seconds"]["minimum"], 1)
+        self.assertEqual(campaign_request["properties"]["duration_seconds"]["maximum"], 3600)
+        self.assertEqual(campaign_request["properties"]["machine_codes"]["maxItems"], 500)
+        self.assertEqual(
+            campaign["responses"]["201"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/CampaignCreated",
+        )
+        self.assertTrue({"400", "404"}.issubset(campaign["responses"]))
+        self.assertEqual(
+            set(schemas["CampaignCreated"]["required"]),
+            {"campaign_id", "name", "status", "duration_seconds", "machine_count"},
+        )
+
+        inventory = self.paths["/api/v1/admin/inventory/status"]["post"]
+        self.assertTrue(inventory["requestBody"]["required"])
+        self.assertEqual(
+            inventory["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/InventoryStatusRequest",
+        )
+        inventory_request = schemas["InventoryStatusRequest"]
+        self.assertEqual(set(inventory_request["required"]), {"serial_number", "status"})
+        self.assertEqual(
+            inventory_request["properties"]["status"]["enum"],
+            ["available", "rented", "maintenance", "retired", "missing"],
+        )
+        self.assertEqual(
+            inventory["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/InventoryStatusResult",
+        )
+        self.assertTrue({"400", "404"}.issubset(inventory["responses"]))
+        self.assertIs(
+            schemas["InventoryStatusResult"]["properties"]["hardware_control_enabled"]["const"],
+            False,
+        )
+
     def test_customer_rental_contract_preserves_idempotency_and_placeholders(self):
         rental_create = self.paths["/api/v1/rentals"]["post"]
         headers = {p["name"]: p for p in rental_create.get("parameters", []) if p.get("in") == "header"}
