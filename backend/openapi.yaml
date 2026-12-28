@@ -268,6 +268,21 @@ components:
       properties:
         machine_id: { type: string }
         location_id: { type: [string, 'null'] }
+    BankAssignRequest:
+      type: object
+      required: [serial_number]
+      properties:
+        serial_number: { type: string, minLength: 1 }
+        machine_code: { type: string }
+        slot_number: { type: [integer, 'null'], minimum: 1 }
+    BankAssigned:
+      type: object
+      required: [serial_number, machine_code, slot_number, hardware_control_enabled]
+      properties:
+        serial_number: { type: string }
+        machine_code: { type: [string, 'null'] }
+        slot_number: { type: [integer, 'null'] }
+        hardware_control_enabled: { type: boolean, const: false }
 paths:
   /health:
     get:
@@ -785,8 +800,19 @@ paths:
     post:
       security: [{ AdminBearer: [] }]
       summary: Assign a power bank to a machine and physical slot in inventory records
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BankAssignRequest' }
       responses:
-        '200': { description: Inventory assignment saved; no hardware command is sent }
+        '200':
+          description: Inventory assignment saved; no hardware command is sent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BankAssigned' }
+        '400': { description: Invalid serial number or slot number }
+        '404': { description: Power bank or machine not found }
         '409': { description: Slot already assigned }
   /api/v1/admin/battery-health:
     get:
