@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 059  
-**Last updated:** 2026-12-28 03:49 UTC
+**Status revision:** 060  
+**Last updated:** 2026-12-28 03:50:09 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1079,3 +1079,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/backup.py`, `backend/tests/test_backup.py`, `backend/README.md` on PR #64 branch; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** Cleanup implementation `55e5f1066dcaddbcb5ca9cc8ee1be9b13b4f3305`; failure test/current head `16075c0e322b3410d14252642b8b0fb39e928234`; scheduler documentation `32fc957e5ccc7f51783881a888de27cf1f2bf0f0`; PR #64. CI runs `52219480247`, `52219476581`, `52219429451`. PR comment ID `8138313622`.
 - **Progress impact:** No weighted area or overall completion increase. The restore safety defects and scheduler documentation gap are addressed in code/docs, but operational scheduler/alert configuration, final review, and merge remain unverified. Official overall remains 60.1%.
+
+## Session record — OpenAPI request/response schema contract expansion (revision 060)
+
+- **Task:** Extend Issue #55's first contract slice with required request-schema and representative response-schema assertions; synchronize the PR branch with current main before validating.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Expanded schema coverage and exact-head CI passed; draft PR #122 remains open. Issue #55 remains open for full-route observed behavior and remaining field-level conformance.
+- **Completion evidence:** Added OpenAPI component schemas for payment-placeholder payload, machine pricing, kiosk ads, admin overview, inventory list, and development webhook event. Marked Quote and Rental required response fields. Added JSON response content references for pricing, quote, rental, payment placeholder, kiosk ads, admin overview, inventory, and representative error responses. Added tests that verify QuoteRequest and RentalCreate required fields and bounds, webhook signature/body contract, response schema references, required response fields, and hardware-disabled invariants. Reconciled PR branch with current `main`: current main changes since PR base were limited to `JUICED_PROJECT_STATUS.md`; created a two-parent merge commit preserving the three PR files and latest main tree.
+- **Tests performed:** Reviewed PR #122 diff and current base/main comparison; ran exact-head backend workflow `52219682416` on `c7727e1451753aef20024021e80e76aded0b3947`; inspected every job step.
+- **Test results:** PyYAML install and full backend regression/OpenAPI contract test step passed; workflow `52219682416` completed SUCCESS on exact head `c7727e1451753aef20024021e80e76aded0b3947`. Prior main-synchronized head `418fbd5987416f61bde891dc60d947b7d7d0c510` also passed workflow `52219553421`. No production, payment, or physical tests were performed.
+- **Remaining dependencies:** Continue per-operation request/response field conformance and observed-status checks across the entire route set. Review AST extraction behavior as handler syntax evolves. Issue #55 must remain open until its full acceptance matrix is met.
+- **Physical testing required:** No. Documentation and automated tests only. No live Stripe action, credential provisioning, staging/production deployment, UART, serial write, hardware dispatch, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `.github/workflows/backend-tests.yml`, `backend/openapi.yaml`, and `backend/tests/test_openapi_contract.py` on PR #122 branch; this status file on `main`.
+- **Git commit / PR:** PR #122 head `c7727e1451753aef20024021e80e76aded0b3947`; main synchronization merge commit `418fbd5987416f61bde891dc60d947b7d7d0c510`; CI run `52219682416`.
+- **Progress impact:** No weighted area or overall completion increase. This is an open draft PR and a test/documentation increment, not a merged release or deployment. Official overall remains 60.1%; physical acceptance remains 0%.
