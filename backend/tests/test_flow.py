@@ -468,19 +468,26 @@ class FlowTests(unittest.TestCase):
 
 
     def test_inventory_reconciliation_records_missing_unexpected_and_duplicate_observations(self):
-        s,machine=req("/api/v1/admin/machines/register",{"public_code":"REC-ONLY-01","display_name":"Reconciliation Test"})
+        # Unique identifiers keep this integration test isolated when a developer
+        # reruns it against a persistent JUICED_DB instead of a fresh temp DB.
+        suffix=uuid.uuid4().hex[:10].upper()
+        machine_code=f"REC-{suffix}"
+        bank_a=f"REC-A-{suffix}"
+        bank_b=f"REC-B-{suffix}"
+        unexpected=f"REC-C-{suffix}"
+        s,machine=req("/api/v1/admin/machines/register",{"public_code":machine_code,"display_name":"Reconciliation Test"})
         self.assertEqual(s,201)
-        req("/api/v1/admin/banks/register",{"serial_number":"REC-A","model":"TP6000","machine_code":"REC-ONLY-01","slot_number":31})
-        req("/api/v1/admin/banks/register",{"serial_number":"REC-B","model":"TP6000","machine_code":"REC-ONLY-01","slot_number":32})
+        req("/api/v1/admin/banks/register",{"serial_number":bank_a,"model":"TP6000","machine_code":machine_code,"slot_number":31})
+        req("/api/v1/admin/banks/register",{"serial_number":bank_b,"model":"TP6000","machine_code":machine_code,"slot_number":32})
         s,result=req("/api/v1/admin/inventory/reconciliations",{
-            "machine_code":"REC-ONLY-01","actor_ref":"operator-1","reason":"Opening stock count",
-            "observed_serials":["REC-A","REC-A","REC-C"]
+            "machine_code":machine_code,"actor_ref":"operator-1","reason":"Opening stock count",
+            "observed_serials":[bank_a,bank_a,unexpected]
         })
         self.assertEqual(s,201)
         self.assertEqual(result["expected_count"],2)
         self.assertEqual(result["observed_count"],3)
         self.assertEqual(result["discrepancies"],{
-            "missing":["REC-B"],"unexpected":["REC-C"],"duplicate_observations":["REC-A"]
+            "missing":[bank_b],"unexpected":[unexpected],"duplicate_observations":[bank_a]
         })
         self.assertFalse(result["inventory_mutated"])
         s,history=req("/api/v1/admin/inventory/reconciliations")
@@ -488,7 +495,7 @@ class FlowTests(unittest.TestCase):
         self.assertTrue(any(x["reconciliation_id"]==result["reconciliation_id"] for x in history["items"]))
         s,inventory=req("/api/v1/admin/banks")
         self.assertEqual(s,200)
-        self.assertTrue(any(x["serial_number"]=="REC-B" and x["status"]=="available" for x in inventory["items"]))
+        self.assertTrue(any(x["serial_number"]==bank_b and x["status"]=="available" for x in inventory["items"]))
 
     def test_inventory_reconciliation_requires_operator_reason_and_bounded_serials(self):
         for payload in (
