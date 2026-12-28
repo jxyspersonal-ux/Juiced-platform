@@ -174,7 +174,7 @@ class OpenAPIContractTests(unittest.TestCase):
 
     def test_every_path_parameter_is_declared_and_required(self):
         for path, path_item in self.paths.items():
-            names = re.findall(r"\\{([^}]+)\\}", path)
+            names = re.findall(r"\{([^}]+)\}", path)
             for method, operation in path_item.items():
                 if method.lower() not in HTTP_METHODS:
                     continue
@@ -197,7 +197,7 @@ class OpenAPIContractTests(unittest.TestCase):
                 responses = operation.get("responses", {})
                 with self.subTest(method=method.upper(), path=path):
                     self.assertTrue(responses, "Operation must document its response statuses")
-                    self.assertTrue(all(re.fullmatch(r"\\d{3}", str(code)) for code in responses))
+                    self.assertTrue(all(re.fullmatch(r"\d{3}", str(code)) for code in responses))
 
     def test_customer_rental_contract_preserves_idempotency_and_placeholders(self):
         rental_create = self.paths["/api/v1/rentals"]["post"]
