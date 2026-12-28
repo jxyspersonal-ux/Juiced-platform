@@ -12,8 +12,19 @@
 <input name="id" placeholder="Machine ID" required><input name="name" placeholder="Machine name" required><input name="location_name" placeholder="Location name"><input name="station_did" placeholder="Station DIDINFO"><button type="submit">Add machine</button></form></section>
 <section class="panel"><h2>Create rental</h2><form id="rentalForm" class="auth">
 <input name="id" placeholder="Rental ID (8+ characters)" minlength="8" required><input name="machine_id" placeholder="Machine ID" required><select name="plan_id" id="rentalPlan" required><option value="">Loading server pricing…</option></select><select name="cable_type"><option value="3">3-in-1</option><option value="2">Micro + Lightning</option><option value="1">Lightning</option></select><button type="submit">Create rental</button></form></section>
-<section class="grid"><div class="stat"><small>Machines</small><strong id="machines">—</strong></div><div class="stat"><small>Total rentals</small><strong id="rentals">—</strong></div><div class="stat"><small>Gross collected (before Stripe fees)</small><strong id="revenue">—</strong></div><div class="stat"><small>Active rentals</small><strong id="active">—</strong></div></section>
-<section class="panel"><div class="row"><h2>Rental activity</h2><span class="muted">Latest 100 records</span></div><table><thead><tr><th>Rental</th><th>Machine</th><th>Amount</th><th>Payment</th><th>Rental status</th><th>Created</th><th>Action</th></tr></thead><tbody id="rentalRows"><tr><td colspan="7">Connect to load data.</td></tr></tbody></table></section>
+<section class="grid"><div class="stat"><small>Machines</small><strong id="machines">—</strong></div><div class="stat"><small>Total rentals</small><strong id="rentals">—</strong></div><div class="stat"><small>Gross collected</small><strong id="revenue">—</strong></div><div class="stat"><small>Actual Stripe fees</small><strong id="stripeFee">—</strong></div><div class="stat"><small>Venue commission (15% after fees)</small><strong id="locationCommission">—</strong></div><div class="stat"><small>JUICED net</small><strong id="juicedNet">—</strong></div><div class="stat"><small>Fees pending reconciliation</small><strong id="feePending">—</strong><small id="feePendingGross" class="muted">— gross</small></div><div class="stat"><small>Active rentals</small><strong id="active">—</strong></div></section>
+<section class="panel"><div class="row"><h2>Rental activity</h2><span class="muted">Latest 100 records</span></div><table><thead><tr><th>Rental</th><th>Machine</th><th>Gross</th><th>Stripe fee</th><th>Venue share</th><th>Balance transaction</th><th>Fee status</th><th>Payment</th><th>Rental status</th><th>Created</th><th>Action</th></tr></thead><tbody id="rentalRows"><tr><td colspan="11">Connect to load data.</td></tr></tbody></table></section>
+<section class="panel"><h2>Venue settlement report</h2>
+<form id="settlementForm" class="auth">
+<input id="settlementStart" type="datetime-local" aria-label="Start date and time">
+<input id="settlementEnd" type="datetime-local" aria-label="End date and time">
+<input id="settlementLocation" placeholder="Location name (optional)">
+<button type="submit">Load settlement report</button>
+</form>
+<p class="muted">Only rentals with verified Stripe BalanceTransaction fees are included in payable totals. Pending gross is shown separately.</p>
+<div id="settlementSummary" class="muted">Choose a date range and/or location to load a report.</div>
+<table><thead><tr><th>Location</th><th>Rentals</th><th>Gross</th><th>Stripe fees</th><th>Net after fees</th><th>Venue commission</th><th>JUICED net</th></tr></thead><tbody id="settlementRows"><tr><td colspan="7">No report loaded.</td></tr></tbody></table>
+</section>
 <section class="panel"><div class="row"><h2>Machines</h2><span class="muted">Station connectivity</span></div><table><thead><tr><th>Machine</th><th>Location</th><th>Station DID</th><th>Status</th><th>Heartbeat</th><th>Action</th></tr></thead><tbody id="machineRows"><tr><td colspan="6">Connect to load data.</td></tr></tbody></table></section>
 <section class="panel"><h2>Owner-controlled station credentials</h2>
 <p class="muted">Only your admin token can issue a station credential. Replacing it immediately revokes the previous token. The raw token is shown once and is not saved in this dashboard.</p>
@@ -32,11 +43,32 @@ async function refresh(){if(!token){el("message").textContent="Enter admin token
 const result=await Promise.all([api("/api/v1/admin/summary"),api("/api/v1/admin/rentals?limit=100"),api("/api/v1/admin/machines"),api("/api/v1/admin/batteries")]);
 const summary=result[0],rentals=result[1],machines=result[2],batteries=result[3];
 el("machines").textContent=summary.machines;el("rentals").textContent=summary.rentals_total;
-el("revenue").textContent=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(summary.revenue_minor/100);
+const money=minor=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format((minor||0)/100);
+el("revenue").textContent=money(summary.revenue_minor);
+el("stripeFee").textContent=money(summary.stripe_fee_minor);
+el("locationCommission").textContent=money(summary.location_commission_minor);
+el("juicedNet").textContent=money(summary.juiced_net_minor);
+el("feePending").textContent=summary.fee_reconciliation_pending_count||0;
+el("feePendingGross").textContent=money(summary.fee_reconciliation_pending_gross_minor)+" gross pending";
 el("active").textContent=summary.rentals_by_status.active||0;
-el("rentalRows").innerHTML=rentals.map(r=>"<tr><td>"+esc(r.id)+"</td><td>"+esc(r.machine_id)+"</td><td>"+(r.amount_minor/100).toFixed(2)+" "+esc(r.currency.toUpperCase())+"</td><td><span class='pill'>"+esc(r.payment_status)+"</span></td><td><span class='pill'>"+esc(r.status)+"</span></td><td>"+esc(r.created_at||"")+"</td><td>"+(r.payment_status==="succeeded"&&!r.dispense_confirmed&&!r.dispense_requested_at?"<button class='secondary' data-dispense='"+esc(r.id)+"'>Request dispense</button>":"—")+"</td></tr>").join("")||"<tr><td colspan='7'>No rentals yet.</td></tr>";
+el("rentalRows").innerHTML=rentals.map(r=>"<tr><td>"+esc(r.id)+"</td><td>"+esc(r.machine_id)+"</td><td>"+money(r.amount_minor)+"</td><td>"+(r.stripe_fee_minor==null?"—":money(r.stripe_fee_minor))+"</td><td>"+(r.location_commission_minor==null?"—":money(r.location_commission_minor))+"</td><td>"+esc(r.stripe_balance_transaction_id||"—")+"</td><td><span class='pill'>"+esc(r.fee_reconciliation_status||"pending")+"</span></td><td><span class='pill'>"+esc(r.payment_status)+"</span></td><td><span class='pill'>"+esc(r.status)+"</span></td><td>"+esc(r.created_at||"")+"</td><td>"+(r.payment_status==="succeeded"&&r.fee_reconciliation_status!=="reconciled"?"<button class='secondary' data-fee='"+esc(r.id)+"'>Reconcile fee</button> ":"")+(r.payment_status==="succeeded"&&!r.dispense_confirmed&&!r.dispense_requested_at?"<button class='secondary' data-dispense='"+esc(r.id)+"'>Request dispense</button>":"")+"</td></tr>").join("")||"<tr><td colspan='11'>No rentals yet.</td></tr>";
 el("machineRows").innerHTML=machines.map(m=>"<tr><td>"+esc(m.name)+" ("+esc(m.id)+")</td><td>"+esc(m.location_name)+"</td><td>"+esc(m.station_did||"Not mapped")+"</td><td>"+esc(m.status)+"</td><td>"+esc(m.last_heartbeat_at||"Never")+"</td><td>"+(m.station_did?"<button class='secondary' data-query='"+esc(m.id)+"'>Query station</button> <button class='secondary' data-credential='"+esc(m.id)+"'>Issue / rotate token</button>":"Map station DID first")+"</td></tr>").join("")||"<tr><td colspan='6'>No machines registered.</td></tr>";
 el("batteryRows").innerHTML=batteries.map(b=>"<tr><td>"+esc(b.id)+"</td><td>"+esc(b.machine_id)+"</td><td>"+esc(b.station_did)+"</td><td>"+esc(b.slot_number??"—")+"</td><td><span class='pill'>"+esc(b.status)+"</span></td><td>"+esc(b.last_rental_id||"—")+"</td><td>"+esc(b.last_seen_at||"—")+"</td></tr>").join("")||"<tr><td colspan='7'>No battery IDs have been reported by a station yet.</td></tr>";
+el("settlementForm").onsubmit=async event=>{
+ event.preventDefault();
+ try{
+  const params=new URLSearchParams();
+  const start=el("settlementStart").value,end=el("settlementEnd").value,location=el("settlementLocation").value.trim();
+  if(Boolean(start)!==Boolean(end))throw Error("Enter both start and end dates, or leave both blank.");
+  if(start){params.set("start",new Date(start).toISOString());params.set("end",new Date(end).toISOString())}
+  if(location)params.set("location_name",location);
+  const report=await api("/api/v1/admin/settlements?"+params.toString());
+  const money=minor=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format((minor||0)/100);
+  el("settlementRows").innerHTML=report.locations.map(x=>"<tr><td>"+esc(x.location_name)+"</td><td>"+x.rental_count+"</td><td>"+money(x.gross_minor)+"</td><td>"+money(x.stripe_fee_minor)+"</td><td>"+money(x.net_after_stripe_minor)+"</td><td>"+money(x.location_commission_minor)+"</td><td>"+money(x.juiced_net_minor)+"</td></tr>").join("")||"<tr><td colspan='7'>No reconciled rentals in this range.</td></tr>";
+  el("settlementSummary").textContent=report.pending_fee_rental_count+" rentals pending fee reconciliation · "+money(report.pending_fee_gross_minor)+" gross not yet included in venue totals.";
+ }catch(e){el("settlementSummary").textContent=e.message}
+};
+document.querySelectorAll("[data-fee]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{const x=await post("/api/v1/admin/rentals/"+encodeURIComponent(b.dataset.fee)+"/reconcile-fees",{});el("message").textContent=x.status==="reconciled"?"Actual Stripe fee reconciled.":"Stripe fee is not available yet; it remains pending.";refresh()}catch(e){el("message").textContent=e.message}finally{b.disabled=false}});
 document.querySelectorAll("[data-dispense]").forEach(b=>b.onclick=async()=>{try{const x=await post("/api/v1/admin/rentals/"+encodeURIComponent(b.dataset.dispense)+"/dispense",{});el("message").textContent=x.message;refresh()}catch(e){el("message").textContent=e.message}});
 document.querySelectorAll("[data-query]").forEach(b=>b.onclick=async()=>{try{const x=await post("/api/v1/admin/vendor/query/"+encodeURIComponent(b.dataset.query),{});el("message").textContent=x.message}catch(e){el("message").textContent=e.message}});
 document.querySelectorAll("[data-credential]").forEach(b=>b.onclick=async()=>{
