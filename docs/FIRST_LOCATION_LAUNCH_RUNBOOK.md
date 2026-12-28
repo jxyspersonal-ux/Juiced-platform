@@ -12,6 +12,7 @@ A location is not ready to accept customers until every applicable gate below is
 - [ ] HTTPS is active and the kiosk can reach the configured API without certificate or cleartext-traffic exceptions.
 - [ ] A unique station/payment-device credential is provisioned for this machine; no shared demo token is used.
 - [ ] Stripe Terminal test-mode location and Reader M2 registration are confirmed for the test.
+- [ ] Actual Stripe fee and venue commission reconciliation is implemented and tested before promising or reporting venue commission balances (Issue #18). Until then, treat venue commission as not reconciled.
 - [ ] A sandbox payment succeeds and the backend independently verifies the signed webhook and matching rental, machine, amount, currency, and PaymentIntent.
 - [ ] Duplicate webhook delivery and interrupted/retried requests do not create duplicate payments or rentals.
 - [ ] The customer kiosk displays only server-provided active rental plans and totals.
@@ -133,6 +134,7 @@ Rollback means disabling customer checkout or returning to the last known-good s
 | HTTPS + staging database |  |  |  | Pending |
 | Station credential |  |  |  | Pending |
 | Stripe Terminal sandbox |  |  |  | Pending |
+| Actual Stripe fee + venue commission reconciliation (Issue #18) |  |  |  | Pending / launch blocker |
 | Rental/webhook idempotency |  |  |  | Pending |
 | Kiosk + dashboard acceptance |  |  |  | Pending |
 | Venue installation inspection |  |  |  | Pending |
