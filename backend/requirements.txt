@@ -1,1 +1,6 @@
-# Standard library only; Python 3.10+
+# Bounded content validation for owner-uploaded campaign media.
+Pillow>=11.0,<13.0
+pypdf>=5.0,<7.0
+
+# Video validation uses the ffprobe executable from FFmpeg. Install it in the
+# runtime image and keep JUICED_FFPROBE_PATH pointed at the trusted binary.
