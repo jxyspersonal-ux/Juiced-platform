@@ -1,0 +1,29 @@
+name: Legacy backend tests
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/legacy-backend-tests.yml"
+  push:
+    branches: [main, "fix/**"]
+    paths:
+      - "backend/**"
+      - ".github/workflows/legacy-backend-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run legacy backend unit and HTTP flow tests
+        run: python -m unittest discover -s backend/tests -p "test_*.py" -v
