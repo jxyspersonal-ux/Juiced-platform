@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 008  
+**Status revision:** 009  
 **Last updated:** 2026-12-28 03:36 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -204,3 +204,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/tests/test_health_readiness.py` on branch `feat/api-readiness-probes-current`; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** Test fix commit `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9`; existing PR #114. Coordination diagnosis posted as PR comment ID `8138038408`.
 - **Progress impact:** No area or overall completion increase until exact-head CI passes and integration is reviewed. Official overall remains 60.1%.
+
+
+## Session record — exact-head CI refresh and task-ownership audit (revision 009)
+
+- **Task:** Refresh the canonical project status, verify the readiness-test repair on its exact PR head, and reconcile active Android CI and remaining unclaimed work.
+- **Responsible area:** Project coordination / cross-workstream verification; backend/API and Android/QA evidence review.
+- **Status:** Completed audit. No duplicate implementation branch opened.
+- **Completion evidence:** Re-fetched canonical status from `main` at blob SHA `1ab10c4ad7eef62cb37299a1d1f7d1a469d5c69a`; prior record 008 had been committed and the header was revision 008. Reconciled open PRs/issues and current exact-head Actions runs. PR #114 advanced to head `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9`; PR #116 remains at `1751cbffc758f0ab821d00a31282dad8358ec702`; PR #107 remains at `293a4287aced8521c3183581fd3884bc99a48db2`. PR #116's existing review finding about incomplete IV/ciphertext preference pairs remains outstanding; its author has not yet added a follow-up commit or response.
+- **Tests performed:** Refreshed canonical file, open PRs/issues, PR metadata and changed-file patches; fetched exact-head workflow runs and job steps for PRs #114, #116, and #107; reviewed PR #116 review state.
+- **Test results:** PR #114 backend run `52217851871` passed on exact head `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9`, including backend tests, real HTTP station API smoke test, backend container build, and Docker Compose validation. PR #116 Android run `52217683752` remains in progress after successful APK build and TS58 protocol unit tests; emulator smoke test is running. PR #107 Android run `52216827133` remains in progress after successful APK build and TS58 protocol unit tests; emulator smoke test is running. PR #2 exact head `bf53a11a48f09c5e5ddc5318f8232e5221ecef58` retains backend success and Android workflow skipped; do not report the skipped Android run as a pass.
+- **Remaining dependencies:** Await exact-head emulator CI for PRs #116 and #107. PR #116 author should address the partial-record cleanup finding and add IV-only/ciphertext-only instrumentation tests. Issue #49 remains blocked on a reviewed station-authenticated event ingestion and campaign-targeting data contract; do not start a parallel implementation. Render staging service selection/deployment remains subject to explicit operator approval. Other integration workstreams remain covered by active PRs; no separate unclaimed implementation task was selected in this audit.
+- **Physical testing required:** No for this audit. Physical battery testing remains NO-GO; no serial writes, battery release, live Stripe charges, production deployment, or staging deployment were performed.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Canonical status update on `main`; verify commit SHA and resulting file content after update.
+- **Progress impact:** No completion increase. Official weighted completion remains 60.1%; physical acceptance remains 0%.
