@@ -446,15 +446,18 @@ class FlowTests(unittest.TestCase):
         status, body = req('/api/v1/rentals/quote', {'machine_id':mid,'duration_minutes':30})
         self.assertEqual(status,409)
         self.assertIn('ambiguous',body['error'])
+        with app.db() as c:
+            c.execute("DELETE FROM pricing_rules WHERE machine_id=? AND currency='EUR'",(mid,))
+            c.commit()
 
     def test_pricing_create_updates_single_usd_rule_for_duration(self):
-        status, first = req('/api/v1/admin/pricing', {'machine_code':'TEST-01','duration_minutes':30,'amount_minor':650,'currency':'USD'})
+        status, first = req('/api/v1/admin/pricing', {'machine_code':'TEST-01','duration_minutes':75,'amount_minor':650,'currency':'USD'})
         self.assertEqual(status,200)
-        status, second = req('/api/v1/admin/pricing', {'machine_code':'TEST-01','duration_minutes':30,'amount_minor':675,'currency':'USD'})
+        status, second = req('/api/v1/admin/pricing', {'machine_code':'TEST-01','duration_minutes':75,'amount_minor':675,'currency':'USD'})
         self.assertEqual(status,200)
         self.assertEqual(first['pricing_rule_id'],second['pricing_rule_id'])
         with app.db() as c:
-            rows=c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=30 AND active=1",(mid,)).fetchall()
+            rows=c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=75 AND active=1",(mid,)).fetchall()
         self.assertEqual(len(rows),1)
 
     def test_pricing_can_be_edited_and_deleted(self):
