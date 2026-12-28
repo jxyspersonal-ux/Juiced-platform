@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 007  
-**Last updated:** 2026-12-28 03:34 UTC
+**Status revision:** 008  
+**Last updated:** 2026-12-28 03:36 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -50,7 +50,7 @@ GitHub is the shared auditable coordination surface. The linked repository does 
 | Explicit TS58 API target | PR #108 | Current head observed: `6dadd80f0063e7fa82c3e58365791842e1e8a0bb`; Android CI run `52216653134` passed. |
 | Stripe M2 physical reader selection | PR #111 | Current head observed: `208abeef79799c697bd8b7578bf004d2ecb91467`; checkpoint reports Android CI passed. |
 | M2 discovery UI safety tests | PR #107 | Current head observed: `293a4287aced8521c3183581fd3884bc99a48db2`; Android CI run `52216827133` was queued at the latest check. |
-| API liveness/readiness | PR #114 | Current head CI failed: 61 passed, 1 failed. Failure: test_readiness_passes_when_database_and_required_schema_are_available expected 200 but received 503 with SQLite sqlite:// under TestClient thread handling. The PR remains active; do not duplicate its implementation. Owner should inspect the readiness function and test-engine threading before changing expected behavior. |
+| API liveness/readiness | PR #114 | Fixed the success-path test fixture in commit `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9` by matching the existing in-memory SQLite test setup (`check_same_thread=False`, `StaticPool`). Production readiness behavior was not changed. Exact-head workflow `52217851871` is queued; do not count as passed until it completes. |
 | Android Keystore station credential storage tests | PR #116 | Current head `1751cbffc758f0ab821d00a31282dad8358ec702`; Android instrumentation run `52217683752` is queued. Tests cover save/load round-trip, absence of plaintext in preferences, clearing ciphertext/key, corrupted-state fail-closed cleanup, and blank-token rejection. Do not count as passed until exact-head CI completes. |
 | Customer kiosk shell / checkout recovery / UI tests | PRs #85/#86/#77 | Existing active work; do not duplicate. |
 | Station-bound Stripe integration and tests | PRs #99/#100/#103 | Stacked/overlapping work; reconcile before merge or new implementation. |
@@ -189,3 +189,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** No runtime files changed by this review; reviewed `android-kiosk/app/src/androidTest/java/com/juiced/payments/security/DeviceCredentialStoreTest.kt` and `android-kiosk/app/src/main/java/com/juiced/payments/security/DeviceCredentialStore.kt`.
 - **Git commit / PR:** Review comment on draft PR #116: https://github.com/jxyspersonal-ux/Juiced-platform/pull/116 (review ID `6525647105`). Status-file update committed separately to `main`.
 - **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; PR #116 CI is still pending.
+
+
+## Session record — PR #114 readiness test fixture repair (revision 008)
+
+- **Task:** Diagnose and repair the exact-head backend CI failure in the active API liveness/readiness PR.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Test-only fix committed to the existing PR branch; exact-head CI queued.
+- **Completion evidence:** Inspected PR #114 head `4eac04e7d867026a17013c15d269e0133c2b0d77`, the failing workflow job log, `backend/tests/test_health_readiness.py`, and `backend/app/main.py`. The only failure was the readiness success-path test using a default in-memory SQLite engine across the TestClient worker-thread boundary. The same test file's incomplete-schema case already used `check_same_thread=False` and `StaticPool`.
+- **Tests performed:** Read exact workflow run `52217276268` and job log `161474748289`; reviewed test and production route source; changed only the test engine fixture to use the already-established thread-safe in-memory SQLite configuration.
+- **Test results:** Prior exact-head run: 61 passed, 1 failed. Fix committed as `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9`. New exact-head Backend tests workflow `52217851871` is queued; no pass is claimed.
+- **Remaining dependencies:** Await workflow `52217851871`. If it passes, review the full job result; if it fails, inspect the new log before making further changes. PR #114 remains draft.
+- **Physical testing required:** No. No production route behavior, payments, hardware, serial access, or deployment changed. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/tests/test_health_readiness.py` on branch `feat/api-readiness-probes-current`; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Test fix commit `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9`; existing PR #114. Coordination diagnosis posted as PR comment ID `8138038408`.
+- **Progress impact:** No area or overall completion increase until exact-head CI passes and integration is reviewed. Official overall remains 60.1%.
