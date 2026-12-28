@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 055  
-**Last updated:** 2026-12-28 03:47 UTC
+**Status revision:** 056  
+**Last updated:** 2026-12-28 03:48 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1020,3 +1020,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/backup.py` and `backend/tests/test_backup.py` on PR #64 branch; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** Implementation `05281c46e46219233786f6479277c5a0e1764b88`; test/current head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`; PR #64. CI runs `52219261176` and `52219264882`. Verification comment ID `8138269268`.
 - **Progress impact:** No weighted area or overall percentage increase. This closes one code-level acceptance defect, but PR remains unmerged and the scheduler/alert prerequisite is unresolved. Official overall remains 60.1%.
+
+
+## Session record — PR #122 OpenAPI contract assertion review (revision 056)
+
+- **Task:** Independently review the new OpenAPI route/security conformance tests against the PR's stated acceptance claims.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Review finding posted on the existing draft PR; no duplicate branch or runtime code change created.
+- **Completion evidence:** Inspected the complete `backend/tests/test_openapi_contract.py`, `backend/openapi.yaml`, `backend/app.py`, and workflow definition on branch `test/openapi-route-contract-conformance`. The test suite currently has four test methods: implemented/documented route inventory in both directions, AdminBearer placement, and generic Error schema shape. The PR description additionally claims validation of required path parameters, response status-code shape, the customer rental `Idempotency-Key` header, and payment/return placeholder response semantics, but no assertions for those properties are present in the inspected test file.
+- **Tests performed:** Read-only source and test inspection. No local test execution or CI pass claimed; the PR head SHA/workflow result was not available from the branch/file inspection performed in this session.
+- **Test results:** No test result claimed. Posted review comment `8138287916` requesting assertions for the claimed contract properties or correction of the PR description.
+- **Remaining dependencies:** PR owner should add focused tests for templated path parameters, response status-code shapes, idempotency header contract, and placeholder status codes, or narrow the stated validation scope; then run backend CI on the exact PR head.
+- **Physical testing required:** No. Documentation/test-only review; no payments, deployment, serial access, hardware dispatch, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment `8138287916` on PR #122; canonical status update on `main`.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; contract coverage claims are not considered verified until assertions and exact-head CI are present.
