@@ -178,7 +178,7 @@ class DashboardBrowserSecurityTests(unittest.TestCase):
         elif path == "/api/v1/admin/reports":
             data = {
                 "totals": {"rental_count": 0, "paid_rental_count": 0, "gross_minor": 0},
-                "locations": [{"name": "=HYPERLINK(""https://example.invalid"")", "rental_count": 1, "gross_minor": 100}],
+                "locations": [{"name": '=HYPERLINK("https://example.invalid")', "rental_count": 1, "gross_minor": 100}],
             }
         elif path == "/api/v1/admin/maintenance":
             data = {"items": [{
