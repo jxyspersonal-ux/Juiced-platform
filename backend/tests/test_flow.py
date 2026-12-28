@@ -466,4 +466,80 @@ class FlowTests(unittest.TestCase):
         bank=next(x for x in b['items'] if x['serial_number']=='BANK-HEALTH-01')
         self.assertEqual(bank['battery_percent'],78); self.assertEqual(bank['battery_health_percent'],93); self.assertEqual(bank['health_status'],'good')
 
+
+    def test_pricing_rejects_non_usd_and_lowercase_currency_codes(self):
+        for currency in ("ABC", "EUR", "usd", "eur", "Usd"):
+            status, body = req("/api/v1/admin/pricing", {
+                "machine_code": "TEST-01",
+                "duration_minutes": 77,
+                "amount_minor": 500,
+                "currency": currency,
+            })
+            self.assertEqual(status, 400, (currency, body))
+        with app.db() as c:
+            count = c.execute("SELECT COUNT(*) FROM pricing_rules WHERE machine_id=(SELECT id FROM machines WHERE public_code='TEST-01') AND duration_minutes=77").fetchone()[0]
+        self.assertEqual(count, 0)
+
+    def test_pricing_rejects_currency_collision_and_quote_ambiguity(self):
+        with app.db() as c:
+            machine_id = c.execute("SELECT id FROM machines WHERE public_code='TEST-01'").fetchone()[0]
+            c.execute("INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency,active) VALUES(?,?,?,?,?,1)",
+                      ("legacy-eur-pricing", machine_id, 80, 700, "EUR"))
+            c.execute("INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency,active) VALUES(?,?,?,?,?,1)",
+                      ("ambiguous-usd-1", machine_id, 95, 900, "USD"))
+            c.execute("INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency,active) VALUES(?,?,?,?,?,1)",
+                      ("ambiguous-usd-2", machine_id, 95, 950, "USD"))
+            c.commit()
+        status, body = req("/api/v1/admin/pricing", {
+            "machine_code": "TEST-01", "duration_minutes": 80, "amount_minor": 800, "currency": "USD"
+        })
+        self.assertEqual(status, 409, body)
+        status, body = req("/api/v1/rentals/quote", {
+            "machine_id": app.db.__globals__["DB_PATH"].name if False else self._test_machine_id(),
+            "duration_minutes": 95
+        })
+        self.assertEqual(status, 409, body)
+
+    def _test_machine_id(self):
+        with app.db() as c:
+            return c.execute("SELECT id FROM machines WHERE public_code='TEST-01'").fetchone()[0]
+
+    def test_financial_aggregates_never_add_unlike_currency_minor_units(self):
+        baseline_status, baseline_overview = req("/api/v1/admin/overview")
+        self.assertEqual(baseline_status, 200)
+        baseline_report_status, baseline_report = req("/api/v1/admin/reports")
+        self.assertEqual(baseline_report_status, 200)
+        with app.db() as c:
+            machine_id = c.execute("SELECT id FROM machines WHERE public_code='TEST-01'").fetchone()[0]
+            location_id = c.execute("SELECT location_id FROM machines WHERE id=?", (machine_id,)).fetchone()[0]
+            c.execute("INSERT INTO customers(id,customer_ref,display_name,created_at) VALUES(?,?,?,?)",
+                      ("currency-test-customer", "currency-test-customer", "Currency Test", app.now()))
+            c.execute("INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency,active) VALUES(?,?,?,?,?,1)",
+                      ("currency-test-eur-rule", machine_id, 111, 1400, "EUR"))
+            c.execute("INSERT INTO quotes VALUES(?,?,?,?,?,?,?,0)",
+                      ("currency-test-usd-quote", machine_id, "test-pricing", 30, 600, "USD", app.now()))
+            c.execute("INSERT INTO quotes VALUES(?,?,?,?,?,?,?,0)",
+                      ("currency-test-eur-quote", machine_id, "currency-test-eur-rule", 111, 1400, "EUR", app.now()))
+            c.execute("INSERT INTO rentals VALUES(?,?,?,?,?,?,?,?,?,?,NULL,NULL)",
+                      ("currency-test-usd-rental", "currency-test-customer", machine_id, "currency-test-usd-quote", "paid", 600, "USD", 30, "currency-test-usd-key", app.now()))
+            c.execute("INSERT INTO rentals VALUES(?,?,?,?,?,?,?,?,?,?,NULL,NULL)",
+                      ("currency-test-eur-rental", "currency-test-customer", machine_id, "currency-test-eur-quote", "paid", 1400, "EUR", 111, "currency-test-eur-key", app.now()))
+            c.commit()
+        status, overview = req("/api/v1/admin/overview")
+        self.assertEqual(status, 200)
+        self.assertEqual(overview["gross_minor"] - baseline_overview["gross_minor"], 600)
+        self.assertEqual(overview["gross_by_currency"], sorted(overview["gross_by_currency"], key=lambda x: x["currency"]))
+        self.assertEqual({x["currency"]: x["gross_minor"] for x in overview["gross_by_currency"]}["EUR"], 1400)
+        status, report = req("/api/v1/admin/reports")
+        self.assertEqual(status, 200)
+        self.assertEqual(report["totals"]["gross_minor"] - baseline_report["totals"]["gross_minor"], 600)
+        self.assertEqual(report["totals"]["non_usd_paid_rentals"] - baseline_report["totals"].get("non_usd_paid_rentals", 0), 1)
+        location = next(x for x in report["locations"] if x["location_id"] == location_id)
+        self.assertEqual(location["gross_minor"], 600)
+        customer_status, customers = req("/api/v1/admin/customers")
+        self.assertEqual(customer_status, 200)
+        customer = next(x for x in customers["items"] if x["customer_ref"] == "currency-test-customer")
+        self.assertEqual(customer["spend_minor"], 600)
+        self.assertEqual(customer["non_usd_paid_rentals"], 1)
+
 if __name__=="__main__": unittest.main()
