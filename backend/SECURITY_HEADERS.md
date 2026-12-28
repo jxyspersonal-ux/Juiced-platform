@@ -17,13 +17,13 @@ HSTS is intentionally not emitted by the application. Configure it only at the H
 The current dashboard and kiosk HTML contain inline JavaScript and CSS and do not declare external script/style/font dependencies in their static markup. Kiosk campaign creatives may be served from same-origin uploaded assets or HTTPS creative URLs. The initial report-only policy therefore:
 
 - defaults resources to same origin;
-- permits inline script/style temporarily so existing pages continue to operate while violations are inventoried;
+- reports existing inline script/style blocks as violations; because the header is report-only, those blocks continue to execute during inventory;
 - permits HTTPS images and media for remote campaign creatives, plus local/data/blob media sources;
 - limits API connections, fonts, and forms to same origin (with data fonts allowed);
 - denies object/embed, nested frames, and framing by every origin;
 - does not allow remote script or stylesheet origins.
 
-The temporary `'unsafe-inline'` allowances are not an acceptable final enforcement posture. Replace inline scripts/styles with nonces or stable hashes, or move them to same-origin assets, before enforcing a restrictive policy. Do not add broad remote script origins to make violations disappear.
+The inline script/style violations are expected during this report-only phase. Replace inline scripts/styles with nonces or stable hashes, or move them to same-origin assets, before enforcing a restrictive policy. Do not add broad remote script origins to make violations disappear.
 
 ## Rollout gates
 
