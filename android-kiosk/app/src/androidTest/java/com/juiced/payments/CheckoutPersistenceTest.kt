@@ -69,10 +69,11 @@ class CheckoutPersistenceTest {
             val createBody = createRequest!!.body.readUtf8()
             val createKey = createRequest.getHeader("Idempotency-Key")
             assertNotNull(createKey)
-            val rentalId = org.json.JSONObject(createBody).getString("id")
+            val requestRentalId = org.json.JSONObject(createBody).getString("id")
             val prefs = preferences(scenario)
             assertEquals("payment_pending", prefs.getString("checkout_state", null))
-            assertEquals(rentalId, prefs.getString("rental_id", null))
+            assertEquals(requestRentalId, prefs.getString("request_rental_id", null))
+            assertEquals("rental-persist-active-001", prefs.getString("rental_id", null))
             assertEquals("30_minutes", prefs.getString("plan_id", null))
             assertEquals(createKey, prefs.getString("idempotency_key", null))
 
@@ -148,6 +149,7 @@ class CheckoutPersistenceTest {
     fun appRestartRestoresPendingCheckoutAndKeepsPaymentRetryAvailable() {
         val firstScenario = launchVerifiedActivity(clearPreferences = true)
         var savedKey = ""
+        var savedRequestRentalId = ""
         var savedRentalId = ""
         try {
             loadCatalog(firstScenario, expectPending = false)
@@ -156,9 +158,12 @@ class CheckoutPersistenceTest {
             waitForStatus("Rental created: rental-persist-restart-001")
             val createRequest = server.takeRequest(5, TimeUnit.SECONDS)!!
             savedKey = createRequest.getHeader("Idempotency-Key")!!
-            savedRentalId = org.json.JSONObject(createRequest.body.readUtf8()).getString("id")
+            savedRequestRentalId = org.json.JSONObject(createRequest.body.readUtf8()).getString("id")
+            savedRentalId = "rental-persist-restart-001"
             val prefs = preferences(firstScenario)
             assertEquals("payment_pending", prefs.getString("checkout_state", null))
+            assertEquals(savedRequestRentalId, prefs.getString("request_rental_id", null))
+            assertEquals(savedRentalId, prefs.getString("rental_id", null))
         } finally {
             firstScenario.close()
         }
@@ -168,6 +173,7 @@ class CheckoutPersistenceTest {
             loadCatalog(restarted, expectPending = true)
             val prefs = preferences(restarted)
             assertEquals(savedKey, prefs.getString("idempotency_key", null))
+            assertEquals(savedRequestRentalId, prefs.getString("request_rental_id", null))
             assertEquals(savedRentalId, prefs.getString("rental_id", null))
             onActivity(restarted) { activity ->
                 assertEquals(savedRentalId, input(activity, "Existing JUICED rental ID").text.toString())
