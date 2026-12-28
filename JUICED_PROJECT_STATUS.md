@@ -620,3 +620,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Canonical status reconciliation commit on `main`, revision 032.
 - **Progress impact:** Official weighted completion remains 60.1%. No engineering progress is inferred from status-file commits.
+
+## Session record — PR #117 exact-head CI failure and SQLite primary-key fix (revision 027)
+
+- **Task:** Diagnose the failed exact-head backend CI for the customer-rental migration preflight and verify the follow-up fix.
+- **Responsible area:** Backend & API; QA & security; database migration readiness.
+- **Status:** Failure diagnosed; PR owner pushed a focused fix; rerun is in progress.
+- **Completion evidence:** Backend workflow `52218431119` failed on PR #117 head `9e80b49a19fc1adf22fb31b6c83c5117d6b93449`: 91 passed, 2 failed. Both failures arose because SQLAlchemy's SQLite inspector reports `id INTEGER PRIMARY KEY` as nullable; the preflight incorrectly included `id` in its explicit NOT NULL check. Review comment `8138161941` documented the failure and requested primary-key-aware handling. Refreshed PR #117 and confirmed owner commit `5082ff501a96a04a8634f624c450929af6ed41ef` now separates `REQUIRED_NOT_NULL_COLUMNS` from `REQUIRED_PRIMARY_KEY_COLUMNS`, validates the primary-key definition independently, and keeps explicit NOT NULL checks for the non-PK fields.
+- **Tests performed:** Fetched exact-head workflow/job logs for failed run `52218431119`; reviewed current PR #117 patch and current exact-head workflow state.
+- **Test results:** Failed run `52218431119`: 91 passed, 2 failed, both in preflight SQLite schema tests. Follow-up exact-head workflow `52218561913` on commit `5082ff501a96a04a8634f624c450929af6ed41ef` is in progress; no pass is claimed yet.
+- **Remaining dependencies:** Await workflow `52218561913`; if green, re-check combined-base compatibility with PRs #25 and #27 and complete Issue #20 review before any issue closure or deployment. Do not apply migration 0007 to a deployed database.
+- **Physical testing required:** No. CI diagnosis and source review only. No database migration execution, deployment, Stripe call, UART access, serial write, hardware dispatch, or physical battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session; PR owner changed `backend/scripts/check_customer_rental_idempotency_migration.py` on the existing PR #117 branch.
+- **Git commit / PR:** Review comment `8138161941` on PR #117; owner fix commit `5082ff501a96a04a8634f624c450929af6ed41ef`; canonical status update committed to `main`, revision 027.
+- **Progress impact:** No weighted completion increase while exact-head CI and combined integration review remain pending. Official overall remains 60.1%; physical acceptance remains 0%.
