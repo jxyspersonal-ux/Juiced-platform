@@ -411,3 +411,19 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** No runtime files changed by this review; inspected `backend/app/rate_limit.py`, `backend/app/main.py`, `backend/app/models.py`, `backend/migrations/0009_public_rental_rate_limits.sql`, and `backend/tests/test_rate_limit.py`.
 - **Git commit / PR:** Review comment ID `6525671553` on draft PR #72: https://github.com/jxyspersonal-ux/Juiced-platform/pull/72. Canonical status update committed separately to `main`.
 - **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; this is a review finding, not an implemented or verified fix.
+
+
+## Session record — PR #117 migration-preflight semantic index review (revision 018)
+
+- **Task:** Independently review the new customer-rental migration preflight and reconcile its schema expectations with the existing migration 0007 DDL.
+- **Responsible area:** Backend & API; QA & security; database migration readiness.
+- **Status:** Review finding submitted to the existing draft PR; no duplicate branch or database mutation.
+- **Completion evidence:** Re-fetched canonical status from `main` at blob `7bc21eba29757088763cc1e1fec55e6d5a201028`, revision 017. Inspected PR #117 exact head `882419bfead9cbd90df1bffabbfc7888a42247bb`, its preflight script/tests/README, and PR #27's migration 0007 DDL at head `432272dacf07b5f70129a89d454a29acd2828914`. Confirmed the preflight's expected station/idempotency unique constraint and lookup index names align with the migration. Identified a semantic validation gap: the script checks lookup-index names only, not that the station index actually indexes `station_did` and the rental index actually indexes `rental_id`; a wrongly defined same-name index would pass readiness.
+- **Tests performed:** Read-only comparison of PR #117 preflight and regression tests against PR #27 migration 0007 SQL; checked PR #117 exact-head workflow run `52218204416` and PR #116 run `52218021039`.
+- **Test results:** PR #117 run `52218204416` is in progress on exact head `882419bfead9cbd90df1bffabbfc7888a42247bb`; Python setup was in progress at last check. PR #116 run `52218021039` remains in progress on exact head `5760c8175444507976139f2009b4c79506f13b36`, with Android emulator smoke test in progress. No new test pass is claimed in this review.
+- **Review finding:** Submitted review ID `6525670166` on PR #117, requesting per-index column validation and a regression test where expected index names point to incorrect columns. This is a review-only change; no code was altered.
+- **Remaining dependencies:** Await PR #117 exact-head CI and resolution of the semantic index-validation comment. Review PR #25 station-isolation and PR #27 migration-parity branches together with the full issue #20 criteria before closure. PR #116 exact-head Android CI remains pending. PR #84's previously reported unencoded `toggleLocation(id)` URL path remains unaddressed on its current head; do not duplicate the existing review thread.
+- **Physical testing required:** No. No database migration or preflight against a deployed database, no production/staging deployment, no Stripe payment, no UART access, no serial write, and no battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session.
+- **Git commit / PR:** Review comment on PR #117 (ID `6525670166`); canonical status update committed separately to `main`.
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1%; physical acceptance remains 0%.
