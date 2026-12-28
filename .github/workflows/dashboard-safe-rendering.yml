@@ -7,6 +7,7 @@ on:
     paths:
       - backend/dashboard.html
       - backend/tests/test_dashboard_safe_rendering.py
+      - backend/tests/test_dashboard_browser_security.py
       - .github/workflows/dashboard-safe-rendering.yml
 jobs:
   dashboard-safe-rendering:
@@ -18,5 +19,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run dashboard safe-rendering regression tests
-        run: python -m unittest backend/tests/test_dashboard_safe_rendering.py
+      - name: Install Chromium browser test dependency
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium
+      - name: Run dashboard safe-rendering and browser security tests
+        run: |
+          python -m unittest backend/tests/test_dashboard_safe_rendering.py
+          python -m unittest backend/tests/test_dashboard_browser_security.py
