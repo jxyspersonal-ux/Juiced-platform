@@ -434,6 +434,31 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(s,200)
         self.assertEqual([(x['duration_minutes'],x['amount_minor']) for x in d['pricing']],[(15,300),(30,600),(60,800),(1440,2000)])
 
+    def test_usd_aggregates_exclude_non_usd_rentals(self):
+        before_status, before_overview = req('/api/v1/admin/overview')
+        self.assertEqual(before_status,200)
+        before_reports_status, before_reports = req('/api/v1/admin/reports')
+        self.assertEqual(before_reports_status,200)
+        quote_id = str(uuid.uuid4())
+        rental_id = str(uuid.uuid4())
+        stamp = app.now()
+        with app.db() as c:
+            c.execute(
+                "INSERT INTO quotes(id,machine_id,pricing_rule_id,duration_minutes,amount_minor,currency,expires_at,consumed) VALUES(?,?,?,?,?,?,?,1)",
+                (quote_id,mid,rid,30,9999,"EUR",stamp),
+            )
+            c.execute(
+                "INSERT INTO rentals(id,customer_ref,machine_id,quote_id,status,amount_minor,currency,duration_minutes,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (rental_id,"currency-regression",mid,quote_id,"paid",9999,"EUR",30,"currency-"+uuid.uuid4().hex,stamp),
+            )
+            c.commit()
+        after_status, after_overview = req('/api/v1/admin/overview')
+        self.assertEqual(after_status,200)
+        self.assertEqual(after_overview["gross_minor"],before_overview["gross_minor"])
+        after_reports_status, after_reports = req('/api/v1/admin/reports')
+        self.assertEqual(after_reports_status,200)
+        self.assertEqual(after_reports["totals"]["gross_minor"],before_reports["totals"]["gross_minor"])
+
     def test_pricing_rejects_non_usd_currency(self):
         status, body = req('/api/v1/admin/pricing', {'machine_code':'TEST-01','duration_minutes':90,'amount_minor':1200,'currency':'EUR'})
         self.assertEqual(status,400)
