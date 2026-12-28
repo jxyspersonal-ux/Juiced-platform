@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 023  
-**Last updated:** 2026-12-28 03:39:56 UTC
+**Status revision:** 024  
+**Last updated:** 2026-12-28 03:40 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -531,3 +531,20 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Review comment ID `8138144870` on PR #74; canonical status update on `main`, revision 023.
 - **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; this is a review finding, not an implemented or verified fix.
+
+
+
+## Session record — kiosk accessibility timed-ad focus review (revision 024)
+
+- **Task:** Review the accessibility implementation for keyboard/screen-reader focus stability during automatic campaign rotation.
+- **Responsible area:** Dashboard & business features; QA & security.
+- **Status:** Review completed; one accessibility acceptance gap reported on the existing PR #65. No duplicate branch or runtime code change created.
+- **Completion evidence:** Re-fetched canonical status revision 023 from `main`. Reviewed PR #65 exact head `61140e74c77e55eb86f40ce557b66d6b0b25f906`, its kiosk HTML changes, regression tests, manual checklist, and exact-head Actions workflow. The zoom, selection semantics, live regions, keyboard focus styling, native video controls, alternative text, and reduced-motion behavior are implemented. However, the ad timer still calls `showNext()` while focus may be inside the ad panel; that function removes the active `[data-ad-media]` node and changes the external link's target/accessible name. Keyboard focus on native video controls or an ad link can therefore be lost during rotation, conflicting with Issue #48's focus-stability requirement.
+- **Tests performed:** Reviewed the full PR diff and exact-head workflow run `52200615246`.
+- **Test results:** Kiosk accessibility regression workflow `52200615246` completed successfully on exact PR #65 head `61140e74c77e55eb86f40ce557b66d6b0b25f906`. This is source-level regression CI; it does not replace browser/axe checks, actual keyboard/screen-reader testing, 200% zoom, or physical TS58 review.
+- **Review finding:** Submitted COMMENT review `6525679339` on PR #65, requesting that timed rotation pause/defer while the ad panel matches `:focus-within`, resume after focus leaves, and include a regression test for focus inside media at rotation time.
+- **Remaining dependencies:** PR #65 owner should address the focus-loss finding and add a regression test. Complete the documented manual browser/TS58 checklist, including zoom, keyboard, screen reader, contrast, and ad focus behavior, before production acceptance.
+- **Physical testing required:** Yes for final accessibility acceptance on the actual TS58; no physical battery operation is required for this review. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only; reviewed `backend/kiosk.html`, `backend/tests/test_kiosk_accessibility.py`, `backend/tests/test_flow.py`, and `backend/KIOSK_ACCESSIBILITY.md`.
+- **Git commit / PR:** PR #65 exact head `61140e74c77e55eb86f40ce557b66d6b0b25f906`; workflow `52200615246`; review `6525679339`. Canonical status update committed to `main`.
+- **Progress impact:** No weighted completion increase. Automated source checks pass, but focus stability and manual accessibility acceptance remain outstanding. Official overall remains 60.1%; physical battery acceptance remains 0%.
