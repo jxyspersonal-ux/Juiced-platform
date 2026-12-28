@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 062  
+**Status revision:** 063  
 **Last updated:** 2026-12-28 03:51 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -1121,5 +1121,5 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Remaining dependencies:** PR #84 remains open/draft and is stacked on `dashboard/remove-dynamic-inline-handlers`; merge/base reconciliation and review remain pending. Static regression is not a browser-level hostile-payload or CSP test.
 - **Physical testing required:** No. Dashboard source and static tests only; no deployment, payments, hardware, serial, or battery operation. Physical battery testing remains NO-GO.
 - **Files changed:** `backend/dashboard.html`, `backend/tests/test_dashboard_safe_rendering.py`, and `.github/workflows/dashboard-safe-rendering.yml` on PR #84 branch; `JUICED_PROJECT_STATUS.md` on `main`.
-- **Git commit / PR:** CSV fix `8e3ad9d5e3164ab6fb24abf32bc14d4648a54272`; correction `c2eb9d12578015905b11727398ed976e46ec9971`; assertion cleanup `dca8d27eb1614d8b5d4e5e1bd348f4767f72618a`; workflow `8992e51ce80c1d001459967f0110fe89ceab02ef`; selector assertion fix `be1969bd3bec7088493ad69c2ddb4b4ee264806b`; PR #84; workflow `52219818311`; comment ID `8138313622`.
+- **Git commit / PR:** CSV fix `8e3ad9d5e3164ab6fb24abf32bc14d4648a54272`; correction `c2eb9d12578015905b11727398ed976e46ec9971`; assertion cleanup `dca8d27eb1614d8b5d4e5e1bd348f4767f72618a`; workflow `8992e51ce80c1d001459967f0110fe89ceab02ef`; selector assertion fix `be1969bd3bec7088493ad69c2ddb4b4ee264806b`; PR #84; workflow `52219818311`; comment ID `8138364472`.
 - **Progress impact:** No weighted area or overall completion increase. The dashboard PR remains unmerged and browser-level verification remains outstanding. Official overall remains 60.1%.
