@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 085  
+**Status revision:** 086  
 **Last updated:** 2026-12-28 04:05:40 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
