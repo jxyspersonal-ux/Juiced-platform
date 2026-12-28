@@ -97,6 +97,28 @@ class FlowTests(unittest.TestCase):
 
     def test_health_hardware_off(self):
         s,b=req("/health"); self.assertEqual(s,200); self.assertFalse(b["hardware_enabled"])
+
+    def test_readiness_reports_database_available_without_mutation(self):
+        s,b=req("/readyz")
+        self.assertEqual(s,200)
+        self.assertEqual(b,{"service":"juiced-api","status":"ready"})
+        with app.db() as c:
+            self.assertEqual(c.execute("SELECT 1").fetchone()[0],1)
+
+    def test_readiness_fails_closed_when_database_cannot_open_but_liveness_stays_up(self):
+        old_path=app.DB_PATH
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                app.DB_PATH=Path(directory)/"missing-parent"/"unavailable.sqlite3"
+                s,b=req("/readyz")
+                self.assertEqual(s,503)
+                self.assertEqual(b,{"service":"juiced-api","status":"not_ready"})
+                self.assertNotIn("missing-parent",json.dumps(b))
+                s,b=req("/health")
+                self.assertEqual(s,200)
+                self.assertEqual(b["status"],"ok")
+        finally:
+            app.DB_PATH=old_path
     def test_quote_rental_payment_and_dedupe(self):
         s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30})
         self.assertEqual(s,201); self.assertEqual(q["amount_minor"],600)
