@@ -345,7 +345,7 @@ def list_machines(db: Session=Depends(get_db)):
 @app.get("/api/v1/rentals/{rental_id}")
 def get_rental_status(rental_id: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
     rental=db.get(Rental,rental_id)
-    if not rental or (device and rental.machine_id != device.id): raise HTTPException(404,"Rental not found")
+    if not rental or rental.machine_id != device.id or rental.station_did != device.station_did: raise HTTPException(404,"Rental not found")
     return serialize_rental(rental)
 
 
