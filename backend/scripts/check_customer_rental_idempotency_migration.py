@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Read-only preflight for the customer-rental idempotency migration (0007)."""
+import os
+import sys
+
+from sqlalchemy import create_engine, inspect
+
+TABLE = "customer_rental_requests"
+REQUIRED_COLUMNS = {
+    "id",
+    "station_did",
+    "idempotency_key",
+    "request_fingerprint",
+    "rental_id",
+    "created_at",
+}
+REQUIRED_UNIQUE_COLUMNS = {"station_did", "idempotency_key"}
+REQUIRED_INDEXES = {
+    "ix_customer_rental_requests_station_did",
+    "ix_customer_rental_requests_rental_id",
+}
+
+
+def schema_problems(bind):
+    """Return schema gaps without creating or mutating database objects."""
+    inspector = inspect(bind)
+    if not inspector.has_table(TABLE):
+        return [f"missing required table: {TABLE}"]
+
+    problems = []
+    columns = {column["name"] for column in inspector.get_columns(TABLE)}
+    missing_columns = sorted(REQUIRED_COLUMNS - columns)
+    if missing_columns:
+        problems.append("missing required columns: " + ", ".join(missing_columns))
+
+    unique_constraints = inspector.get_unique_constraints(TABLE)
+    has_station_key_constraint = any(
+        set(item.get("column_names") or []) == REQUIRED_UNIQUE_COLUMNS
+        for item in unique_constraints
+    )
+    # Some dialects expose unique constraints as unique indexes. Accept the
+    # equivalent database-enforced uniqueness, but never a non-unique index.
+    if not has_station_key_constraint:
+        unique_indexes = inspector.get_indexes(TABLE)
+        has_station_key_constraint = any(
+            item.get("unique") is True
+            and set(item.get("column_names") or []) == REQUIRED_UNIQUE_COLUMNS
+            for item in unique_indexes
+        )
+    if not has_station_key_constraint:
+        problems.append(
+            "missing unique constraint/index on (station_did, idempotency_key)"
+        )
+
+    indexes = {
+        item["name"]
+        for item in inspector.get_indexes(TABLE)
+        if item.get("name")
+    }
+    missing_indexes = sorted(REQUIRED_INDEXES - indexes)
+    if missing_indexes:
+        problems.append("missing lookup indexes: " + ", ".join(missing_indexes))
+    return problems
+
+
+def main():
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    if not database_url:
+        print("NOT READY: DATABASE_URL is not configured", file=sys.stderr)
+        return 2
+
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        problems = schema_problems(engine)
+        if problems:
+            for problem in problems:
+                print(f"NOT READY: {problem}", file=sys.stderr)
+            return 1
+        print("READY: customer-rental idempotency schema is present")
+        return 0
+    except Exception:
+        # Do not print connection strings or provider exception details.
+        print("NOT READY: customer-rental schema inspection failed", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
