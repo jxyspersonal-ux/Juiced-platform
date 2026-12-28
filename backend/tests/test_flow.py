@@ -99,27 +99,33 @@ class FlowTests(unittest.TestCase):
         s,b=req("/health"); self.assertEqual(s,200); self.assertFalse(b["hardware_enabled"])
 
     def test_report_date_range_applies_to_rentals_and_ad_events_and_labels_snapshot(self):
+        report_lid, report_mid, report_price = [str(uuid.uuid4()) for _ in range(3)]
         inside_paid, outside_paid, inside_pending = [str(uuid.uuid4()) for _ in range(3)]
         quote_ids = [str(uuid.uuid4()) for _ in range(3)]
         with app.db() as c:
-            for qid, rid_value, status, created, amount in [
+            c.execute("INSERT INTO locations(id,name) VALUES(?,?)",(report_lid,"Reporting Fixture Venue"))
+            c.execute("INSERT INTO machines(id,public_code,display_name,location_id,status) VALUES(?,?,?,?,?)",
+                (report_mid,"REPORT-FIXTURE","Reporting Fixture Machine",report_lid,"offline"))
+            c.execute("INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency) VALUES(?,?,?,?,?)",
+                (report_price,report_mid,30,600,"USD"))
+            for qid, rental_id, status, created, amount in [
                 (quote_ids[0], inside_paid, "paid", "2026-12-10T08:00:00+00:00", 600),
                 (quote_ids[1], outside_paid, "paid", "2026-12-09T08:00:00+00:00", 900),
                 (quote_ids[2], inside_pending, "awaiting_payment", "2026-12-10T09:00:00+00:00", 700),
             ]:
                 c.execute("INSERT INTO quotes(id,machine_id,pricing_rule_id,duration_minutes,amount_minor,currency,expires_at) VALUES(?,?,?,?,?,?,?)",
-                    (qid,mid,rid,30,amount,"USD","2027-01-01T00:00:00+00:00"))
+                    (qid,report_mid,report_price,30,amount,"USD","2027-01-01T00:00:00+00:00"))
                 c.execute("INSERT INTO rentals(id,customer_ref,machine_id,quote_id,status,amount_minor,currency,duration_minutes,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    (rid_value,"report-test",mid,qid,status,amount,"USD",30,"report-"+rid_value,created))
+                    (rental_id,"report-test",report_mid,qid,status,amount,"USD",30,"report-"+rental_id,created))
             campaign_in, campaign_out = str(uuid.uuid4()), str(uuid.uuid4())
             c.execute("INSERT INTO campaigns(id,name,creative_type,created_at) VALUES(?,?,?,?)",(campaign_in,"In-range campaign","image","2026-12-01T00:00:00+00:00"))
             c.execute("INSERT INTO campaigns(id,name,creative_type,created_at) VALUES(?,?,?,?)",(campaign_out,"Outside-only campaign","image","2026-12-01T00:00:00+00:00"))
             c.execute("INSERT INTO ad_events(id,campaign_id,machine_id,event_type,occurred_at) VALUES(?,?,?,?,?)",
-                (str(uuid.uuid4()),campaign_in,mid,"impression","2026-12-10T10:00:00+00:00"))
+                (str(uuid.uuid4()),campaign_in,report_mid,"impression","2026-12-10T10:00:00+00:00"))
             c.execute("INSERT INTO ad_events(id,campaign_id,machine_id,event_type,occurred_at) VALUES(?,?,?,?,?)",
-                (str(uuid.uuid4()),campaign_in,mid,"click","2026-12-09T10:00:00+00:00"))
+                (str(uuid.uuid4()),campaign_in,report_mid,"click","2026-12-09T10:00:00+00:00"))
             c.execute("INSERT INTO ad_events(id,campaign_id,machine_id,event_type,occurred_at) VALUES(?,?,?,?,?)",
-                (str(uuid.uuid4()),campaign_out,mid,"impression","2026-12-09T11:00:00+00:00"))
+                (str(uuid.uuid4()),campaign_out,report_mid,"impression","2026-12-09T11:00:00+00:00"))
             c.execute("INSERT INTO power_banks(id,serial_number,model,status,created_at) VALUES(?,?,?,?,?)",
                 (str(uuid.uuid4()),"REPORT-BANK-1","TEST","available","2026-12-01T00:00:00+00:00"))
             c.commit()
@@ -129,7 +135,7 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(b["totals"]["paid_rental_count"],1)
         self.assertEqual(b["totals"]["gross_minor"],600)
         self.assertEqual(b["rental_status"],{"paid":1,"awaiting_payment":1})
-        location=next(x for x in b["locations"] if x["location_id"]==lid)
+        location=next(x for x in b["locations"] if x["location_id"]==report_lid)
         self.assertEqual(location["rental_count"],2)
         self.assertEqual(location["gross_minor"],600)
         campaigns={x["id"]:x for x in b["campaigns"]}
@@ -137,8 +143,9 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(campaigns[campaign_in]["clicks"],0)
         self.assertEqual(campaigns[campaign_out]["impressions"],0)
         self.assertEqual(b["bank_status_scope"],"current_snapshot")
-        self.assertIn("REPORT-BANK-1",["REPORT-BANK-1"] if b["bank_status"].get("available",0)>0 else [])
+        self.assertGreaterEqual(b["bank_status"].get("available",0),1)
         self.assertEqual(b["section_scopes"]["campaigns"],"ad_events_occurred_in_period")
+
     def test_quote_rental_payment_and_dedupe(self):
         s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30})
         self.assertEqual(s,201); self.assertEqual(q["amount_minor"],600)
