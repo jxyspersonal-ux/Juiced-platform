@@ -163,7 +163,8 @@ def create_machine(body: MachineCreate, db: Session=Depends(get_db)):
         raise HTTPException(409,"Hardware serial number is already assigned to another machine")
     data["hardware_serial_number"]=serial
     data["hardware_model"]=(data.get("hardware_model") or "").strip() or None
-    row=Machine(**data); db.add(row); db.commit()    return {"id":row.id,"name":row.name,"location_name":row.location_name,"station_did":row.station_did,
+    row=Machine(**data); db.add(row); db.commit()
+    return {"id":row.id,"name":row.name,"location_name":row.location_name,"station_did":row.station_did,
             "hardware_model":row.hardware_model,"hardware_serial_number":row.hardware_serial_number,"status":row.status}
 
 
@@ -282,7 +283,8 @@ def upload_serial_diagnostics(body: SerialDiagnostics, device: Machine=Depends(r
     ):
         raise HTTPException(400, "Unexpected serial diagnostic path")
     canonical=json.dumps({"station_did":body.station_did,"diagnostic":body.diagnostic},sort_keys=True,separators=(",",":"))
-    event_key=hashlib.sha256(canonical.encode("utf-8")).hexdigest()    existing=db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key))
+    event_key=hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    existing=db.scalar(select(DeviceEvent).where(DeviceEvent.event_key==event_key))
     if existing:
         return {"received":True,"duplicate":True,"event_type":"serial_path_diagnostic"}
     db.add(DeviceEvent(event_key=event_key,station_did=body.station_did,event_type="serial_path_diagnostic",payload=body.diagnostic))
@@ -401,7 +403,8 @@ def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine=Depen
             if body.slot_number is None:
                 raise HTTPException(400, "Verified slot number is required")
             rental.dispense_confirmed=True
-            rental.slot_number=body.slot_number            rental.battery_id=body.battery_id or rental.battery_id
+            rental.slot_number=body.slot_number
+            rental.battery_id=body.battery_id or rental.battery_id
             if rental.battery_id:
                 battery=db.get(Battery,rental.battery_id)
                 if not battery:
@@ -520,7 +523,8 @@ def reconcile_uncertain_hardware_command(command_id: str, body: HardwareReconcil
             if not battery:
                 battery=Battery(id=body.battery_id,station_did=body.station_did,machine_id=machine.id)
                 db.add(battery)
-            battery.slot_number=body.slot_number            battery.status="rented"
+            battery.slot_number=body.slot_number
+            battery.status="rented"
             battery.last_rental_id=rental.id
             battery.last_seen_at=utcnow()
             rental.battery_id=body.battery_id
@@ -639,7 +643,8 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
     elif act in {"heartbeat","login"}:
         event_key=secrets.token_hex(32)
     else:
-        event_key=hashlib.sha256(canonical_payload).hexdigest()    if (vendor_event_id or act not in {"heartbeat","login"}) and db.scalar(
+        event_key=hashlib.sha256(canonical_payload).hexdigest()
+    if (vendor_event_id or act not in {"heartbeat","login"}) and db.scalar(
         select(DeviceEvent).where(DeviceEvent.event_key==event_key)
     ):
         return PlainTextResponse("success")
