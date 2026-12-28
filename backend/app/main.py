@@ -13,6 +13,7 @@ from .security import require_admin, require_station_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
 from .dispatch import queue_dispense_command, process_device_command
+from .pricing import list_rental_plans, RENTAL_PLANS
 
 app = FastAPI(title="JUICED API", version="0.2.0")
 
@@ -58,9 +59,17 @@ class HardwareReconciliationCreate(BaseModel):
 class RentalCreate(BaseModel):
     id: str = Field(min_length=8, max_length=80)
     machine_id: str = Field(min_length=2, max_length=80)
-    amount_minor: int = Field(gt=0, le=100000)
-    duration_minutes: int = Field(gt=0, le=1440)
+    plan_id: str | None = Field(default=None, min_length=3, max_length=40)
+    amount_minor: int | None = Field(default=None, gt=0, le=100000)
+    duration_minutes: int | None = Field(default=None, gt=0, le=1440)
     station_did: str | None = None
+    slot_number: int | None = Field(default=None, ge=1, le=1000)
+    cable_type: int = Field(default=3, ge=1, le=3)
+
+class CustomerRentalCreate(BaseModel):
+    model_config = {"extra": "forbid"}
+    id: str = Field(min_length=8, max_length=80)
+    plan_id: str = Field(min_length=3, max_length=40)
     slot_number: int | None = Field(default=None, ge=1, le=1000)
     cable_type: int = Field(default=3, ge=1, le=3)
 
@@ -94,6 +103,12 @@ def reconcile_rental(r):
     elif r.dispense_confirmed and r.payment_status != "succeeded":
         r.status="dispensed_waiting_for_payment"
     return r
+
+
+@app.get("/api/v1/rental-plans")
+def get_rental_plans():
+    """Public customer-facing catalog; only plans with approved fixed terms are exposed."""
+    return {"plans": list_rental_plans(), "currency": "usd"}
 
 
 @app.get("/health")
@@ -153,12 +168,39 @@ def revoke_device_credential(credential_id: str, db: Session=Depends(get_db)):
     return {"credential_id": credential.id, "revoked": True,
             "revoked_at": credential.revoked_at.isoformat()}
 
+@app.post("/api/v1/device/rentals")
+def create_customer_rental(body: CustomerRentalCreate, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
+    if device is None:
+        raise HTTPException(401, "A station-specific device credential is required")
+    plan = next((item for item in RENTAL_PLANS if item.plan_id == body.plan_id), None)
+    if plan is None:
+        raise HTTPException(422, "Unknown rental plan")
+    if db.get(Rental, body.id):
+        raise HTTPException(409, "Rental already exists")
+    row = Rental(id=body.id, machine_id=device.id, station_did=device.station_did,
+        slot_number=body.slot_number, cable_type=body.cable_type,
+        amount_minor=plan.amount_minor, duration_minutes=plan.duration_minutes,
+        device_order_id=str(int(secrets.token_hex(5), 16)))
+    db.add(row); db.commit(); db.refresh(row)
+    return serialize_rental(row)
+
+
 @app.post("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
 def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
     if db.get(Rental,body.id): raise HTTPException(409,"Rental already exists")
     machine=db.get(Machine,body.machine_id)
     if not machine: raise HTTPException(404,"Machine not found")
     data=body.model_dump()
+    if data.get("plan_id"):
+        plan = next((item for item in RENTAL_PLANS if item.plan_id == data["plan_id"]), None)
+        if plan is None: raise HTTPException(422, "Unknown rental plan")
+        if data.get("amount_minor") not in (None, plan.amount_minor) or data.get("duration_minutes") not in (None, plan.duration_minutes):
+            raise HTTPException(422, "Rental amount and duration must match the selected server-side plan")
+        data["amount_minor"] = plan.amount_minor
+        data["duration_minutes"] = plan.duration_minutes
+    elif data.get("amount_minor") is None or data.get("duration_minutes") is None:
+        raise HTTPException(422, "A valid plan_id or both amount_minor and duration_minutes are required")
+    data.pop("plan_id", None)
     if data.get("station_did") and machine.station_did and data["station_did"] != machine.station_did:
         raise HTTPException(409,"Rental station DID does not match machine mapping")
     data["station_did"]=data.get("station_did") or machine.station_did
