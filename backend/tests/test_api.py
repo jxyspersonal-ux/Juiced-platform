@@ -30,7 +30,7 @@ def client(monkeypatch):
         finally:
             db.close()
     app.dependency_overrides[get_db] = override_db
-    with TestClient(app) as test_client:
+    with TestClient(app, client=("127.0.0.1", 12345)) as test_client:
         yield test_client, TestingSession
     app.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)
