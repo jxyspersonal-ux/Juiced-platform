@@ -101,6 +101,32 @@ class RequestFramingTests(unittest.TestCase):
         self.assertEqual(status, 408)
         self.assertEqual(self.location_count(), 0)
 
+    def test_slow_drip_body_exceeds_total_deadline(self):
+        request = (
+            b"POST /api/v1/admin/locations HTTP/1.1\\r\\n"
+            b"Host: localhost\\r\\nContent-Length: 20\\r\\n"
+            b"Content-Type: application/json\\r\\nConnection: close\\r\\n\\r\\n"
+        )
+        with socket.create_connection(self.address, timeout=2) as client:
+            client.settimeout(2)
+            client.sendall(request + b"{")
+            time.sleep(0.15)
+            client.sendall(b'"')
+            time.sleep(0.15)
+            client.sendall(b"x")
+            response = bytearray()
+            while True:
+                try:
+                    chunk = client.recv(4096)
+                except socket.timeout:
+                    break
+                if not chunk:
+                    break
+                response.extend(chunk)
+        status = int(bytes(response).split(b" ", 2)[1])
+        self.assertEqual(status, 408)
+        self.assertEqual(self.location_count(), 0)
+
     def test_valid_json_request_still_succeeds(self):
         payload = b'{"name":"Framing Test Location"}'
         status, body = self.exchange(
