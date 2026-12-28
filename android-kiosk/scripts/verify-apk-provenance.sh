@@ -27,9 +27,17 @@ fi
 
 BADGING="$("$AAPT" dump badging "$APK")"
 PACKAGE_LINE="$(grep -m1 "^package:" <<< "$BADGING")"
-APP_ID="$(sed -n "s/.*name='\\([^']*\\)'.*/\\1/p" <<< "$PACKAGE_LINE")"
-VERSION_CODE="$(sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p" <<< "$PACKAGE_LINE")"
-VERSION_NAME="$(sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p" <<< "$PACKAGE_LINE")"
+APP_ID="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$PACKAGE_LINE")"
+VERSION_CODE="$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<< "$PACKAGE_LINE")"
+VERSION_NAME="$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$PACKAGE_LINE")"
+if [[ ! "$APP_ID" =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$ ]]; then
+  echo "::error::Extracted application ID is not a valid Android package name: $APP_ID"
+  exit 1
+fi
+[[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || {
+  echo "::error::Extracted versionCode is not numeric."
+  exit 1
+}
 [[ -n "$APP_ID" && -n "$VERSION_CODE" && -n "$VERSION_NAME" ]] || {
   echo "::error::Unable to extract package/version metadata from APK."
   exit 1
