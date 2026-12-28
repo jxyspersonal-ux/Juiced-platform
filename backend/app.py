@@ -784,6 +784,8 @@ class Handler(BaseHTTPRequestHandler):
         return {"rental_id":r["id"],"status":r["status"],"amount_minor":r["amount_minor"],"currency":r["currency"],"machine_id":r["machine_id"],"duration_minutes":r["duration_minutes"],"created_at":r["created_at"]}
 
 def main():
+    from backup import validate_persistent_storage
+    validate_persistent_storage(DB_PATH, os.getenv("JUICED_PERSISTENT_ROOT"), os.getenv("JUICED_ENV", "development"))
     init_db()
     host, port = os.getenv("JUICED_HOST","127.0.0.1"), int(os.getenv("JUICED_PORT","8080"))
     try:
