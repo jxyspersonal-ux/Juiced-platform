@@ -16,8 +16,8 @@ REQUIRED_COLUMNS = {
 }
 REQUIRED_UNIQUE_COLUMNS = {"station_did", "idempotency_key"}
 REQUIRED_INDEXES = {
-    "ix_customer_rental_requests_station_did",
-    "ix_customer_rental_requests_rental_id",
+    "ix_customer_rental_requests_station_did": {"station_did"},
+    "ix_customer_rental_requests_rental_id": {"rental_id"},
 }
 
 
@@ -28,10 +28,22 @@ def schema_problems(bind):
         return [f"missing required table: {TABLE}"]
 
     problems = []
-    columns = {column["name"] for column in inspector.get_columns(TABLE)}
-    missing_columns = sorted(REQUIRED_COLUMNS - columns)
+    column_metadata = {
+        column["name"]: column for column in inspector.get_columns(TABLE)
+    }
+    missing_columns = sorted(REQUIRED_COLUMNS - column_metadata.keys())
     if missing_columns:
         problems.append("missing required columns: " + ", ".join(missing_columns))
+
+    nullable_columns = sorted(
+        name
+        for name in REQUIRED_COLUMNS.intersection(column_metadata)
+        if column_metadata[name].get("nullable", True)
+    )
+    if nullable_columns:
+        problems.append(
+            "required columns must be NOT NULL: " + ", ".join(nullable_columns)
+        )
 
     unique_constraints = inspector.get_unique_constraints(TABLE)
     has_station_key_constraint = any(
@@ -53,13 +65,22 @@ def schema_problems(bind):
         )
 
     indexes = {
-        item["name"]
+        item["name"]: item
         for item in inspector.get_indexes(TABLE)
         if item.get("name")
     }
-    missing_indexes = sorted(REQUIRED_INDEXES - indexes)
-    if missing_indexes:
-        problems.append("missing lookup indexes: " + ", ".join(missing_indexes))
+    for index_name, expected_columns in REQUIRED_INDEXES.items():
+        index = indexes.get(index_name)
+        if index is None:
+            problems.append("missing lookup index: " + index_name)
+            continue
+        actual_columns = set(index.get("column_names") or [])
+        if actual_columns != expected_columns:
+            expected = ", ".join(sorted(expected_columns))
+            actual = ", ".join(sorted(actual_columns)) or "<unknown>"
+            problems.append(
+                f"lookup index {index_name} must index ({expected}); found ({actual})"
+            )
     return problems
 
 
