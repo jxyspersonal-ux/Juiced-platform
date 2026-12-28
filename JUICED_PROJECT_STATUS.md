@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 014  
-**Last updated:** 2026-12-28 03:42 UTC
+**Status revision:** 015  
+**Last updated:** 2026-12-28 03:43 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -301,8 +301,8 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Status:** Three prior CI gates completed successfully; two current workstreams remain in progress.
 - **Completion evidence:** Re-fetched canonical revision 013 from `main` at blob `9ea29a261a4f96b7b22d6b6b15d9a18b39e78d3e`. Verified PR #114 exact head `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9` and PR #107 exact head `293a4287aced8521c3183581fd3884bc99a48db2`. PR #116 advanced to exact head `5760c8175444507976139f2009b4c79506f13b36`; source review confirms `DeviceCredentialStore.load()` now clears both preference fields and the Keystore alias whenever either IV or ciphertext is absent, and instrumentation tests cover both incomplete-record permutations. PR #117 exact head `7ce500aa09675e86a0b051589f52c1b26222a5ca` adds concurrent same-key submission and durable file-backed database restart tests. Reviewed the active endpoint/model contract: idempotency is station-scoped and backed by a unique constraint on `(station_did, idempotency_key)`; the endpoint re-reads the winning request after an `IntegrityError`.
 - **Tests performed:** Queried exact-head GitHub Actions runs and job steps for PRs #114, #107, #116 and #117. Read PR #116 production credential-store source and full instrumentation test file at the current head. Reviewed PR #117 test diff against the active FastAPI endpoint and ORM model.
-- **Test results:** PR #114 run `52217851871` passed all backend tests, real HTTP station API smoke test, backend container build, and Docker Compose validation. PR #107 run `52216827133` passed APK build, TS58 protocol unit tests, emulator smoke test, and instrumentation report upload. PR #116 current-head run `52218021039` is in progress at Gradle build/TS58 ABI verification; the superseded run `52217683752` was cancelled and is not counted. PR #117 run `52218004620` has passed backend tests and real HTTP station API smoke test; backend container build is still in progress, so the workflow is not yet green. No physical device test is implied by emulator CI.
-- **Remaining dependencies:** Await complete exact-head CI on PR #116 and PR #117. If either fails, inspect its job log and fix only the demonstrated failure. PR #116 still needs physical TS58 Android 10 validation and the broader backend station-isolation/revocation/migration rollout. PR #117 must be reconciled with migration parity PR #27 and station-isolation PR #25 before Issue #20 is considered complete.
+- **Test results:** PR #114 run `52217851871` passed all backend tests, real HTTP station API smoke test, backend container build, and Docker Compose validation. PR #107 run `52216827133` passed APK build, TS58 protocol unit tests, emulator smoke test, and instrumentation report upload. PR #116 current-head run `52218021039` is in progress at Gradle build/TS58 ABI verification; the superseded run `52217683752` was cancelled and is not counted. PR #117 run `52218004620` completed successfully on exact head `7ce500aa09675e86a0b051589f52c1b26222a5ca`: backend tests, real HTTP station API smoke test, backend container image build, Docker Compose validation and model check all passed. No physical device test is implied by emulator CI.
+- **Remaining dependencies:** Await complete exact-head CI on PR #116. PR #117 exact-head CI is green, but issue #20 remains open until PR #25 station-isolation, PR #27 migration parity, and PR #90/#19 migration preflight/documentation are reviewed together. PR #116 still needs physical TS58 Android 10 validation and the broader backend station-isolation/revocation/migration rollout.
 - **Physical testing required:** No for these source/CI reviews. No real credential provisioning, Bluetooth reader pairing, Stripe API call, live charge, UART access, serial write, battery release, staging deployment, or production deployment occurred. Physical battery testing remains NO-GO.
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session; PR #116 and #117 implementation files were authored on their existing branches by their PR owners.
 - **Git commit / PR:** Canonical status revision 014 on `main`; existing PRs #107, #114, #116 and #117.
@@ -323,3 +323,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session.
 - **Git commit / PR:** Review comment on PR #101 (ID `8138080436`); canonical status commit recorded separately on `main`.
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — PR #117 exact-head backend CI verification (revision 015)
+
+- **Task:** Verify the exact-head CI result for concurrent and restart-safe customer rental idempotency tests.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Exact-head automated validation completed successfully; PR remains draft/open and Issue #20 is not yet complete.
+- **Completion evidence:** Re-fetched canonical status revision 014 and PR #117 metadata. Confirmed exact head `7ce500aa09675e86a0b051589f52c1b26222a5ca`. Inspected the complete Actions job result, not merely the workflow summary.
+- **Tests performed:** GitHub Actions run `52218004620` job and step inspection.
+- **Test results:** All steps passed: backend tests, real HTTP station API smoke test, backend container image build, Docker Compose validation, and Compose model check. This validates the two new tests on this branch head. It does not validate a production database migration or physical station.
+- **Remaining dependencies:** Review/merge order and compatibility for PR #25 station isolation and PR #27 migration 0007 parity; confirm PR #90/#19 satisfy existing-database preflight/documentation requirements; then reconcile the full Issue #20 acceptance criteria before closure. No production migration or deployment.
+- **Physical testing required:** No for these backend tests. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this synchronization update; PR #117 test file remains `backend/tests/test_customer_rental_idempotency_concurrency.py`.
+- **Git commit / PR:** PR #117 exact head `7ce500aa09675e86a0b051589f52c1b26222a5ca`: https://github.com/jxyspersonal-ux/Juiced-platform/pull/117. Canonical status update committed on `main`.
+- **Progress impact:** No overall percentage increase; test-only coverage is verified but migration parity and integration review remain. Official weighted completion remains 60.1%.
