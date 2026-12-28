@@ -163,19 +163,18 @@ class CustomerKioskActivity : Activity() {
                             60 -> "1 hour"
                             else -> "2 hours"
                         }
-                        val choice = Button(this).apply {
-                            text = "$label\n$price · $durationLabel"
-                            textSize = 18f
-                            isAllCaps = false
-                            setTextColor(0xFFFFFFFF.toInt())
-                            setBackgroundColor(0xFF263026.toInt())
-                            setPadding(12, 18, 12, 18)
-                            setOnClickListener {
-                                selectedPlanId = planId
-                                status.text = "$label selected. Checkout is not enabled in this preview."
-                                for (childIndex in 0 until plansContainer.childCount) {
-                                    plansContainer.getChildAt(childIndex).isSelected = childIndex == plansContainer.indexOfChild(this)
-                                }
+                        val choice = Button(this)
+                        choice.text = "$label\n$price · $durationLabel"
+                        choice.textSize = 18f
+                        choice.isAllCaps = false
+                        choice.setTextColor(0xFFFFFFFF.toInt())
+                        choice.setBackgroundColor(0xFF263026.toInt())
+                        choice.setPadding(12, 18, 12, 18)
+                        choice.setOnClickListener {
+                            selectedPlanId = planId
+                            status.text = "$label selected. Checkout is not enabled in this preview."
+                            for (childIndex in 0 until plansContainer.childCount) {
+                                plansContainer.getChildAt(childIndex).isSelected = plansContainer.getChildAt(childIndex) === choice
                             }
                         }
                         plansContainer.addView(choice, LinearLayout.LayoutParams(-1, 76).apply {
