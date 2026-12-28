@@ -24,6 +24,12 @@ python -m pytest -q
 
 The backend currently uses the Python standard library for its core runtime. The test suite requires pytest.
 
+## Runtime health checks
+
+- `GET /health` is the liveness probe. It reports whether the API process is responding and intentionally does not depend on database availability.
+- `GET /ready` is the readiness probe. It performs a bounded, read-only SQLite query and returns HTTP 503 when the configured database cannot be opened or queried. It never creates, initializes, seeds, or migrates the database, and its response does not expose connection details.
+- Configure the hosting platform's process/liveness check to use `/health` and its traffic/readiness check to use `/ready`. Do not use readiness as liveness: a database outage should remove the instance from service without causing an unnecessary process restart loop.
+
 ## Critical safety boundaries
 
 - A successful payment must be confirmed by trusted backend/provider state; a client callback is not sufficient.
