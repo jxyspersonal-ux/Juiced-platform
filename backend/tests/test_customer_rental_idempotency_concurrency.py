@@ -121,6 +121,54 @@ def test_concurrent_duplicate_customer_rental_requests_create_exactly_one_rental
         db.close()
 
 
+
+def test_customer_rental_idempotency_key_is_scoped_to_authenticated_station(runtime):
+    client, current, _ = runtime
+    _, station_a_did, station_a_headers = provision_station(client, "station-a")
+    _, station_b_did, station_b_headers = provision_station(client, "station-b")
+    shared_key = "same-checkout-key-across-stations"
+
+    first = client.post(
+        "/api/v1/device/rentals",
+        headers={**station_a_headers, "Idempotency-Key": shared_key},
+        json={
+            "id": "rental-idem-station-a",
+            "plan_id": "1_hour",
+            "slot_number": 1,
+            "cable_type": 3,
+        },
+    )
+    second = client.post(
+        "/api/v1/device/rentals",
+        headers={**station_b_headers, "Idempotency-Key": shared_key},
+        json={
+            "id": "rental-idem-station-b",
+            "plan_id": "1_hour",
+            "slot_number": 2,
+            "cable_type": 3,
+        },
+    )
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["id"] == "rental-idem-station-a"
+    assert second.json()["id"] == "rental-idem-station-b"
+    assert first.json()["id"] != second.json()["id"]
+
+    db = current["session_factory"]()
+    try:
+        assert db.query(CustomerRentalRequest).filter_by(
+            station_did=station_a_did, idempotency_key=shared_key
+        ).count() == 1
+        assert db.query(CustomerRentalRequest).filter_by(
+            station_did=station_b_did, idempotency_key=shared_key
+        ).count() == 1
+        assert db.query(Rental).filter_by(station_did=station_a_did).count() == 1
+        assert db.query(Rental).filter_by(station_did=station_b_did).count() == 1
+    finally:
+        db.close()
+
+
 def test_customer_rental_idempotency_survives_database_engine_restart(runtime):
     client, current, database_path = runtime
     _, station_did, device_headers = provision_station(client, "restart")
