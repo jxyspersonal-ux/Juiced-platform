@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 053  
-**Last updated:** 2026-12-28 03:46 UTC
+**Status revision:** 54  
+**Last updated:** 2026-12-28 03:47:00 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -990,3 +990,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** backend/backup.py, backend/tests/test_backup.py on fix/sqlite-restore-atomic-no-clobber; JUICED_PROJECT_STATUS.md on main.
 - **Git commit / PR:** PR #121 https://github.com/jxyspersonal-ux/Juiced-platform/pull/121; head f4d898a066e2d27362c9a69598ed06ccfe2bb16a; canonical status update on main, revision 053.
 - **Progress impact:** No weighted completion increase pending exact-head CI, review, and Issue #51 operational scheduling/alert gates. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — PR #64 exact-head restore-race CI confirmation (revision 54)
+
+- **Task:** Confirm exact-head CI after PR #64 added atomic no-clobber restore publication and its race regression test.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Exact-head backup/restore CI passed; PR remains open/draft with one restore-copy cleanup gap outstanding.
+- **Completion evidence:** Re-fetched PR #64 and confirmed head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`. The new `os.link()` create-if-absent publication and deterministic race test are present. Workflow `52219267625` is tied to this exact SHA and completed successfully; job `backup-restore` and its test step both succeeded. The author acknowledged the remaining restore-side copy failure cleanup finding in comment `8138272151`; the current source still opens the restore temp file and calls `src.backup(out)` before entering the later cleanup `except`.
+- **Tests performed:** Fetched exact-head workflow and all job steps; reviewed updated PR source/test and latest author response.
+- **Test results:** Exact-head workflow `52219267625`: SUCCESS on `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`. The workflow does not cover restore-side online-copy failure cleanup. No local tests executed.
+- **Remaining dependencies:** Add a failure-injection test for restore-side `src.backup(out)` and ensure the temporary restore database is removed on failure; rerun CI on the resulting exact head. Issue #51 still requires the selected host's backup cadence and failure-notification path to be configured and tested. Keep PR #64 draft pending all acceptance gates.
+- **Physical testing required:** No. Disposable SQLite tests only; no production restore, payments, deployment, hardware, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Existing PR #64; exact-head workflow `52219267625`; canonical status update on `main`, revision 54.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; a CI pass does not cover the remaining restore failure path or host-level backup operations.
