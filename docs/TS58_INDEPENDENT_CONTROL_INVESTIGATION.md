@@ -169,3 +169,29 @@ Implementation gate:
 - The outbound envelope `{commandId@payload<crc>}`, CRC-16/MODBUS algorithm, and secret concatenation are recovered from vendor method bodies. However, incoming serial frame boundaries, checksum coverage/placement, encoding, and acknowledgement schema remain unverified. SocketService CRC parsing is a distinct socket path and is not reused as serial framing.
 - No receive decoder accepts or trusts frames yet. No hardware command allowlist is enabled; no serial write transport is connected. The BW command ID 0 remains blocked. Serial input alone cannot activate rentals or dispense batteries.
 - Next verification requires a supplier-approved quiet window and a harmless, independently observed controller status message. Captured bytes must be retained as raw evidence first; only then can exact framing/checksum handling be established without guessing.
+
+
+## Supplier APK native UART implementation review — 2026-12-28
+
+### Artifact provenance
+
+- Reviewed upload: `ChargerPos.BS.T.26.09.1.apk(2).zip` (ZIP containing the APK/Dex/native-library payloads).
+- SHA-256 of the exact uploaded ZIP: `d3ecbfbece1a023b37fe3d9ca20761498b953dcc8d163586a44b6fd0c4648a40`.
+- Static inspection only. The APK was not installed, launched, connected to a station, or allowed to contact supplier services.
+
+### Native serial library finding
+
+The ARM64 `lib/arm64-v8a/libserial_port.so` exports `Java_android_1serialport_1api_SerialPort_open` and `..._close`. Disassembly of the exported open function shows that it:
+
+1. Resolves the requested baud rate through its native baud-rate lookup.
+2. Obtains the path string from the Java caller.
+3. ORs the caller-supplied open flags with `0x2` before calling the fortified POSIX open entry point. On Linux/Android, `0x2` is `O_RDWR`; the native routine therefore requests read/write access even if the caller supplied a read-only flag.
+4. Calls `tcgetattr`, `cfmakeraw`, `cfsetispeed`, `cfsetospeed`, and `tcsetattr` before returning the Java file-descriptor wrapper.
+
+**Safety consequence:** this supplier JNI library is not a read-only access probe. It requests a write-capable descriptor and changes the existing TTY configuration. JUICED must not reuse or invoke this library for passive evidence capture. The independent JUICED transport must remain separate, use `O_RDONLY`, inspect existing termios only, never call `tcsetattr`, and never transmit bytes.
+
+### Port-evidence boundary
+
+The uploaded DEX payload contains the `TaskSeries1` / `SeriesService` class-name strings and `/dev/ttyS7`; it also contains `/dev/ttyS1` and supplier/Stripe-related serial-port references. The existing method-body review on this branch records `SeriesService.cmdconnect1` configuring `/dev/ttyS7` at 115200 baud. This is evidence of the vendor application's configured software path, not proof that the node is physically wired to the battery controller on the user's TS58. The `/dev/ttyS1` log strings likewise remain a separate candidate and must not be treated as the controller mapping.
+
+No physical port was opened or probed during this review. No supplier secret, credential, or command payload was extracted for operational use. The controller mapping, inbound serial framing, acknowledgement semantics, and physical slot action remain unverified; all hardware writes and dispatch remain disabled.
