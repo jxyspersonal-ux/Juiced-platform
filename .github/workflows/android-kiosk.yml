@@ -68,6 +68,11 @@ jobs:
           ls -l /dev/kvm
           echo "KVM is accessible to the emulator process."
 
+      - name: Test fail-closed UART byte-preservation policy
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Iandroid-kiosk/app/src/main/cpp android-kiosk/app/src/test/cpp/ts58_termios_policy_test.cpp -o "$RUNNER_TEMP/ts58_termios_policy_test"
+          "$RUNNER_TEMP/ts58_termios_policy_test"
+
       - name: Verify TS58 native ABI and build debug APK
         run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon
 
