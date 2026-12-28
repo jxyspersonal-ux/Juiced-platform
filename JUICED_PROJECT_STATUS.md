@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 084  
+**Status revision:** 085  
 **Last updated:** 2026-12-28 04:05:40 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -1162,7 +1162,7 @@ This is the task-level execution board requested by the project owner. Each majo
 - A4 Encrypt station credentials and test partial/corrupt Keystore state — **IN PROGRESS**; PR #116; exact-head CI must be checked before acceptance.
 - A5 Restrict physical Bluetooth discovery to Stripe Reader M2 and gate Terminal initialization — **IN PROGRESS**; PRs #111/#107; verify dependency order and exact-head CI.
 - A6 Pin the TS58 API target and verify APK provenance — **VERIFIED IN OPEN PR** for the PR #108 CI evidence; PRs #102/#108 remain to be reconciled, and production signing/managed deployment PR #17 remains outstanding.
-- A7 Verify accessibility, zoom, keyboard navigation, and screen-reader behavior — **IN PROGRESS**; PR #65; complete device/emulator acceptance.
+- A7 Verify accessibility, zoom, keyboard navigation, and screen-reader behavior — **IN PROGRESS (automated source regression verified; manual acceptance outstanding)**; PR #65; complete browser/TS58 acceptance.
 - A8 Complete a customer-facing kiosk acceptance run from catalog through confirmation — **NOT STARTED**; depends on A1–A7 and the staging/payment work in Epic B.
 
 ### EPIC B — Rental lifecycle and Stripe payments
@@ -1677,3 +1677,18 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Canonical status update revision 084 on `main`.
 - **Progress impact:** No weighted area or overall completion change; official overall remains 60.1%.
+
+ 
+## Session record — kiosk accessibility focus-stability fix and exact-head regression (revision 085)
+
+- **Task ID:** A7 — Verify accessibility, zoom, keyboard navigation, and screen-reader behavior; Issue #48 / PR #65.
+- **Responsible area:** Dashboard & business features; QA & security.
+- **Status:** Automated source regression verified on the latest PR head; manual browser and physical-device acceptance remain outstanding.
+- **Completion evidence:** Re-fetched the canonical status and current PR inventory before work. Confirmed Issue #48 remains open, PR #65 is the active implementation, and parallel PR #63 is closed as superseded. Reviewed PR #65's current kiosk markup, tests, manual checklist, and prior review. Found that timed ad rotation could remove the focused video or campaign link, interrupting keyboard and screen-reader use. Updated the existing PR #65 branch rather than creating a duplicate: rotation now cancels while the ad panel has focus, resumes after focus leaves, and rechecks focus before replacing media. Reduced-motion behavior remains unchanged. Existing narrow 520px reflow, accessible price button names/pressed state, polite atomic status regions, visible focus styling, descriptive ad links, and native video controls remain present.
+- **Tests performed:** Read exact-head workflow logs for 52221470008, job 161488161536; reviewed updated kiosk HTML and the new regression test; checked current PR head and exact-head workflow association.
+- **Test results:** Workflow 52221470008 completed SUCCESS on PR #65 head 4c840b7d2589532e32aad7eb4b32f80ada402119; all 7 test_kiosk_accessibility.py tests passed, including test_ad_rotation_never_removes_focused_media_or_link. Earlier workflow 52200615246 passed 6 tests on superseded head 61140e74c77e55eb86f40ce557b66d6b0b25f906; it is not used as validation for the new head.
+- **Remaining dependencies:** Run browser-level accessibility scanning (axe/WCAG), actual keyboard-only navigation, screen-reader announcements, 200% zoom/reflow, reduced-motion and video-control checks in a real browser. Complete the same checklist on the physical TS58 and record observed results. Keep Issue #48 open until acceptance is complete. PR #65 remains open and unmerged.
+- **Physical testing required:** Yes for final TS58 accessibility acceptance; no battery operation is required. No physical TS58 test was performed. No live charge, production deployment, serial write, battery release, or hardware dispatch was performed. Physical battery testing remains NO-GO.
+- **Files changed:** backend/kiosk.html and backend/tests/test_kiosk_accessibility.py on PR #65 branch; JUICED_PROJECT_STATUS.md on main.
+- **Git commit / PR:** Kiosk fix commit f67b3db8532bb3c31d668bce80606e07a9bc07f0; test commit 36eb528b78cf35e0549f14330568a6693fba3db0; template-literal correction commit 4c840b7d2589532e32aad7eb4b32f80ada402119; PR #65; exact-head workflow 52221470008.
+- **Progress impact:** No weighted area or overall completion increase. A7 remains in progress pending manual browser and physical TS58 acceptance. Official overall remains 60.1%; physical battery acceptance remains 0%.
