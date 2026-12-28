@@ -8,6 +8,7 @@ on:
       - backend/dashboard.html
       - backend/tests/test_dashboard_safe_rendering.py
       - backend/tests/test_dashboard_browser_security.py
+      - docs/DASHBOARD_SAFE_RENDERING.md
       - .github/workflows/dashboard-safe-rendering.yml
 jobs:
   dashboard-safe-rendering:
