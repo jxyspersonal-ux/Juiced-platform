@@ -3,6 +3,8 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.pool import StaticPool
 
 from app.migration_preflight import migration_0006_problems
+from app.database import Base
+from app import models  # noqa: F401 - register the complete ORM metadata
 
 
 @pytest.fixture()
@@ -48,6 +50,25 @@ def test_missing_migration_0006_is_reported_without_mutating_schema(engine):
 def test_complete_device_credential_schema_passes_preflight(engine):
     with engine.begin() as connection:
         create_credential_table(connection)
+    with engine.connect() as connection:
+        assert migration_0006_problems(connection) == []
+
+
+def test_actual_migration_0006_sql_upgrades_previous_schema(engine):
+    from pathlib import Path
+
+    migration = Path(__file__).resolve().parents[1] / "migrations" / "0006_device_credentials.sql"
+    sql = migration.read_text(encoding="utf-8")
+    with engine.begin() as connection:
+        for statement in sql.split(";"):
+            if statement.strip():
+                connection.exec_driver_sql(statement)
+    with engine.connect() as connection:
+        assert migration_0006_problems(connection) == []
+
+
+def test_fresh_orm_schema_matches_migration_0006_contract(engine):
+    Base.metadata.create_all(bind=engine)
     with engine.connect() as connection:
         assert migration_0006_problems(connection) == []
 
