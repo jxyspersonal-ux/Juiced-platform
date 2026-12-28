@@ -823,6 +823,8 @@ def reconcile_rental_fees(rental_id: str, db: Session=Depends(get_db)):
         return {"rental_id":rental.id,"status":"pending","message":"Stripe BalanceTransaction fee is not available yet"}
     if details["currency"] != rental.currency.lower():
         raise HTTPException(502,"Stripe BalanceTransaction currency does not match the rental")
+    if details.get("gross_minor") != rental.amount_minor:
+        raise HTTPException(502,"Stripe gross amount does not match the rental amount")
     try:
         amounts=calculate_net_distribution(rental.amount_minor,details["fee_minor"])
     except ValueError as exc:
