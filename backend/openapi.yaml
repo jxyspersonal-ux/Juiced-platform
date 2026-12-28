@@ -183,6 +183,66 @@ components:
         amount_minor: { type: integer }
         currency: { type: string }
         active: { type: boolean }
+    CustomerCreateRequest:
+      type: object
+      required: [customer_ref]
+      properties:
+        customer_ref: { type: string, minLength: 1, maxLength: 120 }
+        display_name: { type: string, maxLength: 120 }
+        email: { type: string, maxLength: 254 }
+        phone: { type: string, maxLength: 40 }
+    CustomerCreated:
+      type: object
+      required: [customer_id, customer_ref, status, created_at]
+      properties:
+        customer_id: { type: string, format: uuid }
+        customer_ref: { type: string }
+        status: { type: string, const: active }
+        created_at: { type: string, format: date-time }
+    CampaignCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        creative_url:
+          type: [string, 'null']
+          maxLength: 2048
+          pattern: '^(https://|/uploads/ads/)'
+        creative_type: { type: string, enum: [image, video, file, html], default: image }
+        target_url:
+          type: [string, 'null']
+          maxLength: 2048
+          pattern: '^https://'
+        duration_seconds: { type: integer, minimum: 1, maximum: 3600, default: 10 }
+        starts_at: { type: [string, 'null'], format: date-time }
+        ends_at: { type: [string, 'null'], format: date-time }
+        machine_codes:
+          type: array
+          maxItems: 500
+          items: { type: string }
+        status: { type: string, enum: [draft, scheduled, active, paused, completed], default: draft }
+    CampaignCreated:
+      type: object
+      required: [campaign_id, name, status, duration_seconds, machine_count]
+      properties:
+        campaign_id: { type: string, format: uuid }
+        name: { type: string }
+        status: { type: string, enum: [draft, scheduled, active, paused, completed] }
+        duration_seconds: { type: integer }
+        machine_count: { type: integer, minimum: 0 }
+    InventoryStatusRequest:
+      type: object
+      required: [serial_number, status]
+      properties:
+        serial_number: { type: string }
+        status: { type: string, enum: [available, rented, maintenance, retired, missing] }
+    InventoryStatusResult:
+      type: object
+      required: [serial_number, status, hardware_control_enabled]
+      properties:
+        serial_number: { type: string }
+        status: { type: string, enum: [available, rented, maintenance, retired, missing] }
+        hardware_control_enabled: { type: boolean, const: false }
 paths:
   /health:
     get:
@@ -548,8 +608,18 @@ paths:
     post:
       security: [{ AdminBearer: [] }]
       summary: Register a customer reference
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerCreateRequest' }
       responses:
-        '201': { description: Customer created }
+        '201':
+          description: Customer created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerCreated' }
+        '400': { description: Invalid customer reference or optional field lengths }
         '409': { description: Customer already exists }
   /api/v1/admin/customers/{customer_ref}/rentals:
     get:
@@ -571,8 +641,19 @@ paths:
     post:
       security: [{ AdminBearer: [] }]
       summary: Create campaign and machine targeting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CampaignCreateRequest' }
       responses:
-        '201': { description: Campaign created }
+        '201':
+          description: Campaign created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CampaignCreated' }
+        '400': { description: Invalid campaign fields, duration, or URL }
+        '404': { description: A selected target machine was not found }
   /api/v1/admin/campaigns/{id}/status:
     post:
       security: [{ AdminBearer: [] }]
@@ -595,8 +676,19 @@ paths:
     post:
       security: [{ AdminBearer: [] }]
       summary: Update power-bank inventory status
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InventoryStatusRequest' }
       responses:
-        '200': { description: Inventory status updated; no hardware command is sent }
+        '200':
+          description: Inventory status updated; no hardware command is sent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InventoryStatusResult' }
+        '400': { description: Invalid inventory status }
+        '404': { description: Power bank not found }
   /api/v1/admin/rentals/{id}/extension-quote:
     post:
       security: [{ AdminBearer: [] }]
