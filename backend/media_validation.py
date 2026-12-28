@@ -212,7 +212,6 @@ def save_media_upload(raw: bytes, mime: str, folder: Path,
             raise MediaQuotaExceeded("Campaign media storage quota would be exceeded")
         filename = uuid.uuid4().hex + "." + metadata["extension"]
         media_path = folder / filename
-        metadata_path = folder / (uuid.uuid4().hex + ".unused")
         metadata_path = media_path.with_suffix(".json")
         metadata["filename"] = filename
         try:
