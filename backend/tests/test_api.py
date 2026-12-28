@@ -1055,3 +1055,24 @@ def test_rental_status_is_station_scoped_and_hides_existence(client):
     nonexistent=c.get("/api/v1/rentals/rental-does-not-exist",headers=other)
     assert inaccessible.status_code == nonexistent.status_code == 404
     assert inaccessible.json() == nonexistent.json() == {"detail":"Rental not found"}
+
+
+@pytest.mark.parametrize("path,expected_status", [
+    ("/api/v1/rental-plans", 200),
+    ("/route-that-does-not-exist", 404),
+])
+def test_security_headers_apply_to_success_and_error_responses(client, path, expected_status):
+    c, _ = client
+    response = c.get(path)
+    assert response.status_code == expected_status
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Permissions-Policy"] == "camera=(), microphone=(), geolocation=()"
+    csp = response.headers["Content-Security-Policy"]
+    assert "frame-ancestors 'none'" in csp
+    assert "base-uri 'none'" in csp
+    assert "default-src 'self'" in csp
+    assert "https:" not in csp
+    # TLS termination is deployment-specific; local HTTP must not advertise HSTS.
+    assert "Strict-Transport-Security" not in response.headers
