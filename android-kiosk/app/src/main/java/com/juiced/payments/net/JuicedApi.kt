@@ -23,7 +23,7 @@ class JuicedApi(
         val apiOrigin = runCatching { URI(baseUrl.trim()) }.getOrNull()
         require(
             apiOrigin != null &&
-                apiOrigin.scheme.equals("https", ignoreCase = true) &&
+                apiOrigin.scheme?.equals("https", ignoreCase = true) == true &&
                 !apiOrigin.host.isNullOrBlank() &&
                 apiOrigin.rawUserInfo == null &&
                 apiOrigin.rawQuery == null &&
