@@ -459,16 +459,20 @@ class Handler(BaseHTTPRequestHandler):
                     audit(c,"admin_local",None,"maintenance.created","maintenance",mid,{"machine_code":machine_code,"category":category,"priority":priority})
                     c.commit()
                 return self.send_json(201,{"maintenance_id":mid,"machine_code":machine_code,"status":"open","priority":priority,"created_at":created})
-            if path.startswith("/api/v1/admin/maintenance/") and path.endswith("/resolve"):
-                mid=path.split("/")[-2]
+            if path.startswith("/api/v1/admin/maintenance/") and path.endswith("/status"):
+                mid=path.split("/")[-2]; status=str(data.get("status","")).strip().lower()
+                allowed={"open":{"in_progress","resolved","closed"},"in_progress":{"resolved","closed"}}
+                if status not in {"open","in_progress","resolved","closed"}: raise APIError(400,"Invalid maintenance status")
                 with db() as c:
                     record=c.execute("SELECT id,status FROM maintenance_records WHERE id=?",(mid,)).fetchone()
                     if not record: raise APIError(404,"Maintenance record not found")
-                    if record["status"]=="resolved": raise APIError(409,"Maintenance record is already resolved")
-                    resolved=now(); c.execute("UPDATE maintenance_records SET status='resolved',resolved_at=? WHERE id=?",(resolved,mid))
-                    audit(c,"admin_local",None,"maintenance.resolved","maintenance",mid,{})
+                    previous=record["status"]
+                    if status not in allowed.get(previous,set()): raise APIError(409,"Invalid maintenance status transition")
+                    resolved=now() if status in ("resolved","closed") else None
+                    c.execute("UPDATE maintenance_records SET status=?,resolved_at=? WHERE id=?",(status,resolved,mid))
+                    audit(c,"admin_local",None,"maintenance.status_changed","maintenance",mid,{"from":previous,"to":status,"changed_fields":["status","resolved_at"] if resolved else ["status"]})
                     c.commit()
-                return self.send_json(200,{"maintenance_id":mid,"status":"resolved","resolved_at":resolved})
+                return self.send_json(200,{"maintenance_id":mid,"status":status,"resolved_at":resolved})
             if path == "/api/v1/admin/support-cases":
                 category=str(data.get("category","")).strip()
                 description=str(data.get("description","")).strip()
@@ -492,13 +496,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(201,{"case_id":sid,"status":"open","priority":priority,"created_at":stamp})
             if path.startswith("/api/v1/admin/support-cases/") and path.endswith("/status"):
                 sid=path.split("/")[-2]; status=str(data.get("status","")).strip().lower()
-                if status not in ("open","in_progress","resolved","closed"):
-                    raise APIError(400,"status must be open, in_progress, resolved, or closed")
+                allowed={"open":{"in_progress","resolved","closed"},"in_progress":{"resolved","closed"}}
+                if status not in {"open","in_progress","resolved","closed"}: raise APIError(400,"Invalid support-case status")
                 with db() as c:
-                    case=c.execute("SELECT id FROM support_cases WHERE id=?",(sid,)).fetchone()
+                    case=c.execute("SELECT id,status FROM support_cases WHERE id=?",(sid,)).fetchone()
                     if not case: raise APIError(404,"Support case not found")
+                    previous=case["status"]
+                    if status not in allowed.get(previous,set()): raise APIError(409,"Invalid support-case status transition")
                     stamp=now(); c.execute("UPDATE support_cases SET status=?,updated_at=? WHERE id=?",(status,stamp,sid))
-                    audit(c,"admin_local",None,"support_case.status_changed","support_case",sid,{"status":status})
+                    audit(c,"admin_local",None,"support_case.status_changed","support_case",sid,{"from":previous,"to":status,"changed_fields":["status","updated_at"]})
                     c.commit()
                 return self.send_json(200,{"case_id":sid,"status":status,"updated_at":stamp})
             if path == "/api/v1/admin/locations":
