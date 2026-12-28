@@ -308,7 +308,7 @@ def cleanup_orphaned_media(folder: Path, referenced_urls: set[str],
                 continue
             if media_path.suffix.lower() not in allowed_suffixes:
                 continue
-            if not re.fullmatch(r"[0-9a-f]{32}\\.(jpg|png|webp|gif|mp4|webm|pdf)", media_path.name):
+            if not re.fullmatch(r"[0-9a-f]{32}\.(jpg|png|webp|gif|mp4|webm|pdf)", media_path.name):
                 continue
             if media_path.name in referenced_names:
                 continue
