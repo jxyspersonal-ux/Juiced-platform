@@ -1,6 +1,6 @@
 package com.juiced.payments.security
 
-import android.security.keystore.KeyStore
+import java.security.KeyStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -87,7 +87,7 @@ class DeviceCredentialStoreTest {
     }
 
     private fun assertKeystoreKeyAbsent() {
-        val keyStore = java.security.KeyStore.getInstance(ANDROID_KEYSTORE)
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE)
         keyStore.load(null)
         assertNull(keyStore.getKey(KEY_ALIAS, null))
     }
