@@ -466,4 +466,33 @@ class FlowTests(unittest.TestCase):
         bank=next(x for x in b['items'] if x['serial_number']=='BANK-HEALTH-01')
         self.assertEqual(bank['battery_percent'],78); self.assertEqual(bank['battery_health_percent'],93); self.assertEqual(bank['health_status'],'good')
 
+    def test_campaign_schedule_timestamps_normalize_offsets_to_utc(self):
+        s, created = req("/api/v1/admin/campaigns", {
+            "name": "Offset Normalization",
+            "machine_codes": ["TEST-01"],
+            "starts_at": "2027-01-01T01:00:00+01:00",
+            "ends_at": "2027-01-01T03:00:00+02:00",
+            "status": "scheduled",
+        })
+        self.assertEqual(s, 201)
+        with app.db() as c:
+            row = c.execute("SELECT starts_at,ends_at FROM campaigns WHERE id=?", (created["campaign_id"],)).fetchone()
+        self.assertEqual(row["starts_at"], "2027-01-01T00:00:00+00:00")
+        self.assertEqual(row["ends_at"], "2027-01-01T01:00:00+00:00")
+
+    def test_campaign_rejects_end_that_is_earlier_across_offsets(self):
+        s, _ = req("/api/v1/admin/campaigns", {
+            "name": "Chronologically Reversed",
+            "machine_codes": ["TEST-01"],
+            "starts_at": "2027-01-01T00:00:00-05:00",
+            "ends_at": "2027-01-01T04:30:00Z",
+        })
+        self.assertEqual(s, 400)
+
+    def test_campaign_rejects_malformed_or_timezone_naive_schedule(self):
+        for field, value in (("starts_at", "not-a-date"), ("ends_at", "2027-01-01T12:00:00")):
+            payload = {"name": "Invalid Schedule", "machine_codes": ["TEST-01"], field: value}
+            s, _ = req("/api/v1/admin/campaigns", payload)
+            self.assertEqual(s, 400, (field, value))
+
 if __name__=="__main__": unittest.main()
