@@ -637,14 +637,14 @@ class Handler(BaseHTTPRequestHandler):
                 public_code = str(data.get("machine_code", "")).strip()
                 duration = data.get("duration_minutes")
                 amount = data.get("amount_minor")
-                currency = str(data.get("currency", "USD")).upper()
+                currency = data.get("currency", "USD")
                 active = 1 if data.get("active", True) else 0
-                if not public_code or not isinstance(duration, int) or duration < 1 or not isinstance(amount, int) or amount < 0 or len(currency) != 3:
-                    raise APIError(400, "machine_code, positive integer duration_minutes, nonnegative integer amount_minor, and 3-letter currency are required")
+                if not public_code or not isinstance(duration, int) or isinstance(duration, bool) or duration < 1 or not isinstance(amount, int) or isinstance(amount, bool) or amount < 0 or currency != "USD":
+                    raise APIError(400, "machine_code, positive integer duration_minutes, nonnegative integer amount_minor, and currency='USD' are required")
                 with db() as c:
                     m = c.execute("SELECT id FROM machines WHERE public_code=?", (public_code,)).fetchone()
                     if not m: raise APIError(404, "Machine not found")
-                    existing = c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=? AND currency=?", (m["id"], duration, currency)).fetchone()
+                    existing = c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=?", (m["id"], duration)).fetchone()
                     if existing:
                         c.execute("UPDATE pricing_rules SET amount_minor=?,active=? WHERE id=?", (amount, active, existing["id"]))
                         rule_id = existing["id"]
@@ -662,8 +662,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(duration,int) or duration<1 or not isinstance(amount,int) or amount<0:
                     raise APIError(400,"Positive integer duration_minutes and nonnegative integer amount_minor are required")
                 with db() as c:
-                    rule=c.execute("SELECT id,machine_id FROM pricing_rules WHERE id=?",(rule_id,)).fetchone()
+                    rule=c.execute("SELECT id,machine_id,currency FROM pricing_rules WHERE id=?",(rule_id,)).fetchone()
                     if not rule: raise APIError(404,"Pricing option not found")
+                    if rule["currency"] != "USD": raise APIError(409,"Legacy non-USD pricing must be removed before it can be edited under the USD-only contract")
                     duplicate=c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=? AND currency='USD' AND id!=?",(rule["machine_id"],duration,rule_id)).fetchone()
                     if duplicate: raise APIError(409,"That machine already has a pricing option for this duration. Edit the existing option instead.")
                     c.execute("UPDATE pricing_rules SET duration_minutes=?,amount_minor=?,active=? WHERE id=?",(duration,amount,active,rule_id))
@@ -690,8 +691,15 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     m = c.execute("SELECT id FROM machines WHERE id=? AND status!='disabled'",(machine,)).fetchone()
                     if not m: raise APIError(404,"Machine not found or disabled")
-                    q = c.execute("SELECT * FROM pricing_rules WHERE machine_id=? AND active=1 AND duration_minutes=? LIMIT 1",(machine,duration)).fetchone()
-                    if not q: raise APIError(404,"No active price for this duration")
+                    candidates = c.execute(
+                        "SELECT * FROM pricing_rules WHERE machine_id=? AND active=1 AND duration_minutes=? ORDER BY id",
+                        (machine,duration),
+                    ).fetchall()
+                    if not candidates:
+                        raise APIError(404,"No active price for this duration")
+                    if len(candidates) != 1 or candidates[0]["currency"] != "USD":
+                        raise APIError(409,"Pricing configuration is ambiguous or not USD. Ask an administrator to correct this duration before quoting.")
+                    q = candidates[0]
                     qid, expiry = str(uuid.uuid4()), (datetime.now(timezone.utc)+timedelta(minutes=5)).isoformat()
                     c.execute("INSERT INTO quotes VALUES(?,?,?,?,?,?,?,0)",(qid,machine,q["id"],duration,q["amount_minor"],q["currency"],expiry))
                     audit(c,"system",None,"quote.created","quote",qid,{"machine_id":machine,"amount_minor":q["amount_minor"]})
