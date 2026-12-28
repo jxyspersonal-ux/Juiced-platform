@@ -12,11 +12,10 @@ on:
       - ".github/workflows/android-kiosk.yml"
   workflow_dispatch:
 
-# Key concurrency to the source branch, not the pull-request merge ref.
-# PRs #2 and #3 share one head branch; separate PR-number refs otherwise
-# launch duplicate emulator jobs and compete for hosted KVM capacity.
+# PRs #2 and #3 share one source commit. Build the exact head SHA once,
+# regardless of which associated PR event GitHub surfaces for that commit.
 concurrency:
-  group: android-kiosk-${{ github.repository }}-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event.pull_request.base.ref || 'push' }}
+  group: android-kiosk-${{ github.repository }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -24,14 +23,13 @@ permissions:
 
 jobs:
   build:
-    # PR #3 is the integration-to-main view of the shared TS58 branch.
-    # Skip the stacked PR #2 view to avoid running the same emulator suite twice.
-    if: github.event_name != 'pull_request' || github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Check out source
+      - name: Check out exact source head
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
