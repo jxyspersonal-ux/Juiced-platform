@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 040  
+**Status revision:** 041  
 **Last updated:** 2026-12-28 03:42:17 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -766,3 +766,20 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Canonical status reconciliation commit on `main`, revision 040.
 - **Progress impact:** Official weighted completion remains 60.1%; no implementation or verification credit is inferred from documentation commits.
+
+
+
+## Session record — inventory reconciliation audit-attribution review (revision 041)
+
+- **Task:** Review the inventory reconciliation workflow for audit integrity and verify its observational-only behavior.
+- **Responsible area:** Backend & API; dashboard/business features; QA & security.
+- **Status:** Review completed; audit-attribution limitation reported on the existing PR #82. No duplicate implementation branch or runtime code change created.
+- **Completion evidence:** Re-fetched canonical status revision 040 and reviewed PR #82 exact head `00b0bbe1f46ccc60a79580ce05d562671e689a75`, including reconciliation endpoints, OpenAPI contract, and tests. Confirmed GET/POST routes are admin-authenticated by the existing handler gate; POST snapshots assigned serials, preserves duplicate observations, calculates missing/unexpected/duplicate discrepancies, and writes the reconciliation and audit row in one transaction without mutating bank status or telemetry. Identified that `actor_ref` is caller-supplied and not bound to an authenticated individual; the shared admin bearer proves authorization, not the named person's identity.
+- **Tests performed:** Read-only review of PR diff and exact-head workflow `52199110000` job steps.
+- **Test results:** Dedicated inventory reconciliation workflow `52199110000` completed successfully. Regression coverage exercises missing/unexpected/duplicate observations, bounded input validation, history retrieval, audit event creation, and confirms inventory status remains unchanged. This does not verify physical stock or an individual operator's identity.
+- **Review finding:** Submitted COMMENT review `6525691281` on PR #82, requesting that `actor_ref` be documented as a self-reported operator reference (or bound to an authenticated principal) and that test/documentation wording not imply verified identity.
+- **Remaining dependencies:** PR #82 owner should clarify audit-attribution semantics. Physical reconciliation still requires an operator to count actual stock; this API records the observation but does not verify physical truth. Review and merge remain separate from deployment acceptance.
+- **Physical testing required:** Yes for real inventory reconciliation; no hardware command or battery release is required. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only; reviewed `backend/app.py`, `backend/openapi.yaml`, `backend/tests/test_flow.py`, and the workflow file.
+- **Git commit / PR:** PR #82 exact head `00b0bbe1f46ccc60a79580ce05d562671e689a75`; workflow `52199110000`; review `6525691281`. Canonical status update committed to `main`.
+- **Progress impact:** No weighted completion increase. CI verifies the code path, but physical inventory reconciliation and trustworthy operator attribution remain separate acceptance requirements. Official overall remains 60.1%; physical battery acceptance remains 0%.
