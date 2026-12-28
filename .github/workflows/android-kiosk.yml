@@ -94,7 +94,12 @@ jobs:
           set -euo pipefail
           TS58_APK="$(find android-kiosk/app/build/outputs/apk/debug -name "*.apk" -print -quit)"
           test -n "$TS58_APK"
-          JUICED_EXPECTED_APPLICATION_ID=com.juiced.payments bash android-kiosk/scripts/verify-apk-provenance.sh "$TS58_APK" armeabi-v7a ts58-apk-provenance.txt
+          JUICED_EXPECTED_APPLICATION_ID=com.juiced.payments \
+          JUICED_BUILD_COMMIT="${{ github.sha }}" \
+          JUICED_PR_HEAD_COMMIT="${{ github.event.pull_request.head.sha || github.sha }}" \
+          JUICED_PR_BASE_COMMIT="${{ github.event.pull_request.base.sha || 'not_pull_request' }}" \
+          JUICED_EVENT_NAME="${{ github.event_name }}" \
+            bash android-kiosk/scripts/verify-apk-provenance.sh "$TS58_APK" armeabi-v7a ts58-apk-provenance.txt
 
       - name: Upload TS58 APK provenance
         uses: actions/upload-artifact@v4
