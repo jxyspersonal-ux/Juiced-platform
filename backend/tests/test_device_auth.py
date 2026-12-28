@@ -199,9 +199,12 @@ def test_simulated_station_completes_sandbox_payment_dispense_and_return(isolate
     event = SimpleNamespace(
         id="evt_simulated_e2e",
         type="payment_intent.succeeded",
+        livemode=False,
         data=SimpleNamespace(object=SimpleNamespace(
             id="pi_simulated_e2e",
-            metadata={"rental_id": "rental-simulated-e2e"},
+            amount=600,
+            currency="usd",
+            metadata={"rental_id": "rental-simulated-e2e", "machine_id": "machine-e2e"},
         )),
     )
     monkeypatch.setattr(main_module.stripe.Webhook, "construct_event",
