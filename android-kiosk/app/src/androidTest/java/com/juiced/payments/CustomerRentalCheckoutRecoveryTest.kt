@@ -122,7 +122,10 @@ class CustomerRentalCheckoutRecoveryTest {
         assertEquals("/api/v1/device/identity", identity?.path)
 
         server.enqueue(response(200, """{"plans":[{"plan_id":"30_minutes","label":"30 minutes","amount_minor":600,"duration_minutes":30}],"currency":"usd"}"""))
-        onActivity(scenario) { button(it, "LOAD CUSTOMER RENTAL PRICES").performClick() }
+        onActivity(scenario) {
+            assertFalse("Customer checkout stays disabled until the catalog is loaded", button(it, "CREATE CUSTOMER RENTAL").isEnabled)
+            button(it, "LOAD CUSTOMER RENTAL PRICES").performClick()
+        }
         waitForStatus(scenario, "Loaded 1 server-priced plans")
         val catalog = server.takeRequest(5, TimeUnit.SECONDS)
         assertEquals("/api/v1/rental-plans", catalog?.path)
