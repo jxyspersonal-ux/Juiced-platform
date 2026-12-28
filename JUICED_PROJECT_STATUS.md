@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 094  
-**Last updated:** 2026-12-28 07:04:00 UTC
+**Status revision:** 095  
+**Last updated:** 2026-12-28 07:09:00 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 094; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 095; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -1841,4 +1841,22 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Physical testing required:** No physical hardware access was performed. Physical battery testing remains NO-GO. No serial reads/writes, hardware dispatch, battery release/return, live Stripe charges, or production deployment occurred.
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this status update; Android workflow repair already exists on the shared branch.
 - **Git commit / PR:** Android workflow repair commit `6ff2a2ac0b74587f0a6fc6ce2999fec1647582b2`; CI run #52243569870 and backend run #52243569864; PRs #2/#3.
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — APK provenance source-commit correction (revision 095)
+
+- **Task:** Inspect the actual APK and provenance artifacts from the successful exact-head CI run, independently verify the APK digest, and correct the provenance source-commit field.
+- **Responsible area:** Android & kiosk; QA / release provenance.
+- **Status:** Provenance defect identified and fixed on the shared TS58 branch; validation workflow for the fix is running.
+- **Prior exact-head evidence:** On source head `6ff2a2ac0b74587f0a6fc6ce2999fec1647582b2`, Android workflow [52243569870](https://github.com/jxyspersonal-ux/Juiced-platform/actions/runs/52243569870) and backend workflow [52243569864](https://github.com/jxyspersonal-ux/Juiced-platform/actions/runs/52243569864) both completed SUCCESS. Android instrumentation reported 28/28 passed. Downloaded the APK artifact and provenance artifact from run 52243569870. Independently extracted the APK and calculated SHA-256 `79d94b2e01c7c26e47786d52bf29b254637e6518b926e54b3e60bd5dd93f97a8`, matching the provenance file exactly. Provenance also reported application ID `com.juiced.payments`, version `0.1.1-diagnostic`, version code 2, expected ABI `armeabi-v7a`, signer-certificate SHA-256 `f59b939421d4617b4db9fa4bd3f3fb6f5b78c2b756d50592208d765bb7a704c9`, and signature verification PASS.
+- **Defect:** The workflow explicitly checked out `github.event.pull_request.head.sha`, but passed `github.sha` as `JUICED_BUILD_COMMIT`. For a pull_request event, `github.sha` is GitHub's synthetic PR merge commit. The downloaded provenance therefore reported build/source commit `e998bef6a02d0329602a4aba415281eae20ebbff` (merge of source `6ff2a2a` into base `e48b42b`) while the checked-out source and PR head were `6ff2a2ac0b74587f0a6fc6ce2999fec1647582b2`. The APK digest itself matched, but the build/source identity field was misleading and required correction.
+- **Fix:** Updated `.github/workflows/android-kiosk.yml` so `JUICED_BUILD_COMMIT` uses the same `github.event.pull_request.head.sha || github.sha` expression as the explicit checkout and PR-head field. This makes the provenance source/build identity correspond to the source commit actually checked out. Commit: `05fbb6a4e4b2cb63c99c37aab31f34e40e43b4b8`.
+- **Validation in progress:** Exact-head Android workflow run `52340357618` and backend workflow run `52340357629` were observed on new head `05fbb6a4e4b2cb63c99c37aab31f34e40e43b4b8`. Android job had checked out the exact source head and was setting up Gradle; backend run was queued at the time of this record. No pass is claimed yet for the provenance correction.
+- **Remaining dependencies:** Wait for both workflows on `05fbb6a4e4b2cb63c99c37aab31f34e40e43b4b8`; download the new provenance and APK artifacts; verify that the provenance `build_commit` and `source_commit` equal the PR head and independently recompute the APK SHA-256. Then install the exact verified artifact on physical TS58 for approved non-actuating staging checks only. Supplier approval, controller mapping, receive framing/acknowledgement semantics, and physical acceptance remain blocked.
+- **Tests/evidence:** Inspected exact workflow and verifier source; downloaded/extracted provenance ZIP and APK ZIP; independently recomputed APK SHA-256 with system `sha256sum`; inspected GitHub commit metadata showing the old provenance build commit was a synthetic merge commit; verified new workflow diff and exact-head run creation.
+- **Known build note:** CI emitted the existing warning that the app contains 32-bit `armeabi-v7a` native libraries; the TS58 target ABI check passed. This does not establish 64-bit TS58 support.
+- **Physical testing required:** No physical hardware action. Physical battery testing remains NO-GO. No serial reads/writes, hardware dispatch, battery release/return, live Stripe charges, or production deployment occurred.
+- **Files changed:** `.github/workflows/android-kiosk.yml` on the shared branch; `JUICED_PROJECT_STATUS.md` on main.
+- **Git commit / PR:** Fix commit `05fbb6a4e4b2cb63c99c37aab31f34e40e43b4b8`, shared PRs #2/#3; CI runs #52340357618 and #52340357629.
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1% provisional; physical acceptance remains 0%.
