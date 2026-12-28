@@ -118,9 +118,9 @@ class CustomerRentalFlowTest {
         try {
             onActivity(scenario) {
                 assertFalse(findButton(it, "CREATE CUSTOMER RENTAL").isEnabled)
-                findButton(it, "LOAD CUSTOMER RENTAL PRICES").performClick()
             }
             server.enqueue(jsonResponse(200, """{"plans":[]}"""))
+            onActivity(scenario) { findButton(it, "LOAD CUSTOMER RENTAL PRICES").performClick() }
             waitForStatus(scenario, "server returned no usable rental plans")
             onActivity(scenario) { assertFalse(findButton(it, "CREATE CUSTOMER RENTAL").isEnabled) }
             server.takeRequest(5, TimeUnit.SECONDS)
