@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 058  
-**Last updated:** 2026-12-28 03:48 UTC
+**Status revision:** 059  
+**Last updated:** 2026-12-28 03:49 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1064,3 +1064,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/backup.py`, `backend/tests/test_backup.py` on PR #64 branch; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** Implementation `55e5f1066dcaddbcb5ca9cc8ee1be9b13b4f3305`; test/current head `16075c0e322b3410d14252642b8b0fb39e928234`; PR #64. Review response comment ID `8138304798`.
 - **Progress impact:** No weighted area or overall completion increase pending exact-head CI and operational acceptance. Official overall remains 60.1%.
+
+
+## Session record — PR #64 restore cleanup and scheduler documentation CI verified (revision 059)
+
+- **Task:** Verify the restore-copy failure cleanup regression and document a concrete host scheduler/failure-notification contract for Issue #51.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Code hardening and documentation committed; exact-head CI passed. Host deployment prerequisites remain unconfigured.
+- **Completion evidence:** Re-fetched canonical revision 058 before update. PR #64 exact current head is `16075c0e322b3410d14252642b8b0fb39e928234`. The restore source open, destination connection, online backup/commit, connection closing, validation, and atomic no-clobber publication now share one outer cleanup scope. A failure-injection regression verifies no target and no restore temp remain. README now documents a systemd oneshot service/timer pattern, protected EnvironmentFile values, and an OnFailure host notifier contract with sanitized alert requirements.
+- **Tests performed:** Fetched exact workflow runs and all job steps for `52219480247` (current PR head), `52219476581` (restore cleanup implementation), and `52219429451` (scheduler/alert documentation commit).
+- **Test results:** All three runs completed successfully. Current PR-head workflow `52219480247` passed backup/restore rehearsal tests on `16075c0e322b3410d14252642b8b0fb39e928234`; implementation run `52219476581` passed on `55e5f1066dcaddbcb5ca9cc8ee1be9b13b4f3305`; README/systemd documentation run `52219429451` passed on `32fc957e5ccc7f51783881a888de27cf1f2bf0f0`.
+- **Remaining dependencies:** Issue #51 is not operationally complete. The selected host still needs the timer installed at an approved cadence, successful scheduled backup evidence, a configured host-owned notifier and tested alert delivery, and a restore rehearsal. The Python utility does not install systemd units or send alerts. PR #64 remains open/draft and needs final review/base/merge readiness.
+- **Physical testing required:** No. Disposable SQLite automation only. No production restore, payment, hardware, serial, battery release, or deployment. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/backup.py`, `backend/tests/test_backup.py`, `backend/README.md` on PR #64 branch; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Cleanup implementation `55e5f1066dcaddbcb5ca9cc8ee1be9b13b4f3305`; failure test/current head `16075c0e322b3410d14252642b8b0fb39e928234`; scheduler documentation `32fc957e5ccc7f51783881a888de27cf1f2bf0f0`; PR #64. CI runs `52219480247`, `52219476581`, `52219429451`. PR comment ID `8138313622`.
+- **Progress impact:** No weighted area or overall completion increase. The restore safety defects and scheduler documentation gap are addressed in code/docs, but operational scheduler/alert configuration, final review, and merge remain unverified. Official overall remains 60.1%.
