@@ -510,7 +510,7 @@ class FlowTests(unittest.TestCase):
         })
         self.assertEqual(s,404)
 
-    def test_inventory_reconciliation_is_audited_with_operator_identity(self):
+    def test_inventory_reconciliation_audit_labels_self_reported_operator_reference(self):
         s,result=req("/api/v1/admin/inventory/reconciliations",{
             "machine_code":"TEST-01","actor_ref":"operator-2","reason":"Cycle count","observed_serials":[]
         })
@@ -518,7 +518,17 @@ class FlowTests(unittest.TestCase):
         s,audit=req("/api/v1/admin/audit")
         self.assertEqual(s,200)
         event=next(x for x in audit["items"] if x["entity_id"]==mid and x["action"]=="inventory.reconciled")
-        self.assertEqual(event["actor_type"],"operator")
+        self.assertEqual(event["actor_type"],"self_reported_operator")
         self.assertEqual(event["actor_ref"],"operator-2")
+        self.assertEqual(event["metadata"]["actor_ref_source"],"request_body_self_reported")
+        self.assertIs(event["metadata"]["actor_ref_verified"],False)
+        s,history=req("/api/v1/admin/inventory/reconciliations")
+        self.assertEqual(s,200)
+        record=next(x for x in history["items"] if x["reconciliation_id"]==result["reconciliation_id"])
+        self.assertEqual(record["actor_ref"],"operator-2")
+        self.assertEqual(record["actor_ref_source"],"request_body_self_reported")
+        self.assertIs(record["actor_ref_verified"],False)
+        self.assertEqual(result["actor_ref_source"],"request_body_self_reported")
+        self.assertIs(result["actor_ref_verified"],False)
 
 if __name__=="__main__": unittest.main()
