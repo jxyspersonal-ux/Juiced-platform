@@ -102,6 +102,7 @@ class CheckoutPersistenceTest {
         InstrumentationRegistry.getInstrumentation().targetContext
             .getSharedPreferences("juiced_customer_checkout", Activity.MODE_PRIVATE)
             .edit()
+            .clear()
             .putString("checkout_state", "payment_pending")
             .putString("idempotency_key", "persisted-key-without-rental-id")
             .putString("plan_id", "30_minutes")
