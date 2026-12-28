@@ -381,7 +381,7 @@ class MainActivity : Activity() {
         val environment = BuildConfig.JUICED_API_ENVIRONMENT
         val configuredHost = runCatching {
             java.net.URI(apiUrl.text.toString().trim()).takeIf {
-                it.scheme.equals("https", ignoreCase = true) &&
+                it.scheme?.equals("https", ignoreCase = true) == true &&
                     !it.host.isNullOrBlank() &&
                     it.rawUserInfo == null &&
                     it.rawQuery == null &&
