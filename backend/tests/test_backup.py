@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 BACKEND=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(BACKEND))
+import backup as backup_module
 from backup import create_backup, restore_to_new_target, validate_persistent_storage, verify, deployment_environment
 
 class BackupRestoreTests(unittest.TestCase):
@@ -60,6 +61,24 @@ class BackupRestoreTests(unittest.TestCase):
         volume=self.root/"volume"; volume.mkdir()
         validate_persistent_storage(volume/"db.sqlite3",str(volume),"production")
         with self.assertRaisesRegex(RuntimeError,"inside"): validate_persistent_storage(self.root/"db.sqlite3",str(volume),"production")
+
+    def test_failed_restore_copy_removes_partial_temporary_file(self):
+        backup,_=create_backup(self.source,self.root/"backups")
+        target=self.root/"restore"/"failed.sqlite3"
+        real_ro=backup_module._ro
+
+        class FailingRestoreSource:
+            def backup(self,*_args,**_kwargs):
+                raise RuntimeError("injected restore copy failure")
+            def close(self):
+                pass
+
+        with patch("backup._ro",side_effect=[real_ro(backup),FailingRestoreSource()]):
+            with self.assertRaisesRegex(RuntimeError,"injected restore copy failure"):
+                restore_to_new_target(backup,target)
+
+        self.assertFalse(target.exists())
+        self.assertEqual(list(target.parent.glob("*.restore-tmp")),[])
 
     def test_restore_rejects_tampered_manifest_checksum(self):
         backup, metadata=create_backup(self.source,self.root/"backups")
