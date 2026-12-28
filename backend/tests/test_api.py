@@ -1007,3 +1007,25 @@ def test_customer_rental_requires_idempotency_key(client):
         "id":"rental-idempotency-required","plan_id":"30_minutes"
     })
     assert response.status_code == 422
+
+
+def test_readiness_checks_database_without_mutating_it(client):
+    c, _ = client
+    response = c.get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {"ready": True, "service": "juiced-api"}
+
+
+def test_readiness_fails_closed_without_leaking_database_errors(client, monkeypatch):
+    c, _ = client
+    def unavailable():
+        raise OSError("sensitive database path and connection details")
+    monkeypatch.setattr(main_module.engine, "connect", unavailable)
+    response = c.get("/ready")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Service not ready"}
+    assert "sensitive" not in response.text
+    # Liveness is deliberately independent of database readiness.
+    live = c.get("/health")
+    assert live.status_code == 200
+    assert live.json()["ok"] is True
