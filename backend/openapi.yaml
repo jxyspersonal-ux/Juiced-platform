@@ -381,6 +381,104 @@ paths:
       responses:
         '200': { description: Inventory assignment saved; no hardware command is sent }
         '409': { description: Slot already assigned }
+  /api/v1/admin/battery-health:
+    get:
+      security: [{ AdminBearer: [] }]
+      summary: Read battery-health aggregates from unverified development telemetry
+      responses:
+        '200':
+          description: Aggregate battery health and telemetry freshness; values are not verified physical readings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total_banks, low_battery, low_health, stale_telemetry, unknown_battery, in_use, charging, hardware_control_enabled, telemetry_trust, stale_after_minutes]
+                properties:
+                  total_banks: { type: integer }
+                  low_battery: { type: integer }
+                  low_health: { type: integer }
+                  stale_telemetry: { type: integer }
+                  unknown_battery: { type: integer }
+                  in_use: { type: integer }
+                  charging: { type: integer }
+                  hardware_control_enabled: { type: boolean, const: false }
+                  telemetry_trust: { type: string, const: unverified_development_data }
+                  stale_after_minutes: { type: integer, const: 10 }
+  /api/v1/admin/ads/upload:
+    post:
+      security: [{ AdminBearer: [] }]
+      summary: Upload a campaign creative asset
+      description: Raw request body upload; the Content-Type header selects the accepted media format. Maximum size is 50 MiB.
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+          image/gif:
+            schema: { type: string, format: binary }
+          video/mp4:
+            schema: { type: string, format: binary }
+          video/webm:
+            schema: { type: string, format: binary }
+          application/pdf:
+            schema: { type: string, format: binary }
+      responses:
+        '201':
+          description: Creative stored and public asset URL returned
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, media_type, content_type, size_bytes]
+                properties:
+                  url: { type: string }
+                  media_type: { type: string, enum: [image, video, file] }
+                  content_type: { type: string }
+                  size_bytes: { type: integer }
+        '400': { description: Empty or incomplete upload }
+        '413': { description: Upload exceeds 50 MiB }
+        '415': { description: Unsupported media type or invalid file signature }
+  /api/v1/admin/pricing/{id}/update:
+    post:
+      security: [{ AdminBearer: [] }]
+      summary: Update an existing pricing option
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [duration_minutes, amount_minor]
+              properties:
+                duration_minutes: { type: integer, minimum: 1 }
+                amount_minor: { type: integer, minimum: 0 }
+                active: { type: boolean, default: true }
+      responses:
+        '200': { description: Pricing option updated }
+        '400': { description: Invalid duration or amount }
+        '404': { description: Pricing option not found }
+        '409': { description: Duplicate duration for this machine }
+  /api/v1/admin/pricing/{id}/delete:
+    post:
+      security: [{ AdminBearer: [] }]
+      summary: Delete or archive an existing pricing option
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Pricing option deleted or archived when referenced by a quote }
+        '404': { description: Pricing option not found }
   /api/v1/kiosk/ads:
     get:
       summary: Retrieve active HTTPS advertising creatives targeted to a kiosk
