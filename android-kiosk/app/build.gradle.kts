@@ -10,7 +10,7 @@ val juicedApiEnvironment = providers.gradleProperty("juicedApiEnvironment").orEl
 val juicedApiBaseUrl = providers.gradleProperty("juicedApiBaseUrl").orElse("").get().trim()
 val allowedApiEnvironments = setOf("UNCONFIGURED", "LOCAL", "CI", "STAGING", "PRODUCTION")
 if (juicedApiEnvironment !in allowedApiEnvironments) {
-    throw GradleException("juicedApiEnvironment must be one of: \${allowedApiEnvironments.joinToString()}")
+    throw GradleException("juicedApiEnvironment must be one of: ${allowedApiEnvironments.joinToString()}")
 }
 if (juicedApiEnvironment in setOf("STAGING", "PRODUCTION") && juicedApiBaseUrl.isBlank()) {
     throw GradleException("An explicit juicedApiBaseUrl is required for STAGING and PRODUCTION builds.")
