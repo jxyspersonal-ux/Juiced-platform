@@ -317,6 +317,20 @@ class Handler(BaseHTTPRequestHandler):
                 blockers = []
                 if rental_counts.get("active", 0):
                     blockers.append({"code":"active_rentals","count":rental_counts["active"],"reason":"Active rentals must be resolved before anonymization."})
+                # A paid rental is not necessarily complete: in this system it can
+                # still be awaiting confirmed physical dispense. Fail closed for
+                # every non-returned, non-active status too, including unknown
+                # future states, until the rental lifecycle defines them terminal.
+                unresolved_rentals = sum(
+                    count for status, count in rental_counts.items()
+                    if status not in {"active", "returned"}
+                )
+                if unresolved_rentals:
+                    blockers.append({
+                        "code":"unresolved_rentals",
+                        "count":unresolved_rentals,
+                        "reason":"Paid, awaiting-payment, or otherwise non-terminal rentals must be resolved before anonymization.",
+                    })
                 unresolved_payment_statuses = {"pending","processing","requires_action","awaiting_payment","requires_payment_method"}
                 unresolved_payments = sum(count for status, count in payment_counts.items() if status in unresolved_payment_statuses)
                 if unresolved_payments:

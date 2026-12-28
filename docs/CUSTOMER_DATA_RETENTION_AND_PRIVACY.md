@@ -31,7 +31,7 @@ Administrators can inspect the linked-record counts and modeled blockers with:
 `GET /api/v1/admin/customers/{customer_ref}/privacy-preview`
 
 The endpoint is admin-authenticated and does not return display name, email, phone, support descriptions, payment provider references, or audit metadata. It reports counts by status and blocks a future anonymization action when it finds:
-- An active rental.
+- Any rental not in the confirmed `returned` state. This includes active rentals and rentals that are paid but still awaiting confirmed physical dispense; unknown future rental states fail closed as blockers.
 - A payment in a modeled unresolved state (`pending`, `processing`, `requires_action`, `awaiting_payment`, or `requires_payment_method`).
 - A support case in `open` or `in_progress`.
 
