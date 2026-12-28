@@ -2,10 +2,10 @@ import os, json, hmac, hashlib, secrets
 from datetime import timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, BackgroundTasks
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import select, func
+from sqlalchemy import select, func, inspect, text
 import stripe
 from .database import Base, engine, get_db
 from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, DeviceCredential, utcnow
@@ -15,6 +15,52 @@ from .vendor_callbacks import parse_vendor_message
 from .dispatch import queue_dispense_command, process_device_command
 
 app = FastAPI(title="JUICED API", version="0.2.0")
+
+# Liveness deliberately has no dependency checks: the process can be alive while
+# the database is unavailable. Readiness is a separate fail-closed signal.
+REQUIRED_READINESS_TABLES = {
+    "machines", "rentals", "device_credentials", "device_events",
+    "stripe_events", "device_commands", "batteries",
+}
+
+@app.get("/health/live")
+def health_live():
+    return {"ok": True, "service": "juiced-api", "version": "0.2.0"}
+
+@app.get("/health/ready")
+def health_ready():
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+            existing_tables = set(inspect(connection).get_table_names())
+    except Exception:
+        # Never return DSNs, SQL, driver messages, or stack traces from health probes.
+        return JSONResponse(
+            status_code=503,
+            content={
+                "ok": False,
+                "service": "juiced-api",
+                "checks": {"database": "unavailable", "schema": "not_checked"},
+            },
+        )
+
+    if not REQUIRED_READINESS_TABLES.issubset(existing_tables):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "ok": False,
+                "service": "juiced-api",
+                "checks": {"database": "ok", "schema": "incomplete"},
+            },
+        )
+
+    return {
+        "ok": True,
+        "service": "juiced-api",
+        "checks": {"database": "ok", "schema": "ok"},
+    }
+
+
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
