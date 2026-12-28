@@ -400,10 +400,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise APIError(400,"target_url must be an HTTPS URL no longer than 2048 characters")
                 with media_storage_lock(ROOT/"uploads"/"ads"):
                     if creative_url and creative_url.startswith("/uploads/ads/"):
-                        match=re.fullmatch(r"/uploads/ads/([0-9a-f]{32})\\.(jpg|png|webp|gif|mp4|webm|pdf)",creative_url)
+                        match=re.fullmatch(r"/uploads/ads/([0-9a-f]{32})\.(jpg|png|webp|gif|mp4|webm|pdf)",creative_url)
                         if not match:
                             raise APIError(400,"Creative must reference a stored JUICED media asset")
-                        media_path=ROOT/"uploads"/"ads"/match.group(1)+"."+match.group(2)
+                        media_path=ROOT/"uploads"/"ads"/(match.group(1)+"."+match.group(2))
                         if not media_path.is_file():
                             raise APIError(400,"Uploaded creative was not found")
                         try:
