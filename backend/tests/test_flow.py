@@ -1,4 +1,4 @@
-import json, os, tempfile, unittest, threading, urllib.request, urllib.error, hmac, hashlib, io
+import json, os, tempfile, unittest, threading, urllib.request, urllib.error, hmac, hashlib, io, uuid
 from pathlib import Path
 sys_path = str(Path(__file__).resolve().parents[1])
 import sys
@@ -10,7 +10,7 @@ import app
 from app import Handler, ThreadingHTTPServer
 from PIL import Image
 from pypdf import PdfWriter
-from media_validation import save_media_upload, MediaQuotaExceeded, cleanup_orphaned_media
+from media_validation import save_media_upload, MediaQuotaExceeded, cleanup_orphaned_media, cleanup_orphaned_media
 app.init_db()
 with app.db() as c:
     import uuid
@@ -144,6 +144,39 @@ class FlowTests(unittest.TestCase):
             for worker in workers: worker.join(timeout=3)
             self.assertEqual(sorted(outcomes),["quota","saved"])
             self.assertEqual(len(list(folder.glob("*.png"))),1)
+
+    def test_campaign_rejects_missing_or_mismatched_uploaded_creative(self):
+        missing="/uploads/ads/"+uuid.uuid4().hex+".png"
+        s,_=req("/api/v1/admin/campaigns",{"name":"Missing media","creative_url":missing,"creative_type":"image","machine_codes":["TEST-01"]})
+        self.assertEqual(s,400)
+        image=Image.new("RGB",(2,2),(4,5,6)); buffer=io.BytesIO(); image.save(buffer,format="PNG")
+        upload=urllib.request.Request(BASE+"/api/v1/admin/ads/upload",data=buffer.getvalue(),headers={"Content-Type":"image/png"},method="POST")
+        with urllib.request.urlopen(upload) as response: uploaded=json.loads(response.read())
+        s,_=req("/api/v1/admin/campaigns",{"name":"Wrong media type","creative_url":uploaded["url"],"creative_type":"video","machine_codes":["TEST-01"]})
+        self.assertEqual(s,400)
+        s,b=req("/api/v1/admin/campaigns",{"name":"Valid media","creative_url":uploaded["url"],"creative_type":"image","machine_codes":["TEST-01"]})
+        self.assertEqual(s,201)
+        self.assertTrue(b["campaign_id"])
+
+    def test_orphan_cleanup_is_dry_run_first_and_preserves_referenced_media(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder=Path(directory)
+            orphan=folder/(uuid.uuid4().hex+".png")
+            referenced=folder/(uuid.uuid4().hex+".png")
+            for path in (orphan,referenced):
+                path.write_bytes(b"fixture")
+                os.utime(path,(100,100))
+                path.with_suffix(".json").write_text('{"fixture":true}',encoding="utf-8")
+            refs={"/uploads/ads/"+referenced.name}
+            dry=cleanup_orphaned_media(folder,refs,3600,apply=False,now_timestamp=10000)
+            self.assertEqual([x["filename"] for x in dry],[orphan.name])
+            self.assertTrue(orphan.exists())
+            applied=cleanup_orphaned_media(folder,refs,3600,apply=True,now_timestamp=10000)
+            self.assertEqual([x["filename"] for x in applied],[orphan.name])
+            self.assertFalse(orphan.exists())
+            self.assertFalse(orphan.with_suffix(".json").exists())
+            self.assertTrue(referenced.exists())
+            self.assertTrue(referenced.with_suffix(".json").exists())
 
     def test_orphan_media_cleanup_dry_run_and_referenced_asset_protection(self):
         with tempfile.TemporaryDirectory() as directory:
