@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var rentalId: EditText
     private lateinit var stationDid: EditText
     private lateinit var customerPlanSelector: Spinner
+    private lateinit var customerRentalButton: Button
     private val customerPlanIds = mutableListOf<String>()
     private lateinit var credentialStore: DeviceCredentialStore
     private lateinit var commandJournal: StationCommandJournal
@@ -174,7 +175,7 @@ class MainActivity : Activity() {
 
         customerPlanSelector = Spinner(this)
         content.addView(customerPlanSelector, LinearLayout.LayoutParams(-1, 54).apply { bottomMargin = 8 })
-        content.addView(Button(this).apply {
+        customerRentalButton = Button(this).apply {
             text = "CREATE CUSTOMER RENTAL"
             setOnClickListener {
                 val api = juicedApi
@@ -187,20 +188,44 @@ class MainActivity : Activity() {
                     show("Load the current rental catalog and select a plan first.")
                     return@setOnClickListener
                 }
-                val newRentalId = UUID.randomUUID().toString().replace("-", "")
-                show("Creating rental from the server's selected plan…")
-                api.createCustomerRental(newRentalId, planId, null) { result ->
+                val prefs = getSharedPreferences("juiced_customer_checkout", MODE_PRIVATE)
+                val savedPlan = prefs.getString("plan_id", null)
+                val savedKey = prefs.getString("idempotency_key", null)
+                val savedRentalId = prefs.getString("rental_id", null)
+                if (savedKey != null && savedPlan != planId) {
+                    show("A previous checkout is awaiting confirmation. Select its original plan and retry it before starting another rental.")
+                    return@setOnClickListener
+                }
+                val requestKey = savedKey ?: UUID.randomUUID().toString()
+                val requestRentalId = savedRentalId ?: UUID.randomUUID().toString().replace("-", "")
+                // Persist before the network call. If the response is lost or the app
+                // closes, the next attempt reuses this exact key and rental ID.
+                prefs.edit()
+                    .putString("plan_id", planId)
+                    .putString("idempotency_key", requestKey)
+                    .putString("rental_id", requestRentalId)
+                    .apply()
+                customerRentalButton.isEnabled = false
+                customerPlanSelector.isEnabled = false
+                show("Creating or safely recovering the same customer rental…")
+                api.createCustomerRental(requestRentalId, planId, requestKey, null) { result ->
+                    customerRentalButton.isEnabled = true
+                    customerPlanSelector.isEnabled = true
                     result.fold(
                         onSuccess = { rental ->
+                            prefs.edit().clear().apply()
                             rentalId.setText(rental.optString("id"))
                             val amount = rental.optInt("amount_minor", -1)
-                            show("Rental created: ${rental.optString("id")} · ${amount / 100}.${String.format("%02d", amount % 100)}. Initialize Stripe Terminal, find the reader, then run sandbox payment.")
+                            show("Rental confirmed: ${rental.optString("id")} · ${amount / 100}.${String.format("%02d", amount % 100)}. Initialize Stripe Terminal, find the reader, then run sandbox payment.")
                         },
-                        onFailure = { error -> show("Rental creation failed: ${error.message}") }
+                        onFailure = { error ->
+                            show("Rental request not confirmed: ${error.message}. Retry the same plan; JUICED will reuse the saved idempotency key.")
+                        }
                     )
                 }
             }
-        })
+        }
+        content.addView(customerRentalButton)
         content.addView(Button(this).apply {
             text = "RUN READ-ONLY TS58 SERIAL DIAGNOSTIC"
             setOnClickListener {
