@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 024  
+**Status revision:** 025  
 **Last updated:** 2026-12-28 03:40 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -49,10 +49,10 @@ GitHub is the shared auditable coordination surface. The linked repository does 
 | APK provenance | PR #102 | Active; verify current-head workflow before accepting result. |
 | Explicit TS58 API target | PR #108 | Current head observed: `6dadd80f0063e7fa82c3e58365791842e1e8a0bb`; Android CI run `52216653134` passed. |
 | Stripe M2 physical reader selection | PR #111 | Current head observed: `208abeef79799c697bd8b7578bf004d2ecb91467`; checkpoint reports Android CI passed. |
-| M2 discovery UI safety tests | PR #107 | Current head observed: `293a4287aced8521c3183581fd3884bc99a48db2`; Android CI run `52216827133` was queued at the latest check. |
-| API liveness/readiness | PR #114 | Fixed the success-path test fixture in commit `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9` by matching the existing in-memory SQLite test setup (`check_same_thread=False`, `StaticPool`). Production readiness behavior was not changed. Exact-head workflow `52217851871` is queued; do not count as passed until it completes. |
-| Android Keystore station credential storage tests | PR #116 | Current head `1751cbffc758f0ab821d00a31282dad8358ec702`; Android instrumentation run `52217683752` is queued. Tests cover save/load round-trip, absence of plaintext in preferences, clearing ciphertext/key, corrupted-state fail-closed cleanup, and blank-token rejection. Do not count as passed until exact-head CI completes. |
-| Customer kiosk shell / checkout recovery / UI tests | PRs #85/#86/#77 | Existing active work; do not duplicate. |
+| M2 discovery UI safety tests | PR #107 | Current head `293a4287aced8521c3183581fd3884bc99a48db2`; Android CI run `52216827133` passed, including emulator smoke test and instrumentation report upload. PR remains stacked on #111 and open. |
+| API liveness/readiness | PR #114 | Test-only SQLite fixture repair commit `821bc8190ba2cc186c2d9d1368d07a18dc4eb8b9`; backend workflow `52217851871` passed all backend tests, HTTP station API smoke test, container build and Docker Compose checks. Production readiness behavior was not changed. |
+| Android Keystore station credential storage tests | PR #116 | Current head `5760c8175444507976139f2009b4c79506f13b36`; Android workflow `52218021039` remains in progress. Partial IV/ciphertext records now trigger cleanup of both preferences and Keystore alias, with IV-only and ciphertext-only instrumentation tests. Do not count as passed until exact-head CI completes. |
+| Customer rental idempotency concurrency/restart and migration preflight | PR #117 | Current head `882419bfead9cbd90df1bffabbfc7888a42247bb`; earlier head passed backend CI, but new migration-preflight script/tests/README additions are awaiting exact-head run `52218204416`. |\n| SQLite backup/restore retention safety | PR #64 | Current head `53b2ead31543a69bb07b2c3cb6ddc3c51378758c`; fixed retention to delete only exact-format generated backups with valid manifests, and wrapped online-copy failures in temp cleanup. Added preservation and failure-injection tests. Exact push CI `52218474991` passed; PR remains unmergeable against main pending base reconciliation/review. |\n| Customer kiosk shell / checkout recovery / UI tests | PRs #85/#86/#77 | Existing active work; do not duplicate. |
 | Station-bound Stripe integration and tests | PRs #99/#100/#103 | Stacked/overlapping work; reconcile before merge or new implementation. |
 | Campaign impression/click analytics | Issue #49 and design PR #83 | Implementation gap identified; legacy admin-only ingest cannot be exposed to kiosk. Requires reviewed station-authenticated design and active-service compatibility. |
 | Render staging credential/service split | Issue #23; PRs #87/#92/#99/#103 | The latest issue audit confirms `juiced-stripe-staging` (branch `feature/stripe-terminal-sandbox`) uses `JUICED_PAYMENT_DEVICE_TOKEN` as a payment-device bearer token but lacks the newer station identity/provisioning routes. `juiced-api-5pii` has the newer station identity flow but is a separate service/database without the matching Stripe secret/webhook configuration. The integration branch contains the station credential provisioning endpoint and identity route; no one coherent staging deployment is verified to contain both. Do not alias or copy credentials, and do not deploy without explicit owner approval. |
@@ -548,3 +548,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only; reviewed `backend/kiosk.html`, `backend/tests/test_kiosk_accessibility.py`, `backend/tests/test_flow.py`, and `backend/KIOSK_ACCESSIBILITY.md`.
 - **Git commit / PR:** PR #65 exact head `61140e74c77e55eb86f40ce557b66d6b0b25f906`; workflow `52200615246`; review `6525679339`. Canonical status update committed to `main`.
 - **Progress impact:** No weighted completion increase. Automated source checks pass, but focus stability and manual accessibility acceptance remain outstanding. Official overall remains 60.1%; physical battery acceptance remains 0%.
+
+
+## Session record — PR #64 backup retention and failed-copy cleanup (revision 025)
+
+- **Task:** Fix two concrete backup-safety defects identified in review of the existing SQLite backup/restore PR.
+- **Responsible area:** QA & security; Backend & API / operational recovery.
+- **Status:** Code and regression tests committed to the existing PR #64 branch; exact-head workflow passed.
+- **Completion evidence:** Re-read PR #64 current head and review findings. Changed retention selection from broad `juiced-*.sqlite3` matching to the exact generated timestamp/random-suffix filename pattern and require a matching valid sidecar manifest before a file is eligible for retention deletion. Moved SQLite online backup copying into the same exception cleanup scope as verification/manifest creation, so a failed copy removes partial temporary artifacts. Added regression tests proving unrelated `juiced-important.sqlite3` survives retention and injected online-copy failure leaves no `.tmp` or partial database file.
+- **Tests performed:** Inspected current PR #64 source, tests, workflow and prior review comments; queried exact-head GitHub Actions and inspected all job steps and decoded failure log from the first attempt.
+- **Test results:** First attempt run `52218415109` failed because the injected fake object was not a real SQLite connection; corrected the test to use a sqlite3.Connection subclass that raises from the source backup method. Final head `a3014a6502126b2c55998e70044a51ecf0ff705f` workflow run `52218474991` passed the full `python -m unittest backend.tests.test_backup -v` step. All 11 backup/restore tests passed. No production backup or restore was run.
+- **Remaining dependencies:** PR #64 remains open and reports `mergeable=false` against `main`; review the complete diff and reconcile its base before merging. No production restore, live database replacement, or automatic backup scheduling was performed.
+- **Physical testing required:** No. Operational backup utility code/tests only. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/backup.py`; `backend/tests/test_backup.py`; `JUICED_PROJECT_STATUS.md`.
+- **Git commit / PR:** Commits `78d9fe442045058b637d97210c3666b734fb3561`, `9777df6e8c7145d4cf3d89aa6764eafcecef9c5e`, `4d6a3065ec1ca4e1a188a2ad71b29fd9df978818`, and final test fix `53b2ead31543a69bb07b2c3cb6ddc3c51378758c` on existing PR #64: https://github.com/jxyspersonal-ux/Juiced-platform/pull/64.
+- **Progress impact:** No weighted overall increase. This PR remains unmerged; CI verifies the branch tests but does not prove a production backup/restore rehearsal. Official overall remains 60.1%.
