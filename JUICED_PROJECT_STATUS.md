@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 006  
-**Last updated:** 2026-12-28 03:33 UTC
+**Status revision:** 007  
+**Last updated:** 2026-12-28 03:34 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -174,3 +174,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** This revision 006 update on `main`; verify the commit and refreshed status after push.
 - **Progress impact:** Overall remains 60.1%; no area completion credit awarded.
+
+
+## Session record — Android station credential storage review (revision 007)
+
+- **Task:** Perform an independent security review of the Android Keystore credential-store instrumentation tests in PR #116 and report any uncovered fail-closed case.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Review completed; one non-blocking hardening finding submitted to the PR author.
+- **Completion evidence:** Reviewed PR #116 exact head `1751cbffc758f0ab821d00a31282dad8358ec702`, its instrumentation test file, and the production `DeviceCredentialStore.kt` implementation on branch `test/android-keystore-station-credential`. The tests cover round-trip encryption, plaintext absence in SharedPreferences, clearing the encrypted material and Keystore alias, malformed ciphertext cleanup, and blank-token rejection. Identified an uncovered partial-record case: `load()` returns immediately if either IV or ciphertext is absent, leaving the other preference and Keystore key in place. Submitted review comment ID `6525647105` requesting cleanup of incomplete pairs and instrumentation coverage for IV-only and ciphertext-only states. No PR branch files were changed.
+- **Tests performed:** Read-only source inspection of the exact PR head and credential-store implementation; checked current-head GitHub Actions run `52217683752`.
+- **Test results:** Android kiosk build/instrumentation run `52217683752` remains `in_progress` on exact head `1751cbffc758f0ab821d00a31282dad8358ec702`; no CI pass is claimed. This review finding is a code-review observation, not an executed test failure.
+- **Remaining dependencies:** PR author should decide whether to address the partial-record cleanup and add both partial-state tests. Await exact-head Android CI. Full issue #4 still requires backend station isolation/revocation, migration rollout evidence, and physical TS58 Android 10 validation.
+- **Physical testing required:** No for this source review. Physical battery testing remains NO-GO.
+- **Files changed:** No runtime files changed by this review; reviewed `android-kiosk/app/src/androidTest/java/com/juiced/payments/security/DeviceCredentialStoreTest.kt` and `android-kiosk/app/src/main/java/com/juiced/payments/security/DeviceCredentialStore.kt`.
+- **Git commit / PR:** Review comment on draft PR #116: https://github.com/jxyspersonal-ux/Juiced-platform/pull/116 (review ID `6525647105`). Status-file update committed separately to `main`.
+- **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; PR #116 CI is still pending.
