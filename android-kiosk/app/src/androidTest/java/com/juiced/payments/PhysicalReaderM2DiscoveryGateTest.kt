@@ -51,15 +51,18 @@ class PhysicalReaderM2DiscoveryGateTest {
             assertNotNull("Existing rental ID field should be visible", rentalId)
             rentalId!!.setText("ci-existing-rental-no-terminal-session")
 
+            // Assert the static release-separation warning before the click changes the
+            // transient status message. Then independently verify the fail-closed action.
+            assertTrue(
+                "Payment confirmation must remain separate from physical battery release",
+                containsText(root, "Payment confirmation is not a battery-release command.")
+            )
+
             clickButton(root, "RUN SANDBOX RENTAL PAYMENT")
 
             assertTrue(
                 "A rental ID alone must not start payment without an initialized Terminal session",
                 containsText(root, "Initialize Stripe Terminal first.")
-            )
-            assertTrue(
-                "Payment confirmation must remain separate from physical battery release",
-                containsText(root, "Payment confirmation is not a battery-release command.")
             )
         }
     }
