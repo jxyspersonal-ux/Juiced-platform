@@ -63,7 +63,7 @@ class CheckoutPersistenceTest {
             loadCatalog(scenario, expectPending = false)
             server.enqueue(response(201, """{"rental_id":"rental-persist-active-001","status":"awaiting_payment","amount_minor":600,"currency":"USD"}"""))
             onActivity(scenario) { button(it, "CREATE CUSTOMER RENTAL").performClick() }
-            waitForStatus("Rental created: rental-persist-active-001")
+            waitForStatus("Rental confirmed: rental-persist-active-001")
             val createRequest = server.takeRequest(5, TimeUnit.SECONDS)
             assertEquals("/api/v1/device/rentals", createRequest?.path)
             val createBody = createRequest!!.body.readUtf8()
@@ -152,7 +152,7 @@ class CheckoutPersistenceTest {
             loadCatalog(scenario, expectPending = false)
             server.enqueue(response(201, """{"rental_id":"rental-persist-exception-001","status":"awaiting_payment","amount_minor":600,"currency":"USD"}"""))
             onActivity(scenario) { button(it, "CREATE CUSTOMER RENTAL").performClick() }
-            waitForStatus("Rental created: rental-persist-exception-001")
+            waitForStatus("Rental confirmed: rental-persist-exception-001")
             server.takeRequest(5, TimeUnit.SECONDS)
 
             server.enqueue(response(200, """{"id":"rental-persist-exception-001","status":"dispense_exception","payment_status":"succeeded"}"""))
@@ -178,7 +178,7 @@ class CheckoutPersistenceTest {
             loadCatalog(firstScenario, expectPending = false)
             server.enqueue(response(201, """{"rental_id":"rental-persist-restart-001","status":"awaiting_payment","amount_minor":600,"currency":"USD"}"""))
             onActivity(firstScenario) { button(it, "CREATE CUSTOMER RENTAL").performClick() }
-            waitForStatus("Rental created: rental-persist-restart-001")
+            waitForStatus("Rental confirmed: rental-persist-restart-001")
             val createRequest = server.takeRequest(5, TimeUnit.SECONDS)!!
             savedKey = createRequest.getHeader("Idempotency-Key")!!
             savedRequestRentalId = org.json.JSONObject(createRequest.body.readUtf8()).getString("id")
