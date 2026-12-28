@@ -195,6 +195,54 @@ class StationCommandJournalTest {
         assertTrue(outbox.pending().isEmpty())
     }
 
+    @Test fun eventOutboxPreservesEnqueueOrderAcrossNonMonotonicIdsAndRestart() {
+        val outbox = eventOutbox()
+        val first = sampleEvent("zzzzzzzz-first")
+        val second = sampleEvent("aaaaaaaa-second")
+        val third = sampleEvent("mmmmmmmm-third")
+
+        outbox.enqueue(first)
+        outbox.enqueue(second)
+        outbox.enqueue(third)
+
+        val restarted = StationEventOutbox(
+            InstrumentationRegistry.getInstrumentation().targetContext
+        )
+        assertEquals(
+            listOf("zzzzzzzz-first", "aaaaaaaa-second", "mmmmmmmm-third"),
+            restarted.pending().map { it.eventId }
+        )
+
+        // Acknowledging the head must expose the next event in original enqueue order.
+        restarted.markDelivered("zzzzzzzz-first")
+        assertEquals(
+            listOf("aaaaaaaa-second", "mmmmmmmm-third"),
+            restarted.pending().map { it.eventId }
+        )
+    }
+
+    @Test fun legacyEventOutboxEntriesAreMigratedWithoutChangingPayloads() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = context.getSharedPreferences("juiced_station_event_outbox_v1", 0)
+        preferences.edit().clear()
+            .putString("event:legacy-event-b", sampleEvent("legacy-event-b").toString())
+            .putString("event:legacy-event-a", sampleEvent("legacy-event-a").toString())
+            .commit()
+
+        val outbox = StationEventOutbox(context)
+        val pending = outbox.pending()
+        assertEquals(listOf("legacy-event-a", "legacy-event-b"), pending.map { it.eventId })
+        assertEquals(sampleEvent("legacy-event-a").toString(), pending[0].payload.toString())
+        assertEquals(sampleEvent("legacy-event-b").toString(), pending[1].payload.toString())
+
+        // New entries must follow migrated entries regardless of their event ID sort order.
+        outbox.enqueue(sampleEvent("00000000-new-event"))
+        assertEquals(
+            listOf("legacy-event-a", "legacy-event-b", "00000000-new-event"),
+            outbox.pending().map { it.eventId }
+        )
+    }
+
     @Test fun corruptEventOutboxFailsClosed() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         context.getSharedPreferences("juiced_station_event_outbox_v1", 0).edit()
