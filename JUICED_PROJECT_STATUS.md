@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 066  
-**Last updated:** 2026-12-28 03:53 UTC
+**Status revision:** 067  
+**Last updated:** 2026-12-28 03:52 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1244,3 +1244,18 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** JUICED_PROJECT_STATUS.md.
 - **Git commit / PR:** Canonical update on main; record returned commit SHA after GitHub confirms it.
 - **Progress impact:** No weighted area or overall percentage change. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — PR #82 self-reported inventory operator attribution (revision 067)
+
+- **Task:** Resolve the inventory reconciliation audit-attribution ambiguity without implying that a caller-supplied operator reference is an authenticated identity.
+- **Responsible area:** Backend & API; Dashboard & business features; QA & security.
+- **Status:** API, OpenAPI, and regression-test changes committed to existing PR #82 branch; exact-head CI queued.
+- **Completion evidence:** Re-fetched canonical status revision 066 before updating. Confirmed PR #82 current branch `inventory/reconciliation-sessions` at original head `00b0bbe1f46ccc60a79580ce05d562671e689a75`. Updated reconciliation POST response and GET history with `actor_ref_source=request_body_self_reported` and `actor_ref_verified=false`; changed audit `actor_type` to `self_reported_operator` and stored the same provenance in audit metadata. OpenAPI now describes the field as self-reported and not an authenticated individual identity. Test asserts the POST response, history record, and audit event all preserve the unverified label.
+- **Tests performed:** Read the existing review finding and current handler, OpenAPI schema, and flow-test source; fetched current PR head and workflow runs `52220013586` and `52220011666`.
+- **Test results:** Exact-head workflow `52220013586` and duplicate event run `52220011666` are queued on `9d7376cabb7d299c4ed9d1597d3497429fd2deb2`; no pass claimed. Previous PR #82 workflow `52199110000` passed before these changes and does not validate the new assertions.
+- **Remaining dependencies:** Await exact-head CI and inspect all steps. This change makes attribution explicitly self-reported; individual operator identity still requires a future authenticated per-user principal rather than the shared admin bearer token. PR #82 remains open/draft and physical inventory count still requires an operator's real stock check.
+- **Physical testing required:** Yes for actual inventory reconciliation; this code/test change itself requires no physical testing. No device commands or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/app.py`, `backend/openapi.yaml`, and `backend/tests/test_flow.py` on PR #82 branch; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** API `3e521b21465df1660aaeb21ab83117b83a545973`; OpenAPI `a80292823ab07ac576d972c6c9e00949dc63427e`; test/current head `9d7376cabb7d299c4ed9d1597d3497429fd2deb2`; PR #82; CI `52220013586` / `52220011666`; comment ID `8138395005`.
+- **Progress impact:** No weighted area or overall completion increase pending exact-head CI and PR review. Official overall remains 60.1%.
