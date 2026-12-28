@@ -205,4 +205,20 @@ class JuicedApiHttpsIntegrationTest {
         val error = runCatching { JuicedApi("http://localhost:8080", "ci-station-token") }.exceptionOrNull()
         assertTrue("HTTP endpoint must be rejected", error is IllegalArgumentException)
     }
+
+    @Test
+    fun rejectsApiTargetsThatAreNotPlainHttpsOrigins() {
+        val invalidTargets = listOf(
+            "juiced-api-5pii.onrender.com",
+            "https://",
+            "https://user:password@localhost:8443",
+            "https://localhost:8443/api",
+            "https://localhost:8443?target=other",
+            "https://localhost:8443/#fragment"
+        )
+        invalidTargets.forEach { target ->
+            val error = runCatching { JuicedApi(target, "ci-station-token") }.exceptionOrNull()
+            assertTrue("Unsafe API target must be rejected: $target", error is IllegalArgumentException)
+        }
+    }
 }

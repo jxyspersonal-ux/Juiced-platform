@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
@@ -19,7 +20,18 @@ class JuicedApi(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     init {
-        require(baseUrl.startsWith("https://")) { "JUICED API must use HTTPS" }
+        val apiOrigin = runCatching { URI(baseUrl.trim()) }.getOrNull()
+        require(
+            apiOrigin != null &&
+                apiOrigin.scheme?.equals("https", ignoreCase = true) == true &&
+                !apiOrigin.host.isNullOrBlank() &&
+                apiOrigin.rawUserInfo == null &&
+                apiOrigin.rawQuery == null &&
+                apiOrigin.rawFragment == null &&
+                apiOrigin.rawPath in listOf("", "/")
+        ) {
+            "JUICED API must be a valid HTTPS origin without credentials, query, fragment, or path"
+        }
         require(deviceToken.isNotBlank()) { "Payment-device token is required" }
     }
 
@@ -176,10 +188,6 @@ class JuicedApi(
             }
             mainHandler.post { callback(result) }
         }
-    }
-
-    companion object {
-        const val DEFAULT_BASE_URL = "https://juiced-api-5pii.onrender.com"
     }
 
     /** Keep this client alive for the process lifetime: Terminal retains its token provider. */
