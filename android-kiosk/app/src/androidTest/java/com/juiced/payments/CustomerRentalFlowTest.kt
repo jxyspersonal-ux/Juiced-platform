@@ -72,7 +72,6 @@ class CustomerRentalFlowTest {
                 findButton(activity, "LOAD CUSTOMER RENTAL PRICES").performClick()
             }
             waitForStatus(scenario, "Loaded 3 server-priced plans")
-            server.takeRequest(5, TimeUnit.SECONDS) // station identity
             val catalogRequest = server.takeRequest(5, TimeUnit.SECONDS)
             assertEquals("/api/v1/rental-plans", catalogRequest?.path)
 
@@ -98,8 +97,9 @@ class CustomerRentalFlowTest {
             val createRequest = server.takeRequest(5, TimeUnit.SECONDS)
             assertEquals("POST", createRequest?.method)
             assertEquals("/api/v1/device/rentals", createRequest?.path)
-            assertEquals("60_minutes", JSONObject(createRequest!!.body.readUtf8()).getString("plan_id"))
-            assertFalse("Client must not submit its own price", createRequest.body.clone().readUtf8().contains("amount_minor"))
+            val createBody = createRequest!!.body.readUtf8()
+            assertEquals("60_minutes", JSONObject(createBody).getString("plan_id"))
+            assertFalse("Client must not submit its own price", createBody.contains("amount_minor"))
             assertNotNull("A station-scoped idempotency key is required", createRequest.getHeader("Idempotency-Key"))
             onActivity(scenario) { activity ->
                 assertTrue("Returned backend rental_id should populate the rental field", findEditText(activity, "Existing JUICED rental ID").text.toString() == "rental-ui-000001")
@@ -116,7 +116,6 @@ class CustomerRentalFlowTest {
             server.enqueue(jsonResponse(200, """{"plans":[]}"""))
             onActivity(scenario) { findButton(it, "LOAD CUSTOMER RENTAL PRICES").performClick() }
             waitForStatus(scenario, "server returned no usable rental plans")
-            server.takeRequest(5, TimeUnit.SECONDS)
             server.takeRequest(5, TimeUnit.SECONDS)
 
             server.enqueue(jsonResponse(200, """{"unexpected":true}"""))
@@ -141,7 +140,6 @@ class CustomerRentalFlowTest {
             onActivity(scenario) { findButton(it, "LOAD CUSTOMER RENTAL PRICES").performClick() }
             waitForStatus(scenario, "Loaded 3 server-priced plans")
             server.takeRequest(5, TimeUnit.SECONDS)
-            server.takeRequest(5, TimeUnit.SECONDS)
 
             server.enqueue(jsonResponse(503, """{"detail":"Temporary checkout failure"}"""))
             onActivity(scenario) { activity ->
@@ -150,7 +148,8 @@ class CustomerRentalFlowTest {
             }
             waitForStatus(scenario, "Rental request not confirmed")
             val first = server.takeRequest(5, TimeUnit.SECONDS)
-            assertEquals("30_minutes", JSONObject(first!!.body.readUtf8()).getString("plan_id"))
+            val firstBody = first!!.body.readUtf8()
+            assertEquals("30_minutes", JSONObject(firstBody).getString("plan_id"))
 
             server.enqueue(jsonResponse(201, """{"rental_id":"rental-ui-retry-0001","status":"awaiting_payment","amount_minor":600,"currency":"USD"}"""))
             onActivity(scenario) { findButton(it, "CREATE CUSTOMER RENTAL").performClick() }
@@ -158,7 +157,7 @@ class CustomerRentalFlowTest {
             val retry = server.takeRequest(5, TimeUnit.SECONDS)
             assertEquals(first.getHeader("Idempotency-Key"), retry?.getHeader("Idempotency-Key"))
             assertEquals(
-                JSONObject(first.body.clone().readUtf8()).getString("id"),
+                JSONObject(firstBody).getString("id"),
                 JSONObject(retry!!.body.readUtf8()).getString("id")
             )
         } finally {
