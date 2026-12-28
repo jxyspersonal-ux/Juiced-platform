@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 024  
-**Last updated:** 2026-12-28 03:39:40 UTC
+**Status revision:** 022  
+**Last updated:** 2026-12-28 03:47 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -500,4 +500,19 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Physical testing required:** No. Review and CI observation only. No database mutation, deployment, Stripe call, UART access, serial write, hardware dispatch, or physical battery release. Physical battery testing remains NO-GO.
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Review correction comment `8138139900` on draft PR #117; canonical status update committed to `main`, revision 024.
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — PR #64 backup-retention fix and failure-injection CI diagnosis (revision 022)
+
+- **Task:** Re-review the active SQLite backup/restore PR after the author responded to prior retention-safety findings, and diagnose the new exact-head CI failure.
+- **Responsible area:** Backend & API; QA & security; deployment reliability.
+- **Status:** Prior source-safety findings appear addressed; exact-head CI exposed a failure in the new test's fault-injection setup. Review finding submitted; no branch code changed.
+- **Completion evidence:** Refreshed canonical status from `main` at blob `f0f62de0c3d436d164a783b875897e8ff6322ae3`, revision 021. PR #64 advanced to head `a3014a6502126b2c55998e70044a51ecf0ff705f`. Re-read `backend/backup.py` and `backend/tests/test_backup.py`. The retention loop now restricts candidates to the exact generated timestamp/8-hex filename pattern and requires a valid matching manifest; a regression test confirms unrelated `juiced-important.sqlite3` survives. The online copy operation is now inside the cleanup try/except, with a failure-injection test added.
+- **Tests performed:** Inspected exact-head workflow `52218420890`, job `161478390300`, and full job log. Reviewed the new failure-injection test and its mocked sqlite3 connection behavior.
+- **Test results:** On exact head `a3014a6502126b2c55998e70044a51ecf0ff705f`, 10 backup tests passed and one failed. The retention preservation test passed. The new failure-injection test errored because it substitutes a non-`sqlite3.Connection` object as the backup destination; SQLite's C API rejects it with `TypeError: backup() argument 'target' must be sqlite3.Connection` before the intended injected failure occurs. Submitted review ID `6525678810` recommending patching `backup._ro` to inject a failing source connection while keeping the destination connection real. No test pass is claimed for this exact head.
+- **Remaining dependencies:** PR #64 author should correct the failure-injection fixture and rerun exact-head CI. Recheck whether the original retention review thread can be resolved after the corrected tests pass. PR #117 current-head backend workflow `52218204416` remains in progress on `882419bfead9cbd90df1bffabbfc7888a42247bb`; PR #116 Android workflow `52218021039` remains in progress on `5760c8175444507976139f2009b4c79506f13b36`. PR #117 also has the separate semantic index-validation review finding from this session.
+- **Physical testing required:** No. Backup/restore source and CI review only. No production restore, database replacement, staging deployment, payment, serial access, or hardware operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session; PR #64 source changes were authored by the existing PR owner.
+- **Git commit / PR:** Review ID `6525678810` on PR #64; canonical status update committed separately to `main`.
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1%; physical acceptance remains 0%.
