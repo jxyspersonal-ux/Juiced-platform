@@ -266,7 +266,9 @@ def test_retry_reuses_existing_payment_method_intent(client, monkeypatch):
 
     monkeypatch.setattr(main_module.stripe,"api_key","sk_test_juiced")
     existing=SimpleNamespace(id="pi_retryable",status="requires_payment_method",
-        client_secret="pi_retryable_secret")
+        client_secret="pi_retryable_secret",amount=600,currency="usd",
+        metadata={"rental_id":"rental-payment-reuse","machine_id":"machine-payment-reuse",
+                  "station_did":"DID-PAYMENT-REUSE"})
     monkeypatch.setattr(main_module.stripe.PaymentIntent,"retrieve",lambda payment_intent_id: existing)
     create_calls=[]
     monkeypatch.setattr(main_module.stripe.PaymentIntent,"create",
@@ -301,7 +303,10 @@ def test_terminal_or_unexpected_payment_intent_cannot_be_recreated(client, monke
 
     monkeypatch.setattr(main_module.stripe,"api_key","sk_test_juiced")
     monkeypatch.setattr(main_module.stripe.PaymentIntent,"retrieve",
-        lambda payment_intent_id: SimpleNamespace(id=payment_intent_id,status=intent_status))
+        lambda payment_intent_id: SimpleNamespace(id=payment_intent_id,status=intent_status,
+            amount=600,currency="usd",
+            metadata={"rental_id":"rental-payment-retry","machine_id":"machine-payment-retry",
+                      "station_did":"DID-PAYMENT-RETRY"}))
     create_calls=[]
     monkeypatch.setattr(main_module.stripe.PaymentIntent,"create",
         lambda **kwargs: create_calls.append(kwargs))
