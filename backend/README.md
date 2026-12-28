@@ -52,4 +52,34 @@ The TERMS adapter uses the documented POST URL pattern `/index.php?mod=controlle
 python -m pytest -q
 ```
 
-Docker Compose starts PostgreSQL and the API. For existing databases, apply migrations `0002_vendor_dispense_fields.sql`, `0003_dispense_request_state.sql`, `0004_device_command_outbox.sql` and `0005_battery_inventory.sql` once. Admin and device bearer tokens must each be independently generated random values of at least 32 characters; do not reuse them. Production still requires TLS termination, managed secrets, proper admin identity/MFA/roles, monitoring, backup and restore drills, and physical station verification.
+Docker Compose starts PostgreSQL and the API.
+
+### Existing-database migration procedure
+
+Do not apply migration files blindly or rerun them against an unknown schema. First identify the database and inspect the applied schema/version using the operator's migration records and the database catalog. Schedule a maintenance window and take a verified pre-change backup. For PostgreSQL, a custom-format backup can be created with:
+
+```bash
+pg_dump --format=custom --file="juiced-pre-migration.dump" "$DATABASE_URL"
+```
+
+Apply only migrations that are not already present, in numeric order, and stop on the first SQL error. For a database that has completed migrations 0001–0005, the remaining files on this branch are:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/migrations/0006_device_credentials.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/migrations/0007_machine_hardware_identity.sql
+```
+
+Migration 0006 creates per-machine credentials with a unique token hash and a foreign key to `machines.id`. Migration 0007 adds optional hardware identity fields. Do not run either file a second time: these SQL files are not declared idempotent. If the migration fails partway, stop and reconcile the actual schema before retrying; do not assume the database is unchanged.
+
+After applying the migrations, run the read-only schema preflight from the repository root:
+
+```bash
+python -m pip install -r backend/requirements.txt
+DATABASE_URL="$DATABASE_URL" python backend/scripts/check_device_credentials_migration.py
+```
+
+The preflight verifies the credential table and required columns, unique `token_hash`, `machine_id` foreign key, and machine lookup index. A passing preflight is necessary but does not replace the station-authentication regression suite. Run `python -m pytest backend/tests/test_device_auth.py backend/tests/test_api.py -q` before deploying code that depends on station credentials.
+
+Rollback is a controlled database recovery, not an automatic reverse migration: preserve the pre-migration backup and rehearse restoring it to a separate database before considering any production recovery. Never overwrite the live database during a restore rehearsal. Record the migration files applied and the preflight result in the deployment change record.
+
+Admin and device bearer tokens must each be independently generated random values of at least 32 characters; do not reuse them. Production still requires TLS termination, managed secrets, proper admin identity/MFA/roles, monitoring, backup and restore drills, and physical station verification.
