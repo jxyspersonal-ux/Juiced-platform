@@ -68,6 +68,28 @@ jobs:
           ls -l /dev/kvm
           echo "KVM is accessible to the emulator process."
 
+      - name: Test API environment rejection matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p android-kiosk :app:verifyJuicedApiEnvironment --no-daemon -PjuicedEnvironment=ci -PjuicedApiBaseUrl=https://ci.invalid
+          if gradle -p android-kiosk :app:verifyJuicedApiEnvironment --no-daemon -PjuicedEnvironment=staging -PjuicedApiBaseUrl=; then
+            echo "::error::Staging configuration without an API URL was accepted."
+            exit 1
+          fi
+          if gradle -p android-kiosk :app:verifyJuicedApiEnvironment --no-daemon -PjuicedEnvironment=production -PjuicedApiBaseUrl=http://production.invalid; then
+            echo "::error::Production configuration with HTTP was accepted."
+            exit 1
+          fi
+          if gradle -p android-kiosk :app:verifyJuicedApiEnvironment --no-daemon -PjuicedEnvironment=ci -PjuicedApiBaseUrl=https://user:password@ci.invalid; then
+            echo "::error::API URL containing embedded credentials was accepted."
+            exit 1
+          fi
+          if gradle -p android-kiosk :app:verifyJuicedApiEnvironment --no-daemon -PjuicedEnvironment=ci -PjuicedApiBaseUrl=https://ci.invalid/path?token=bad; then
+            echo "::error::API base URL containing a query string was accepted."
+            exit 1
+          fi
+
       - name: Verify API environment and build debug APK
         run: gradle -p android-kiosk :app:verifyJuicedApiEnvironment :app:verifyTs58Abi :app:assembleDebug --no-daemon -PjuicedEnvironment=ci -PjuicedApiBaseUrl=https://ci.invalid
 
