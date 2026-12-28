@@ -1,0 +1,22 @@
+name: Dashboard safe-rendering regression
+on:
+  push:
+    branches:
+      - security/dashboard-safe-dom-rendering
+  pull_request:
+    paths:
+      - backend/dashboard.html
+      - backend/tests/test_dashboard_safe_rendering.py
+      - .github/workflows/dashboard-safe-rendering.yml
+jobs:
+  dashboard-safe-rendering:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run dashboard safe-rendering regression tests
+        run: python -m unittest backend/tests/test_dashboard_safe_rendering.py
