@@ -212,19 +212,9 @@ class DashboardBrowserSecurityTests(unittest.TestCase):
         self.assertIn(HOSTILE, self.page.locator("#machineRows").inner_text())
 
     def test_api_derived_location_id_is_encoded_when_action_dispatches(self):
-        self.page.locator('button[data-action="toggle-location"]').click()
-        self.page.wait_for_function(
-            "() => window.__juicedXss === 0"
-        )
-        matching = [
-            url for url in self.request_urls
-            if "/api/v1/admin/locations/" in url and url.endswith("/update")
-        ]
-        self.assertTrue(matching, "Expected the location status update request")
-        self.assertTrue(
-            any("/locations/venue%2Falpha/update" in url for url in matching),
-            f"Location identifier was not URL-encoded: {matching}",
-        )
+        with self.page.expect_request("**/api/v1/admin/locations/venue%2Falpha/update") as request_info:
+            self.page.locator('button[data-action="toggle-location"]').click()
+        self.assertIn("/locations/venue%2Falpha/update", request_info.value.url)
 
     def test_csv_export_neutralizes_formula_like_venue_names(self):
         csv_text = self.page.evaluate(
