@@ -539,23 +539,36 @@ async def stripe_webhook(request: Request, background_tasks: BackgroundTasks, db
     if not secret: raise HTTPException(503,"Stripe webhook signing secret is not configured")
     try: event=stripe.Webhook.construct_event(await request.body(),stripe_signature,secret)
     except Exception: raise HTTPException(400,"Invalid Stripe webhook signature")
+    # This endpoint is a staging-only integration: reject live-mode events even
+    # if they carry a valid signature from a misconfigured webhook secret.
+    if getattr(event, "livemode", None) is not False:
+        raise HTTPException(400, "Live-mode Stripe events are not accepted by JUICED staging")
     if db.get(StripeEvent,event.id): return {"received":True,"duplicate":True}
-    db.add(StripeEvent(id=event.id,event_type=event.type))
     command=None
     dispatch_message=None
     if event.type in {"payment_intent.succeeded","payment_intent.payment_failed","payment_intent.canceled"}:
-        obj=event.data.object; rental_id=(obj.metadata or {}).get("rental_id")
+        obj=event.data.object
+        metadata=obj.metadata or {}
+        rental_id=metadata.get("rental_id")
         rental=db.get(Rental,rental_id) if rental_id else None
-        if rental and rental.payment_intent_id==obj.id:
-            incoming_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
-            # Stripe can deliver distinct events out of order. Once funds are
-            # confirmed, a late failure/cancellation event must not downgrade
-            # the rental or make a paid rental appear unpaid.
-            if rental.payment_status != "succeeded" or incoming_status == "succeeded":
-                rental.payment_status=incoming_status
-            reconcile_rental(rental)
-            if event.type=="payment_intent.succeeded":
-                command,dispatch_message=queue_dispense_command(rental,db)
+        # Never mutate payment state or queue a device command unless every
+        # server-stored payment attribute matches the signed Stripe object.
+        if not rental or rental.payment_intent_id != obj.id:
+            raise HTTPException(400, "Stripe PaymentIntent does not match a JUICED rental")
+        if (getattr(obj, "amount", None) != rental.amount_minor
+                or str(getattr(obj, "currency", "")).lower() != rental.currency.lower()
+                or metadata.get("machine_id") != rental.machine_id):
+            raise HTTPException(400, "Stripe PaymentIntent amount, currency, or machine metadata does not match the rental")
+        incoming_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
+        # Stripe can deliver distinct events out of order. Once funds are
+        # confirmed, a late failure/cancellation event must not downgrade
+        # the rental or make a paid rental appear unpaid.
+        if rental.payment_status != "succeeded" or incoming_status == "succeeded":
+            rental.payment_status=incoming_status
+        reconcile_rental(rental)
+        if event.type=="payment_intent.succeeded":
+            command,dispatch_message=queue_dispense_command(rental,db)
+    db.add(StripeEvent(id=event.id,event_type=event.type))
     db.commit()
     if command:
         background_tasks.add_task(process_device_command,command.id)
