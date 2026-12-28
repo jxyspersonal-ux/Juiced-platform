@@ -79,8 +79,10 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         val buildLabel = TextView(this).apply {
-            val apiHost = runCatching { android.net.Uri.parse(BuildConfig.JUICED_API_BASE_URL).host }.getOrNull()
-                text = "${BuildConfig.JUICED_ENVIRONMENT.uppercase()} · ${apiHost ?: "API HOST NOT CONFIGURED"}"
+            text = com.juiced.payments.net.ApiBaseUrlValidator.displayLabel(
+                BuildConfig.JUICED_ENVIRONMENT,
+                BuildConfig.JUICED_API_BASE_URL
+            )
             textSize = 13f
             setTextColor(0xFFB7D6B7.toInt())
             gravity = Gravity.CENTER
