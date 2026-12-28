@@ -57,7 +57,11 @@ def test_readiness_requires_all_operational_tables(client, monkeypatch):
 
 
 def test_readiness_passes_when_database_and_required_schema_are_available(client, monkeypatch):
-    test_engine = create_engine("sqlite://")
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     try:
         Base.metadata.create_all(bind=test_engine)
         monkeypatch.setattr(main_module, "engine", test_engine)
