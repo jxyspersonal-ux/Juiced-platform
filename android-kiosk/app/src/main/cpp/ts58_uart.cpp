@@ -10,8 +10,6 @@
 
 struct UartHandle {
     int fd;
-    termios original;
-    bool original_valid;
 };
 
 static speed_t baud_constant(jint baud) {
@@ -47,42 +45,31 @@ Java_com_juiced_payments_hardware_Ts58ReadOnlySerialTransport_nativeOpen(
         return 0;
     }
 
-    auto* state = new (std::nothrow) UartHandle{fd, {}, false};
+    auto* state = new (std::nothrow) UartHandle{fd};
     if (!state) {
         close(fd);
         throw_io_exception(env, "allocate handle", ENOMEM);
         return 0;
     }
-    if (tcgetattr(fd, &state->original) != 0) {
+    termios current{};
+    if (tcgetattr(fd, &current) != 0) {
         const int error_number = errno;
         close(fd);
         delete state;
-        throw_io_exception(env, "tcgetattr", error_number);
+        throw_io_exception(env, "inspect existing termios", error_number);
         return 0;
     }
-    state->original_valid = true;
-
-    termios configured = state->original;
-    cfmakeraw(&configured);
-    configured.c_cflag &= ~(CSIZE | PARENB | CSTOPB);
-    configured.c_cflag |= (CS8 | CLOCAL | CREAD);
-#ifdef CRTSCTS
-    configured.c_cflag &= ~CRTSCTS;
-#endif
-    configured.c_cc[VMIN] = 0;
-    configured.c_cc[VTIME] = 0;
-    if (cfsetispeed(&configured, speed) != 0 || cfsetospeed(&configured, speed) != 0) {
-        const int error_number = errno;
+    // Strictly observational: never call tcsetattr or alter the supplier's UART configuration.
+    // Refuse capture unless the port is already configured for the documented 115200 8-N-1.
+    const bool framing_matches = cfgetispeed(&current) == speed &&
+        cfgetospeed(&current) == speed &&
+        (current.c_cflag & CSIZE) == CS8 &&
+        (current.c_cflag & PARENB) == 0 &&
+        (current.c_cflag & CSTOPB) == 0;
+    if (!framing_matches) {
         close(fd);
         delete state;
-        throw_io_exception(env, "set baud", error_number);
-        return 0;
-    }
-    if (tcsetattr(fd, TCSANOW, &configured) != 0) {
-        const int error_number = errno;
-        close(fd);
-        delete state;
-        throw_io_exception(env, "tcsetattr", error_number);
+        throw_io_exception(env, "verify existing 115200 8-N-1 settings (no settings changed)", EINVAL);
         return 0;
     }
     return reinterpret_cast<jlong>(state);
@@ -119,18 +106,11 @@ Java_com_juiced_payments_hardware_Ts58ReadOnlySerialTransport_nativeClose(
     JNIEnv* env, jclass, jlong handle) {
     if (handle == 0) return;
     auto* state = reinterpret_cast<UartHandle*>(handle);
-    int restore_error = 0;
-    if (state->fd >= 0 && state->original_valid &&
-        tcsetattr(state->fd, TCSANOW, &state->original) != 0) {
-        restore_error = errno;
-    }
     int close_error = 0;
     if (state->fd >= 0 && close(state->fd) != 0) close_error = errno;
     state->fd = -1;
     delete state;
-    if (restore_error != 0) {
-        throw_io_exception(env, "restore original terminal settings", restore_error);
-    } else if (close_error != 0) {
+    if (close_error != 0) {
         throw_io_exception(env, "close", close_error);
     }
 }
