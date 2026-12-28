@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 043  
-**Last updated:** 2026-12-28 03:43:24 UTC
+**Status revision:** 044  
+**Last updated:** 2026-12-28 03:43:46 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -812,3 +812,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/tests/test_customer_rental_idempotency_concurrency.py` on branch `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
 - **Git commit / PR:** Commit `9c650e5670d274f1e734307fe932aa31aa837a13`; existing draft PR #117. PR #25/#27 coordination comments `8138204074` and `8138204528`.
 - **Progress impact:** No weighted completion increase until full exact-head CI and integration review. Official overall remains 60.1%; physical acceptance remains 0%.
+
+## Session record — PR #117 full idempotency acceptance CI pass (revision 044)
+
+- **Task:** Verify the added station-isolation acceptance case together with concurrent/restart idempotency and migration-preflight coverage on the current integration base.
+- **Responsible area:** Backend & API; QA & security; database rollout readiness.
+- **Status:** All backend CI steps passed on the latest PR #117 head; Issue #20 remains open pending final dependency/merge review.
+- **Completion evidence:** Confirmed PR #117 current head `9c650e5670d274f1e734307fe932aa31aa837a13`. The branch now contains tests for concurrent same-station/same-key submissions, persistence across engine restart, same-key isolation across two authenticated station identities, plus the read-only schema preflight and its nullability/index/primary-key regression cases. Compared the companion PR bases: current integration base `50af3b84bda224a9f2a83f879bf35660206f8e05` already contains migration 0007 with the intended ORM-aligned DDL; PR #25's station-isolation test was absent from that base and was ported into PR #117. Comments were posted on PR #25 and #27 to identify the duplicate/stale work; neither was closed or merged.
+- **Tests performed:** Queried exact-head GitHub Actions run `52218855435` and inspected every job step.
+- **Test results:** Run `52218855435` passed backend tests, real HTTP station API smoke test, backend container image build, Docker Compose validation, Compose model check, and job cleanup. This validates the combined PR #117 test/preflight slice on its current head; it does not run a migration against a deployed database or establish production readiness.
+- **Remaining dependencies:** Review the full Issue #20 acceptance matrix against existing exact-retry/changed-payload coverage, the current migration DDL, station-scoped isolation, concurrent requests, restart persistence, and preflight. Confirm PR #25/#27 owners' disposition of the now-stale/duplicate branches. Keep the endpoint blocked on deployed databases until migration 0007 is applied under an approved change and the read-only preflight passes. No production migration or deployment.
+- **Physical testing required:** No. No database migration was applied, no Stripe request/charge, UART access, serial write, hardware dispatch, physical battery release, or deployment occurred. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/tests/test_customer_rental_idempotency_concurrency.py` on branch `test/customer-rental-idempotency-concurrency`; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Commit `9c650e5670d274f1e734307fe932aa31aa837a13`; draft PR #117; PR #25/#27 coordination comments `8138204074` and `8138204528`.
+- **Progress impact:** No weighted completion increase until code is integrated in the correct base and rollout preflight is operationally exercised. Official overall remains 60.1%; physical acceptance remains 0%.
