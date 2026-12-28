@@ -180,6 +180,7 @@ class CustomerRentalUiTest {
         ]}"""))
         click("LOAD CUSTOMER RENTAL PRICES")
         awaitStatus("Loaded 1 server-priced plans")
+        takeCatalogRequest()
 
         server.enqueue(
             MockResponse().setResponseCode(503)
