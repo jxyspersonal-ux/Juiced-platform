@@ -268,7 +268,7 @@ def save_media_upload(raw: bytes, mime: str, folder: Path,
         return filename, metadata
 
 
-def load_media_metadata(media_path: Path) -> dict | None:
+def load_media_metadata(media_path: Path, content: bytes | None = None) -> dict | None:
     metadata_path = media_path.with_suffix(".json")
     if not metadata_path.exists():
         return None
@@ -279,6 +279,10 @@ def load_media_metadata(media_path: Path) -> dict | None:
             raise MediaValidationError("Media metadata is invalid")
         if metadata.get("size_bytes") != media_path.stat().st_size:
             raise MediaValidationError("Media metadata size does not match the stored file")
+        if content is None:
+            content = media_path.read_bytes()
+        if hashlib.sha256(content).hexdigest() != metadata.get("sha256"):
+            raise MediaValidationError("Media checksum does not match its metadata")
         return metadata
     except MediaValidationError:
         raise
