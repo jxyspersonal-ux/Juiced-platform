@@ -63,6 +63,22 @@ jobs:
           grep -q "native-code:.*x86_64" emulator-badging.txt
           grep -q "native-code:.*armeabi-v7a" ts58-badging.txt
 
+      - name: Verify TS58 APK signature and emit provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          TS58_APK="$(find android-kiosk/app/build/outputs/apk/ts58/debug -name "*.apk" -print -quit)"
+          test -n "$TS58_APK"
+          bash android-kiosk/scripts/verify-apk-provenance.sh "$TS58_APK" armeabi-v7a ts58-apk-provenance.txt
+
+      - name: Upload TS58 APK provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: juiced-ts58-apk-provenance
+          path: ts58-apk-provenance.txt
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Enable and verify KVM access
         shell: bash
         run: |
