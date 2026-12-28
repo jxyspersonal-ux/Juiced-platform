@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 019  
-**Last updated:** 2026-12-28 03:38:31 UTC
+**Status revision:** 020  
+**Last updated:** 2026-12-28 03:45 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -396,3 +396,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Review comment ID `8138111745` on PR #38; canonical status update committed to `main`, revision 019.
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1%; this is an acceptance review finding, not a completed or verified implementation.
+
+
+## Session record — public rental rate-limit abuse-resistance review (revision 020)
+
+- **Task:** Independently review the active public rental rate-limiting implementation for abuse paths that could undermine storage safety.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Review completed; one additional security finding submitted to PR #72.
+- **Completion evidence:** Inspected PR #72 exact head `52749a539bd1099784e98da4b8a816036d79c9af`, `backend/app/rate_limit.py`, the customer rental route in `backend/app/main.py`, migration `0009_public_rental_rate_limits.sql`, and rate-limit tests. Confirmed idempotency lookup happens before the rate limiter, so matching retries return the original rental without consuming a new bucket. Found a high-cardinality storage growth path: the limiter upserts a per-client HMAC bucket on every request before/alongside the station bucket, including requests after the station-wide limit is exceeded. Distinct source IPs can therefore create unbounded unique client rows in retained windows while requests are rejected. Submitted review comment ID `6525671553` requesting station-first enforcement/short-circuiting and a regression test that checks table growth after the station cap.
+- **Tests performed:** Read-only review of endpoint control flow, rate-limit implementation, migration and test cases.
+- **Test results:** Existing tests cover spoofed forwarded headers, trusted-proxy parsing, client and station limits, Retry-After, idempotent retry, and concurrent upserts. No existing test exercises many distinct client IPs after the station cap. No new tests executed; PR #72 remains draft and no CI pass is claimed in this review.
+- **Remaining dependencies:** PR #72 author should assess the cardinality issue and add a regression test. Preserve transaction correctness, station scope, and idempotent retry behavior. Confirm migration 0009 is included in the canonical migration sequence before any staging deployment.
+- **Physical testing required:** No. This is backend source review only. Physical battery testing remains NO-GO.
+- **Files changed:** No runtime files changed by this review; inspected `backend/app/rate_limit.py`, `backend/app/main.py`, `backend/app/models.py`, `backend/migrations/0009_public_rental_rate_limits.sql`, and `backend/tests/test_rate_limit.py`.
+- **Git commit / PR:** Review comment ID `6525671553` on draft PR #72: https://github.com/jxyspersonal-ux/Juiced-platform/pull/72. Canonical status update committed separately to `main`.
+- **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; this is a review finding, not an implemented or verified fix.
