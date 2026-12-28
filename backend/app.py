@@ -757,8 +757,23 @@ class Handler(BaseHTTPRequestHandler):
                     r=c.execute("SELECT * FROM rentals WHERE id=?",(rid,)).fetchone()
                     if not r: raise APIError(404,"Rental not found")
                     if int(data.get("amount_minor",-1))!=r["amount_minor"] or data.get("currency")!=r["currency"]: raise APIError(409,"Payment amount or currency does not match rental")
-                    existing=c.execute("SELECT id FROM payments WHERE event_ref=? OR provider_ref=?",(eref,pref)).fetchone()
-                    if existing: return self.send_json(200,{"accepted":True,"deduplicated":True,"rental_status":r["status"]})
+                    event_match=c.execute("SELECT * FROM payments WHERE event_ref=?",(eref,)).fetchone()
+                    payment_match=c.execute("SELECT * FROM payments WHERE provider_ref=?",(pref,)).fetchone()
+                    if event_match or payment_match:
+                        if event_match and payment_match and event_match["id"] != payment_match["id"]:
+                            raise APIError(409,"Event and payment references resolve to different payments")
+                        existing=event_match or payment_match
+                        exact_same_payment = (
+                            existing["rental_id"] == rid
+                            and existing["provider_ref"] == pref
+                            and existing["event_ref"] == eref
+                            and existing["amount_minor"] == r["amount_minor"]
+                            and existing["currency"] == r["currency"]
+                            and existing["status"] == "succeeded"
+                        )
+                        if not exact_same_payment:
+                            raise APIError(409,"Payment reference conflicts with an existing payment")
+                        return self.send_json(200,{"accepted":True,"deduplicated":True,"rental_status":r["status"]})
                     if r["status"]!="awaiting_payment": raise APIError(409,"Rental is not awaiting payment")
                     c.execute("INSERT INTO payments VALUES(?,?,?,?,?,?,?,?,?)",(str(uuid.uuid4()),rid,"development",pref,eref,"succeeded",r["amount_minor"],r["currency"],now()))
                     c.execute("UPDATE rentals SET status='paid',paid_at=? WHERE id=?",(now(),rid))
