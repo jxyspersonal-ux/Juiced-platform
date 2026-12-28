@@ -782,14 +782,19 @@ def admin_summary(db: Session=Depends(get_db)):
     counts=dict(db.query(Rental.status,func.count(Rental.id)).group_by(Rental.status).all())
     machines=db.scalar(select(func.count(Machine.id))) or 0
     revenue=db.scalar(select(func.coalesce(func.sum(Rental.amount_minor),0)).where(Rental.payment_status=="succeeded")) or 0
-    fee=db.scalar(select(func.coalesce(func.sum(Rental.stripe_fee_minor),0)).where(Rental.payment_status=="succeeded",Rental.fee_reconciliation_status=="reconciled")) or 0
-    location_share=db.scalar(select(func.coalesce(func.sum(Rental.location_commission_minor),0)).where(Rental.payment_status=="succeeded",Rental.fee_reconciliation_status=="reconciled")) or 0
-    juiced_net=db.scalar(select(func.coalesce(func.sum(Rental.juiced_net_minor),0)).where(Rental.payment_status=="succeeded",Rental.fee_reconciliation_status=="reconciled")) or 0
-    pending_fees=db.scalar(select(func.count(Rental.id)).where(Rental.payment_status=="succeeded",Rental.fee_reconciliation_status!="reconciled")) or 0
+    reconciled=Rental.payment_status=="succeeded"
+    settled=Rental.fee_reconciliation_status=="reconciled"
+    fee=db.scalar(select(func.coalesce(func.sum(Rental.stripe_fee_minor),0)).where(reconciled,settled)) or 0
+    settled_net=db.scalar(select(func.coalesce(func.sum(Rental.net_after_stripe_minor),0)).where(reconciled,settled)) or 0
+    location_share=db.scalar(select(func.coalesce(func.sum(Rental.location_commission_minor),0)).where(reconciled,settled)) or 0
+    juiced_net=db.scalar(select(func.coalesce(func.sum(Rental.juiced_net_minor),0)).where(reconciled,settled)) or 0
+    pending_fees=db.scalar(select(func.count(Rental.id)).where(reconciled,Rental.fee_reconciliation_status!="reconciled")) or 0
+    pending_gross=db.scalar(select(func.coalesce(func.sum(Rental.amount_minor),0)).where(reconciled,Rental.fee_reconciliation_status!="reconciled")) or 0
     return {"machines":machines,"rentals_total":sum(counts.values()),"rentals_by_status":counts,
-            "revenue_minor":revenue,"stripe_fee_minor":fee,"net_after_stripe_minor":revenue-fee,
+            "revenue_minor":revenue,"stripe_fee_minor":fee,"net_after_stripe_minor":settled_net,
             "location_commission_minor":location_share,"juiced_net_minor":juiced_net,
-            "fee_reconciliation_pending_count":pending_fees,"currency":"usd","vendor":vendor.readiness(),
+            "fee_reconciliation_pending_count":pending_fees,"fee_reconciliation_pending_gross_minor":pending_gross,
+            "currency":"usd","vendor":vendor.readiness(),
             "hardware_release_enabled":os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() == "true"}
 
 @app.post("/api/v1/admin/rentals/{rental_id}/reconcile-fees", dependencies=[Depends(require_admin)])
