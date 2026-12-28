@@ -74,7 +74,7 @@ jobs:
           "$RUNNER_TEMP/ts58_termios_policy_test"
 
       - name: Verify TS58 native ABI and build debug APK
-        run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon
+        run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon -PjuicedApiEnvironment=ci
 
       - name: Run TS58 protocol unit tests
         run: gradle -p android-kiosk :app:testDebugUnitTest --no-daemon
