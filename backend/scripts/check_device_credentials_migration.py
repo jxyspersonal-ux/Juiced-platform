@@ -62,6 +62,21 @@ def main() -> int:
             index.get("column_names") == ["token_hash"] and index.get("unique")
             for index in unique_indexes
         )
+        # SQLAlchemy's SQLite inspector omits unnamed column-level UNIQUE
+        # constraints from get_unique_constraints()/get_indexes(). Confirm those
+        # constraints through SQLite's read-only index metadata as well.
+        if not token_hash_is_unique and engine.dialect.name == "sqlite":
+            with engine.connect() as connection:
+                unique_index_names = connection.exec_driver_sql(
+                    'SELECT name FROM pragma_index_list("device_credentials") WHERE "unique" = 1'
+                ).scalars().all()
+                for index_name in unique_index_names:
+                    indexed_columns = connection.exec_driver_sql(
+                        "SELECT name FROM pragma_index_info(?)", (index_name,)
+                    ).scalars().all()
+                    if indexed_columns == ["token_hash"]:
+                        token_hash_is_unique = True
+                        break
         if not token_hash_is_unique:
             print("FAIL: device_credentials.token_hash is not uniquely constrained.", file=sys.stderr)
             return 1
