@@ -1,4 +1,4 @@
-import json, os, tempfile, unittest, threading, urllib.request, urllib.error, hmac, hashlib, io, uuid
+import json, os, tempfile, unittest, threading, urllib.request, urllib.error, hmac, hashlib, io, uuid, shutil
 from pathlib import Path
 sys_path = str(Path(__file__).resolve().parents[1])
 import sys
