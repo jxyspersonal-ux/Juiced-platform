@@ -563,3 +563,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/backup.py`; `backend/tests/test_backup.py`; `JUICED_PROJECT_STATUS.md`.
 - **Git commit / PR:** Commits `78d9fe442045058b637d97210c3666b734fb3561`, `9777df6e8c7145d4cf3d89aa6764eafcecef9c5e`, `4d6a3065ec1ca4e1a188a2ad71b29fd9df978818`, and final test fix `53b2ead31543a69bb07b2c3cb6ddc3c51378758c` on existing PR #64: https://github.com/jxyspersonal-ux/Juiced-platform/pull/64.
 - **Progress impact:** No weighted overall increase. This PR remains unmerged; CI verifies the branch tests but does not prove a production backup/restore rehearsal. Official overall remains 60.1%.
+
+## Session record — customer checkout instrumentation refinement and exact-head CI (revision 025)
+
+- **Task:** Refine the Android customer rental UI tests to isolate queued HTTPS mock requests and verify the exact latest PR head.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Draft PR #119 updated; Android CI running on the latest commit.
+- **Completion evidence:** Reviewed the first PR diff and identified a test-harness issue before CI completion: the MockWebServer queue includes the station-identity and catalog GET requests before the expected rental POST. Updated the test helper to consume and assert the identity and catalog requests explicitly, so the POST assertions and no-request assertions measure the intended request. Latest PR head is b9e2034fc246d35ffe6c50214361b68497bdea9d. PR: https://github.com/jxyspersonal-ux/Juiced-platform/pull/119.
+- **Tests performed:** Re-inspected all test request/response sequences and confirmed every catalog-loading test consumes the GET before asserting a subsequent POST is absent or present. Fetched exact-head Android workflow run 52218485681.
+- **Test results:** Workflow 52218485681 is in progress on exact head b9e2034fc246d35ffe6c50214361b68497bdea9d; job has started but build/test steps have not completed. No CI pass is claimed.
+- **Remaining dependencies:** Await exact-head Android compile, emulator smoke, and instrumentation results; fix any reported failures. Keep Issue #62 open until the acceptance criteria pass.
+- **Physical testing required:** No. Disposable local HTTPS MockWebServer only; no live Stripe, production service/database, real station token, UART, serial writes, hardware dispatch, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** CustomerRentalUiTest.kt on branch test/android-customer-rental-ui; canonical status file on main.
+- **Git commit / PR:** Follow-up commits 8b6b0cf560271be939c787a15809cc0b3fbb04a4 and b9e2034fc246d35ffe6c50214361b68497bdea9d; draft PR #119. Canonical status revision 025 committed separately.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; verification is pending.
