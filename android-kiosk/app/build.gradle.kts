@@ -111,8 +111,13 @@ tasks.register("verifyJuicedApiEnvironment") {
             "Set -PjuicedEnvironment and -PjuicedApiBaseUrl (or JUICED_ENVIRONMENT and JUICED_API_BASE_URL)."
         }
         val uri = runCatching { java.net.URI(juicedApiBaseUrl.trim()) }.getOrNull()
-        require(uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null) {
-            "JUICED_API_BASE_URL must be an HTTPS base URL without embedded credentials."
+        require(
+            uri != null && uri.isAbsolute && uri.scheme.equals("https", ignoreCase = true) &&
+                !uri.host.isNullOrBlank() && uri.rawUserInfo == null &&
+                uri.rawQuery == null && uri.rawFragment == null &&
+                (uri.port == -1 || uri.port in 1..65535)
+        ) {
+            "JUICED_API_BASE_URL must be an absolute HTTPS base URL with a valid host and no embedded credentials, query, or fragment."
         }
         if (environment == "staging") {
             require(!uri!!.host.equals("juiced-api-5pii.onrender.com", ignoreCase = true)) {
