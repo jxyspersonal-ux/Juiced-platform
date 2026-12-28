@@ -1,0 +1,60 @@
+# JUICED operational observability
+
+This document covers service operations beyond the existing process liveness and database readiness probes. The API liveness endpoint and read-only `/ready` dependency probe are not station-health indicators.
+
+## Separate operational signals
+
+Do not collapse these states into one green/red status:
+
+- **API live:** the process can respond to HTTP.
+- **API ready:** the configured database can answer a read-only connectivity probe.
+- **Station online:** the backend received a recent authenticated heartbeat, using the same configured heartbeat timeout as the owner dashboard.
+- **Payment succeeded:** the payment provider confirmed the payment.
+- **Dispense confirmed:** correlated station evidence confirms the physical dispense.
+
+A recent heartbeat does not prove battery inventory or release capability. Payment success does not prove dispense. Keep physical-release controls disabled until supplier protocol evidence and controlled hardware validation are approved.
+
+## Request correlation and access logs
+
+The API middleware generates a random request ID for each request and returns it as `X-Request-ID`. It deliberately does not trust a client-provided ID.
+
+Each request completion log is one JSON record containing only:
+- event name;
+- generated request ID;
+- HTTP method;
+- route template (not the raw URL);
+- response status and coarse outcome;
+- elapsed milliseconds.
+
+Never log raw URLs or query strings, authorization/cookie headers, request or response bodies, webhook payloads, exception text, customer contact details, payment identifiers, or station credentials. Route templates must be used instead of concrete paths so resource IDs do not become log dimensions. Redaction must occur before the logging sink.
+
+Operators should use the response's `X-Request-ID` to locate the corresponding sanitized server record. A missing ID in a client report should not prevent triage by time window and route.
+
+## Alerting defaults
+
+These are initial configurable thresholds, not measured production baselines. Tune after collecting staging and venue traffic.
+
+| Signal | Initial threshold | Response |
+|---|---|---|
+| Readiness | 2 consecutive failures, 30 seconds apart | Check API and database; do not blindly restart. |
+| HTTP 5xx rate | Above 5% in 5 minutes, minimum 20 requests | Correlate request IDs and normalized error classes with deploy history. |
+| API p95 latency | Above 1,000 ms in 5 minutes, minimum 20 requests | Inspect database latency and worker contention. |
+| Station heartbeat | More than 2 × configured heartbeat timeout | Treat that station as offline; check station power/network/app separately. |
+| Unresolved rental exception | Any payment/dispense mismatch older than 5 minutes | Reconcile payment and physical evidence independently; never replay a dispense automatically. |
+
+Low-volume deployments need minimum request counts to avoid noisy percentage alerts.
+
+## Known observability gaps
+
+- Request correlation and sanitized request-completion logging are implemented in the API middleware; tests must assert that query values and client-supplied request IDs never appear in logs.
+- Station heartbeat age exists, but an operator-facing alert delivery path is not yet implemented.
+- Stripe event receipt is persisted, but durable processing outcome, retry count, completion time, and normalized failure reason are not yet fully modeled. Do not alert on receipt as if it means successful processing.
+- Rental states already distinguish payment/dispense mismatches. Alerting needs a measured age/queue view and operator workflow.
+- External monitoring/alert delivery should be an optional adapter with bounded timeouts. It must not make outbound network calls when disabled.
+
+## Required safety behavior
+
+- Monitoring must never trigger hardware polling, serial writes, battery release, or payment operations.
+- Do not auto-retry an uncertain physical dispense.
+- Do not expose credentials, raw customer identifiers, or payment secrets in dashboards or logs.
+- No hard-coded secrets, production deployment, or live payment activity.
