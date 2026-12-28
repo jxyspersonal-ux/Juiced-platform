@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3, json, os, uuid, hmac, hashlib, ipaddress, mimetypes
 from datetime import datetime, timezone, timedelta
 from contextlib import contextmanager
+import time
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("JUICED_DB", ROOT / "juiced.sqlite3"))
@@ -153,15 +154,29 @@ class Handler(BaseHTTPRequestHandler):
         if length > max_bytes:
             self.close_connection = True
             raise APIError(413, "Request body too large")
+        deadline = time.monotonic() + self.request_timeout_seconds
+        chunks = bytearray()
         try:
-            body = self.rfile.read(length) if length else b""
+            while len(chunks) < length:
+                remaining_time = deadline - time.monotonic()
+                if remaining_time <= 0:
+                    raise TimeoutError("total request body deadline exceeded")
+                self.connection.settimeout(remaining_time)
+                # read1 performs at most one underlying read, allowing the total
+                # deadline to be recalculated between slow partial deliveries.
+                chunk = self.rfile.read1(min(65536, length - len(chunks)))
+                if not chunk:
+                    break
+                chunks.extend(chunk)
         except (TimeoutError, OSError):
             self.close_connection = True
             raise APIError(408, "Request body read timed out or was incomplete")
-        if len(body) != length:
+        finally:
+            self.connection.settimeout(self.request_timeout_seconds)
+        if len(chunks) != length:
             self.close_connection = True
             raise APIError(400, "Request body was incomplete")
-        return body
+        return bytes(chunks)
 
     def log_message(self, fmt, *args):
         print("%s - %s" % (self.address_string(), fmt % args))
