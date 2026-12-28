@@ -3,13 +3,12 @@ package com.juiced.payments.hardware
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Receive-only TS58 UART transport. Native termios is used because Android's
- * public android.system API does not expose termios configuration.
- *
- * Opens /dev/ttyS7 O_RDONLY|O_NOCTTY|O_NONBLOCK, temporarily configures raw
- * 115200 8-N-1, and restores the original termios settings on close.
- * This still consumes received bytes; use only during a supplier-approved quiet window.
- * No serial write JNI method exists.
+ * Receive-only TS58 UART capture. Opens /dev/ttyS7 O_RDONLY|O_NOCTTY|O_NONBLOCK.
+ * Native code only inspects existing termios settings and refuses capture unless
+ * the port is already 115200 8-N-1. It never calls tcsetattr, changes UART settings,
+ * transmits bytes, or opens a write-capable descriptor. Reading consumes received
+ * bytes, so use only after the supplier confirms the service is stopped and the
+ * physical UART path is verified.
  */
 class Ts58ReadOnlySerialTransport private constructor(private var nativeHandle: Long) : AutoCloseable {
     private val closed = AtomicBoolean(false)
@@ -46,7 +45,7 @@ class Ts58ReadOnlySerialTransport private constructor(private var nativeHandle: 
 
         fun openPrimaryReceiveOnly(): Ts58ReadOnlySerialTransport {
             val handle = nativeOpen(PRIMARY_PATH, BAUD_RATE)
-            check(handle > 0L) { "Could not open/configure $PRIMARY_PATH at $BAUD_RATE baud" }
+            check(handle > 0L) { "Could not open $PRIMARY_PATH with existing $BAUD_RATE 8-N-1 settings; no UART settings were changed" }
             return Ts58ReadOnlySerialTransport(handle)
         }
 
