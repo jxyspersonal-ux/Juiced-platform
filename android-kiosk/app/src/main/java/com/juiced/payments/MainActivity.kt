@@ -380,8 +380,13 @@ class MainActivity : Activity() {
         if (!::apiTargetLabel.isInitialized || !::apiUrl.isInitialized) return
         val environment = BuildConfig.JUICED_API_ENVIRONMENT
         val configuredHost = runCatching {
-            android.net.Uri.parse(apiUrl.text.toString().trim()).takeIf {
-                it.scheme.equals("https", ignoreCase = true)
+            java.net.URI(apiUrl.text.toString().trim()).takeIf {
+                it.scheme.equals("https", ignoreCase = true) &&
+                    !it.host.isNullOrBlank() &&
+                    it.rawUserInfo == null &&
+                    it.rawQuery == null &&
+                    it.rawFragment == null &&
+                    it.rawPath in listOf("", "/")
             }?.host?.takeIf { it.isNotBlank() }
         }.getOrNull()
         apiTargetLabel.text = if (configuredHost == null) {
