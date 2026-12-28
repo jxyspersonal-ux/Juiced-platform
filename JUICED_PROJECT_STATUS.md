@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 034  
-**Last updated:** 2026-12-28 03:41 UTC
+**Status revision:** 035  
+**Last updated:** 2026-12-28 03:41:51 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -708,3 +708,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this synchronization/review session; source fixes were authored on existing PR branches.
 - **Git commit / PR:** Existing PRs #116, #117, and #64; PR #117 review finding ID `6525682763` is addressed in the corrected source/test commit. Canonical status update committed to `main`.
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1%; successful CI on open PRs is not merged integration or physical acceptance. Physical acceptance remains 0%.
+
+
+## Session record — PR #117 exact-head backend CI confirmation (revision 035)
+
+- **Task:** Verify the latest customer-rental idempotency and migration-preflight PR on its current exact head.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Exact-head CI verification completed successfully; PR remains open/draft and integration review remains pending.
+- **Completion evidence:** Refreshed PR #117 metadata and confirmed its current head is `5082ff501a96a04a8634f624c450929af6ed41ef`. Workflow run `52218561913` is tied to that exact head and completed successfully. Inspected the job steps; backend tests, real HTTP station API smoke test, backend container build, Docker Compose validation, and Compose model check all passed.
+- **Tests performed:** Fetched exact PR head, workflow run metadata, and all job-step results.
+- **Test results:** PR #117 backend workflow `52218561913`: SUCCESS on exact head `5082ff501a96a04a8634f624c450929af6ed41ef`. Earlier failures/cancellations on older SHAs are historical and are superseded only for this exact head by the successful run. This does not establish migration execution against a deployed database or full Issue #20 completion.
+- **Remaining dependencies:** Review PR #117's migration preflight semantics and combine/review its dependency chain with PR #25 station isolation and PR #27 migration parity on a compatible integration base. Do not apply migration 0007 to a deployed database until approved and preflighted. Keep Issue #20 open until all acceptance criteria are satisfied.
+- **Physical testing required:** No for automated backend CI. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Existing PR #117; exact-head CI run `52218561913`; canonical status update on `main`, revision 035.
+- **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; successful CI on an open branch is not merged release verification.
