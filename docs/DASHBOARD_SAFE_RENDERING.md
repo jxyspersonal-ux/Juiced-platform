@@ -25,4 +25,12 @@ Do not use `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `ev
 5. Add a regression test with hostile strings containing quotes, angle brackets, event-handler text, and script-like payloads.
 6. Keep administrative authorization unchanged; DOM safety does not replace server-side access control.
 
-The static regression suite currently verifies that the dashboard contains no HTML-string insertion sinks, no interpolated inline handlers, and uses DOM text/property APIs. Browser-level hostile-payload testing should be added when a browser test harness is available.
+## Browser regression coverage
+
+`backend/tests/test_dashboard_browser_security.py` launches Chromium through Playwright, serves the dashboard locally, and intercepts API responses with hostile HTML/SVG payloads. It verifies that those values remain text, no injected image/SVG/script nodes appear, the test execution sentinel is not triggered, API-derived location IDs are URL-encoded when an action dispatches, and CSV venue names are neutralized before spreadsheet export. The focused GitHub Actions workflow installs Chromium and runs both the static and browser-level suites.
+
+## Content Security Policy status
+
+The browser regression suite verifies DOM-safe rendering and selected browser behaviors; it does not prove that a Content Security Policy is present or effective. The current dashboard-serving route was observed to set content type, content length, and no-store cache headers, but no CSP header was present in that route. CSP design and validation remain a separate security task. Because the dashboard still contains developer-authored inline scripts and static event handlers, do not claim that a strict enforced CSP is ready without a nonce/hash strategy or removal of those inline constructs.
+
+
