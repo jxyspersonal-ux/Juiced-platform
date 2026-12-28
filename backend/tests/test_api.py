@@ -1076,3 +1076,26 @@ def test_security_headers_apply_to_success_and_error_responses(client, path, exp
     assert "https:" not in csp
     # TLS termination is deployment-specific; local HTTP must not advertise HSTS.
     assert "Strict-Transport-Security" not in response.headers
+
+
+def test_openapi_documents_every_registered_http_route():
+    """Keep FastAPI's published contract in sync with registered API routes."""
+    schema = app.openapi()
+    documented = schema["paths"]
+    methods = {"get", "post", "put", "patch", "delete", "options", "head"}
+
+    missing = []
+    for route in app.routes:
+        path = getattr(route, "path", None)
+        route_methods = getattr(route, "methods", None) or set()
+        if not path or getattr(route, "include_in_schema", True) is False:
+            continue
+        for method in route_methods:
+            if method.lower() in methods and method.lower() not in documented.get(path, {}):
+                missing.append(f"{method.upper()} {path}")
+
+    assert not missing, "Registered routes missing from OpenAPI: " + ", ".join(sorted(missing))
+    assert "/api/v1/rental-plans" in documented
+    assert "get" in documented["/api/v1/rental-plans"]
+    assert "/api/v1/device/rentals" in documented
+    assert "post" in documented["/api/v1/device/rentals"]
