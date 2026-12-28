@@ -123,7 +123,7 @@ class FlowTests(unittest.TestCase):
             ("Content-Length: 1\r\nContent-Length: 1\r\n",400),
             ("",411),
             ("Content-Length: 64001\r\n",413),
-            ("Transfer-Encoding: chunked\r\n",501),
+            ("Transfer-Encoding: chunked\r\n",400),
             ("Transfer-Encoding: chunked\r\nContent-Length: 2\r\n",400),
         ]
         for headers,expected in cases:
