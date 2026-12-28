@@ -169,9 +169,9 @@ class MainActivity : Activity() {
                                 val savedPlanIndex = customerPlanIds.indexOf(savedPlanId)
                                 if (savedPlanIndex >= 0) customerPlanSelector.setSelection(savedPlanIndex)
                                 val savedRentalId = checkoutPrefs.getString("rental_id", null)
-                                val paymentPending = checkoutPrefs.getString("checkout_state", null) == "payment_pending" && !savedRentalId.isNullOrBlank()
+                                val paymentPending = checkoutPrefs.getString("checkout_state", null) == "payment_pending"
                                 if (paymentPending) {
-                                    rentalId.setText(savedRentalId)
+                                    if (!savedRentalId.isNullOrBlank()) rentalId.setText(savedRentalId)
                                     customerRentalButton.isEnabled = false
                                     customerPlanSelector.isEnabled = false
                                 } else {
@@ -179,7 +179,8 @@ class MainActivity : Activity() {
                                     customerPlanSelector.isEnabled = true
                                 }
                                 if (labels.isEmpty()) "The server returned no usable rental plans."
-                                else if (paymentPending) "Existing rental $savedRentalId is awaiting payment or reconciliation. Use the payment and status controls; a second rental is blocked."
+                                else if (paymentPending && !savedRentalId.isNullOrBlank()) "Existing rental $savedRentalId is awaiting payment or reconciliation. Use the payment and status controls; a second rental is blocked."
+                                else if (paymentPending) "A previous checkout is pending but its rental ID is unavailable. New rentals remain blocked; contact the operator for reconciliation."
                                 else "Loaded ${labels.size} server-priced plans. Select one and create a customer rental."
                             }
                         },
@@ -229,7 +230,7 @@ class MainActivity : Activity() {
                 api.createCustomerRental(requestRentalId, planId, requestKey, null) { result ->
                     result.fold(
                         onSuccess = { rental ->
-                            val confirmedRentalId = rental.optString("rental_id").ifBlank { rental.optString("id") }
+                            val confirmedRentalId = rental.optString("rental_id").ifBlank { rental.optString("id").ifBlank { requestRentalId } }
                             prefs.edit()
                                 .putString("rental_id", confirmedRentalId)
                                 .putString("checkout_state", "payment_pending")
