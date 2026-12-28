@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 021  
+**Status revision:** 022  
 **Last updated:** 2026-12-28 03:46 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -427,3 +427,19 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session.
 - **Git commit / PR:** Review comment on PR #117 (ID `6525670166`); canonical status update committed separately to `main`.
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — Stripe adjustment ledger dispute-state contract review (revision 22)
+
+- **Task:** Review the current Stripe adjustment-ledger foundation against issue #95 and the privacy-preview dispute-blocker dependency.
+- **Responsible area:** Payments & Stripe; Backend/API; QA & security.
+- **Status:** Source review completed; one non-blocking design review comment posted on the existing foundation PR. No duplicate implementation branch opened.
+- **Completion evidence:** Refreshed canonical revision 021, PR inventory, issue #95, PR #97 metadata and exact head `819c93f1ff869e584c4ef037b277fd52a75ab158`, and PR #76 dependency metadata. Inspected PR #97's SQLAlchemy models, migration 0009 and SQLite tests. The foundation defines a generic `financial_state` string and separate `processing_status`, but does not yet define a normalized dispute lifecycle contract that downstream privacy eligibility can safely consume. PR #97 explicitly labels itself foundation-only and lists authoritative dispute transitions as future work.
+- **Tests performed:** Read-only patch review of PR #97; inspected PR #76's settlement provenance implementation and migration 0008; fetched exact-head Actions runs for PR #97.
+- **Test results:** PR #97 head workflow run `52210134435` completed successfully. This only validates the foundation tests on that SHA; it does not validate dispute lifecycle processing, event ordering, BalanceTransaction reconciliation for adjustments, or privacy blockers. No code/runtime tests were run by this review.
+- **Review action:** Posted a non-blocking COMMENT review on PR #97 (review ID `6525670038`) asking the implementation follow-up to define explicit normalized dispute states, distinguish dispute resolution from settlement/processing status, map Stripe states, and test transitions/out-of-order delivery before privacy-preview integration.
+- **Remaining dependencies:** Implement and test the authoritative dispute lifecycle in the issue #95 follow-up; verify Stripe object provenance and adjustment BalanceTransactions; make privacy-preview eligibility consume only explicit, reconciled dispute state and fail closed when unknown. PR #97 remains draft/open and stacked on PR #76.
+- **Physical testing required:** No. No live Stripe calls, refunds, transfers, payouts, production deployment, hardware commands, serial writes, or battery release occurred. Physical battery testing remains NO-GO.
+- **Files changed:** No runtime files changed by this review; inspected PR #97 model, migration and test files, plus PR #76 settlement source/migration/tests.
+- **Git commit / PR:** Review ID `6525670038` on draft PR #97: https://github.com/jxyspersonal-ux/Juiced-platform/pull/97. Canonical status revision 22 committed separately to `main`.
+- **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; this is a design review finding, not an implemented or verified dispute workflow.
