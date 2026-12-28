@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 022  
-**Last updated:** 2026-12-28 03:46 UTC
+**Status revision:** 023  
+**Last updated:** 2026-12-28 03:39:20 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -459,3 +459,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Git commit / PR:** Implementation commit 102f977605be4764395d0b549a75700b8c741326; draft PR #119. Canonical status update revision 021 committed separately.
 - **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; implementation is awaiting exact-head verification.
 - **Timestamp reconciliation:** The canonical revision 020 header reported 03:45 UTC, later than the current time source reading 03:38:53 UTC. This update records the current time-source minute and explicitly flags the prior timestamp anomaly; no project progress is inferred from the clock discrepancy.
+
+## Session record — campaign schedule legacy-row compatibility review (revision 023)
+
+- **Task:** Independently review the active campaign timestamp normalization change for complete Issue #44 acceptance.
+- **Responsible area:** Backend & API; dashboard/advertising; QA & security.
+- **Status:** Review completed; compatibility gap reported on the existing PR. No duplicate branch or implementation was created.
+- **Completion evidence:** Confirmed PR #53 is the existing owner for Issue #44 and reviewed its exact diff. The new `normalize_campaign_timestamp` parser correctly requires timezone-aware ISO-8601 input and stores new values normalized to UTC. However, the existing kiosk-serving query `/api/v1/kiosk/ads` and ad-event eligibility handler still compare stored timestamp strings lexicographically against `now()`. The PR does not add a migration or read-time normalization for campaigns persisted before the change. Existing offset-bearing values can therefore retain the original chronology bug after deployment. The PR also lacks exact start/end boundary tests.
+- **Tests performed:** Refreshed canonical status, current PR #53 metadata/diff, open PR/branch ownership, and current main-branch kiosk/ad-event SQL. Checked Actions runs; no workflow run was visible for PR #53 at its exact head during review.
+- **Test results:** No tests executed by this read-only review; no CI pass claimed. Review note posted as PR conversation comment ID `8138132080`: https://github.com/jxyspersonal-ux/Juiced-platform/pull/53.
+- **Remaining dependencies:** PR #53 owner should add read-time parsing/UTC comparison or a separately reviewed data migration for legacy campaign rows, cover kiosk serving and ad-event eligibility for pre-existing offset timestamps, and test exact start/end boundaries. Then run backend CI on the exact updated head.
+- **Physical testing required:** No. Scheduling logic review only; no payment, deployment, serial, hardware, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment ID `8138132080` on PR #53; canonical status update on `main`, revision 023.
+- **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; this is a review finding, not an implemented or verified fix.
