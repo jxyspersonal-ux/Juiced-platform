@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 088  
-**Last updated:** 2026-12-28 04:06:48 UTC
+**Status revision:** 089  
+**Last updated:** 2026-12-28 04:06:55 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1216,14 +1216,14 @@ This is the task-level execution board requested by the project owner. Each majo
 - F8 Conduct supervised physical dispense/return acceptance — **BLOCKED / NO-GO**; only after every prerequisite in the physical-testing gate passes and the owner explicitly approves.
 
 ### EPIC G — Staging, deployment, and first-location launch
-- G1 Select one canonical staging API, database, and environment-variable contract — **BLOCKED**; Issue #23 and PRs #87/#94/#99/#103 expose split-service/configuration risk.
-- G2 Prove one coherent staging deployment contains station identity, Terminal secrets, webhook configuration, and matching database migrations — **BLOCKED**; no coherent deployment is currently verified.
-- G3 Provision and validate a station-bound credential for the actual TS58 — **BLOCKED**; requires approved staging service and owner-controlled credential provisioning.
-- G4 Complete a controlled Stripe test-mode reader transaction — **BLOCKED** on G1–G3; test mode only, no live charge.
-- G5 Verify the complete quote → rental → payment → webhook → durable rental state → dashboard path — **NOT STARTED** as an accepted end-to-end test; depends on Epics A–D and G1–G4.
-- G6 Build, sign, verify provenance, and install the release APK under a managed TS58 kiosk profile — **IN PROGRESS**; PR #17 and APK provenance work #102; no production deployment yet.
-- G7 Install host backup scheduling and failure alerts, then complete a restore rehearsal — **BLOCKED**; Issue #51 and Epic E6.
-- G8 Complete first-location operations, support, inventory, and launch rehearsal — **IN PROGRESS**; runbooks PRs #14/#28 exist; actual operational rehearsal and acceptance evidence remain.
+- G1 Select one canonical staging API, database, and environment-variable contract — **BLOCKED**; Render read-only audit found `juiced-stripe-staging` runs legacy `backend/app.py`/SQLite while `juiced-api-5pii` runs FastAPI from `work/ts58-independent-hardware-probe` and is deployed behind branch HEAD. Select one FastAPI staging target and reconcile its branch/service contract before proceeding.
+- G2 Prove one coherent staging deployment contains station identity, Terminal secrets, webhook configuration, and matching database migrations — **BLOCKED**; FastAPI direct Render keys do not match all code-required Stripe names, DB target is unconfirmed, the inspected PostgreSQL schema has no migration-version table or `customer_rental_requests`, and divergent branches both define migration `0007` differently.
+- G3 Provision and validate a station-bound credential for the actual TS58 — **BLOCKED**; `JUICED_PAYMENT_DEVICE_TOKEN` does not prove a hashed `device_credentials` record or station identity; actual TS58 identity response has not been evidenced.
+- G4 Complete a controlled Stripe test-mode reader transaction — **BLOCKED** on G1–G3; FastAPI reads `STRIPE_SECRET_KEY`, `STRIPE_TERMINAL_LOCATION_ID`, and `STRIPE_WEBHOOK_SECRET`, which were not present in its direct service-key list (linked env groups remain unverified); no integrated reader/webhook test is evidenced.
+- G5 Verify the complete quote → rental → payment → webhook → durable rental state → dashboard path — **NOT STARTED** as an accepted end-to-end test; isolated PR CI does not establish this path against one deployed API/database/reader.
+- G6 Build, sign, verify provenance, and install the release APK under a managed TS58 kiosk profile — **IN PROGRESS**; PR #17 exact-head build check `52201843832` passed, but signing/provenance acceptance and managed TS58 installation are not evidenced.
+- G7 Install host backup scheduling and failure alerts, then complete a restore rehearsal — **BLOCKED**; no Render cron job exists in the inspected service inventory; PR #64 current-head backup tests passed, but PR #121 has no exact-head CI evidence and host schedule/alert/restore rehearsal remain outstanding.
+- G8 Complete first-location operations, support, inventory, and launch rehearsal — **IN PROGRESS**; runbooks PRs #14/#28 exist, but no coherent staging-to-operations rehearsal or launch acceptance is evidenced.
 
 ### Execution order and rules
 1. Finish the active customer checkout test chain A1–A2 first; do not start a duplicate Android checkout implementation.
@@ -1754,3 +1754,18 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** `backend/openapi.yaml`, `backend/tests/test_openapi_contract.py`, and `backend/tests/test_flow.py` on PR #122 branch; this canonical status file on main.
 - **Git commit / PR:** OpenAPI commit `f9fbba309f09ef5ae835f664f2011fe75be48e64`; contract-test commit `ed305e5a3627b2eb9d558c6929a3d3f75dbd5cba`; runtime-test/current PR #122 head `d141940c664713233467182f314fb970d8baa32f`; workflow `52221603467`; job `161488587797`; Issue #55 comment `8138659707`.
 - **Progress impact:** No weighted area or overall completion increase. C2 remains partial and PR #122 remains open/draft. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — release and deployment readiness audit (revision 089)
+
+- **Task IDs:** G1–G5 blocked with deployment/database/credential/payment evidence; G6 in progress; G7 blocked; G8 in progress but operational acceptance unverified. Related gates: B4/B5, C7, E6, E7, and hardware F7/F8 remain gated as previously recorded.
+- **Responsible area:** Cross-workstream release engineering; backend/database; payments; Android; operations; QA/security.
+- **Status:** Evidence-backed release audit completed and committed as `docs/RELEASE_READINESS_AUDIT_2026-12-28.md`. Release decision: NO-GO for production and no claim of unified staging acceptance.
+- **Completion evidence:** Read the canonical file at revision 088 before writing. Refreshed main and relevant PR heads. Inspected Render workspace services, service deployment metadata, service-level environment-variable key names (never values), PostgreSQL instance metadata, and read-only PostgreSQL schema metadata. Identified separate legacy SQLite `juiced-stripe-staging` and FastAPI `juiced-api-5pii` services; the FastAPI service's deployed commit `ee121d19b819c2352d4afaf14801af503cf6edc1` is behind its branch HEAD `bf53a11a48f09c5e5ddc5318f8232e5221ecef58`. Identified mismatched FastAPI Stripe environment names, unproven station credential, ambiguous database linkage, absent migration version table, missing `customer_rental_requests`, divergent migration 0007 definitions, and no Render cron job. Render's direct environment-key listing excludes environment-group variables; secret values were not accessed. PR #99/#103/#13/#94/#17 exact-head checks passed on their recorded SHAs; PR #64 current head `c3977dbebc2c103d11869982af772ca96dd4dd1c` has successful backup/restore runs `52221358356` and `52221349309`; no exact-head check was found for PR #121 current head `f4d898a066e2d27362c9a69598ed06ccfe2bb16a`.
+- **Tests performed:** Read-only repository/PR/branch/CI inspection; Render workspace/service/deployment inspection; read-only PostgreSQL `information_schema` queries. No application test suite was run as part of this audit.
+- **Test results:** Component CI successes are listed in the report; none establishes cross-service end-to-end staging acceptance. The Render API and worker deployments are marked live by Render, but the API deployment is behind its configured branch head. No test-mode reader transaction, signed webhook acceptance, or kiosk-to-dashboard end-to-end result was verified.
+- **Remaining dependencies:** Select one canonical FastAPI staging service and release branch; rebase/merge the dependency chain; confirm the exact database target and ownership; establish migration baseline/version tracking and resolve the 0007 collision; configure exact Stripe test-mode secret/location/webhook names; provision and verify station-bound credential; validate APK target/signature/provenance and TS58 install; run end-to-end test-mode acceptance; configure a Render Cron Job or approved external backup scheduler with tested alerts and synthetic restore; verify monitoring, rollback, database access controls, and operator readiness. Keep hardware dispatch disabled and production deployment blocked.
+- **Physical testing required:** No for this audit. No serial writes, hardware dispatch, battery release, live Stripe charge, production deployment, environment update, credential rotation, or database mutation occurred. Physical battery testing remains NO-GO.
+- **Files changed:** `docs/RELEASE_READINESS_AUDIT_2026-12-28.md`; `JUICED_PROJECT_STATUS.md`.
+- **Git commit / PR:** Audit report commit `803b4942ba4aa15ada8c0376feb138e72cb9438e` on main. Canonical status update is this revision 089.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1% provisional; this audit records blockers and evidence only.
