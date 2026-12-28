@@ -378,6 +378,50 @@ class OpenAPIContractTests(unittest.TestCase):
             False,
         )
 
+    def test_location_update_and_machine_assignment_contracts_match_handler(self):
+        schemas = self.document["components"]["schemas"]
+
+        location = self.paths["/api/v1/admin/locations/{id}/update"]["post"]
+        self.assertTrue(location["requestBody"]["required"])
+        self.assertEqual(
+            location["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/LocationUpdateRequest",
+        )
+        location_request = schemas["LocationUpdateRequest"]
+        self.assertEqual(set(location_request["required"]), {"name"})
+        self.assertEqual(location_request["properties"]["name"]["maxLength"], 120)
+        self.assertEqual(location_request["properties"]["timezone"]["maxLength"], 80)
+        self.assertEqual(location_request["properties"]["status"]["enum"], ["active", "inactive"])
+        self.assertEqual(
+            location["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/LocationUpdated",
+        )
+        self.assertTrue({"400", "404", "409"}.issubset(location["responses"]))
+        self.assertEqual(
+            set(schemas["LocationUpdated"]["required"]),
+            {"location_id", "name", "timezone", "status"},
+        )
+
+        machine = self.paths["/api/v1/admin/machines/{id}/assign"]["post"]
+        self.assertFalse(machine["requestBody"]["required"])
+        self.assertEqual(
+            machine["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/MachineAssignRequest",
+        )
+        self.assertEqual(
+            schemas["MachineAssignRequest"]["properties"]["location_id"]["type"],
+            ["string", "null"],
+        )
+        self.assertEqual(
+            machine["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/MachineAssigned",
+        )
+        self.assertIn("404", machine["responses"])
+        self.assertEqual(
+            set(schemas["MachineAssigned"]["required"]),
+            {"machine_id", "location_id"},
+        )
+
     def test_customer_rental_contract_preserves_idempotency_and_placeholders(self):
         rental_create = self.paths["/api/v1/rentals"]["post"]
         headers = {p["name"]: p for p in rental_create.get("parameters", []) if p.get("in") == "header"}
