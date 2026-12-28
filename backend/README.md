@@ -33,7 +33,7 @@ The backend currently uses the Python standard library for its core runtime. The
 
 ## Owner report date-range semantics
 
-For `GET /api/v1/admin/reports?start=...&end=...`, the interval is start-inclusive and end-exclusive:
+For `GET /api/v1/admin/reports?start=...&end=...`, both bounds must be offset-aware ISO 8601 timestamps. The API normalizes them to UTC before comparing stored timestamps. The interval is start-inclusive and end-exclusive; a missing timezone, unpaired bound, or end not later than start returns HTTP 400:
 
 - `totals`, `locations`, and `rental_status` describe rentals whose `created_at` falls in the requested interval. The location join keeps locations with zero matching rentals visible.
 - `campaigns` counts impression/click events whose `ad_events.occurred_at` falls in the same interval. Campaigns with no matching events remain present with zero counts.
