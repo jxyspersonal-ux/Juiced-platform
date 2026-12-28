@@ -101,7 +101,7 @@ class CustomerRentalFlowTest {
             assertEquals("POST", createRequest?.method)
             assertEquals("/api/v1/device/rentals", createRequest?.path)
             val createBody = createRequest!!.body.readUtf8()
-            assertEquals("60_minutes", JSONObject(createBody).getString("plan_id"))
+            assertEquals("1_hour", JSONObject(createBody).getString("plan_id"))
             assertFalse("Client must not submit its own price", createBody.contains("amount_minor"))
             assertNotNull("A station-scoped idempotency key is required", createRequest.getHeader("Idempotency-Key"))
             onActivity(scenario) { activity ->
@@ -194,8 +194,8 @@ class CustomerRentalFlowTest {
 
     private fun catalogJson() = """{"plans":[
         {"plan_id":"30_minutes","label":"30 Minutes","amount_minor":600,"duration_minutes":30},
-        {"plan_id":"60_minutes","label":"1 Hour","amount_minor":900,"duration_minutes":60},
-        {"plan_id":"120_minutes","label":"2 Hours","amount_minor":1500,"duration_minutes":120}
+        {"plan_id":"60_minutes","label":"1 hour","amount_minor":900,"duration_minutes":60},
+        {"plan_id":"120_minutes","label":"2 hours","amount_minor":1500,"duration_minutes":120}
     ],"currency":"usd"}"""
 
     private fun jsonResponse(status: Int, body: String) = MockResponse()
