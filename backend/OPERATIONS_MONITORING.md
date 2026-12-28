@@ -47,9 +47,9 @@ Low-volume deployments need minimum request counts to avoid noisy percentage ale
 ## Known observability gaps
 
 - Request correlation and sanitized request-completion logging are implemented in the API middleware; tests must assert that query values and client-supplied request IDs never appear in logs.
-- Station heartbeat age exists, but an operator-facing alert delivery path is not yet implemented.
+- The authenticated `/api/v1/admin/operations/status` endpoint now reports aggregate heartbeat health and aged payment/dispense mismatches using configurable thresholds. It is a read-only snapshot, not an alert-delivery service.
 - Stripe event receipt is persisted, but durable processing outcome, retry count, completion time, and normalized failure reason are not yet fully modeled. Do not alert on receipt as if it means successful processing.
-- Rental states already distinguish payment/dispense mismatches. Alerting needs a measured age/queue view and operator workflow.
+- External monitoring/alert delivery and durable webhook processing outcomes remain outstanding.
 - External monitoring/alert delivery should be an optional adapter with bounded timeouts. It must not make outbound network calls when disabled.
 
 ## Required safety behavior
@@ -58,3 +58,16 @@ Low-volume deployments need minimum request counts to avoid noisy percentage ale
 - Do not auto-retry an uncertain physical dispense.
 - Do not expose credentials, raw customer identifiers, or payment secrets in dashboards or logs.
 - No hard-coded secrets, production deployment, or live payment activity.
+
+
+## Read-only operator status snapshot
+
+The authenticated `GET /api/v1/admin/operations/status` endpoint provides a compact aggregate snapshot:
+
+- API responding and database connected (the route itself requires a working database session).
+- Registered station counts split into online, late, stale, and never-seen using the configured heartbeat timeout.
+- Aged rentals in explicit payment/dispense mismatch states.
+- Alert codes and severity labels derived from those counts.
+- An explicit `physical_station_health_verified: false` field so API/heartbeat status is not misrepresented as physical controller health.
+
+Thresholds are configurable through `JUICED_HEARTBEAT_TIMEOUT_SECONDS`, `JUICED_STALE_HEARTBEAT_MULTIPLIER`, and `JUICED_UNRESOLVED_RENTAL_ALERT_SECONDS`. Values are bounded in the API. The endpoint does not expose station identifiers, names, customer data, payment IDs, or raw errors. It does not poll a station, mutate records, send external alerts, or dispatch hardware commands. External alert delivery and durable Stripe webhook processing outcomes remain separate work.
