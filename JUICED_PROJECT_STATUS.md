@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 049  
-**Last updated:** 2026-12-28 03:45:24 UTC
+**Status revision:** 058  
+**Last updated:** 2026-12-28 03:48 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -900,3 +900,167 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only.
 - **Git commit / PR:** Existing PR #117; exact-head workflow `52219036347`; canonical status update on `main`, revision 049.
 - **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; CI success on an open PR is not merged release verification.
+
+
+## Session record — PR #119 exact-head Android UI CI failure diagnosis (revision 050)
+
+- **Task:** Diagnose the customer rental catalog/checkout instrumentation workflow failure on the exact PR head.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** CI failure root cause identified and reported to the existing PR owner; no duplicate implementation created.
+- **Completion evidence:** PR #119 remains at head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6`. Workflow `52218635852` completed with failure in `Run Android emulator smoke test`; APK build, TS58 native ABI check, TS58 protocol unit tests, and artifact upload succeeded. Downloaded job logs and traced all six `CustomerRentalUiTest` setup failures to `CustomerRentalUiTest.kt:215`: `server.url("/")` is invoked inside `scenario.onActivity`, and MockWebServer's `url()` calls `getHostName()`/reverse DNS, triggering `NetworkOnMainThreadException` on the Android main thread. This occurs before the customer API requests, so it is a test harness/thread-affinity defect, not evidence of a JUICED API request failure. Also re-confirmed the success fixture selects the 2-hour/$9 plan but returns a mocked 600-minor-unit ($6) rental response.
+- **Tests performed:** Inspected exact-head Actions job and decoded logs, isolated stack trace to `MockWebServer.getHostName`, and re-read the instrumentation test and current activity flow. Posted review comment `8138260639`: https://github.com/jxyspersonal-ux/Juiced-platform/pull/119.
+- **Test results:** PR #119 run `52218635852`: FAILED on exact head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6`; all six customer UI tests fail during setup due to main-thread hostname resolution. APK build and TS58 protocol unit tests passed, but customer UI coverage is NOT verified. No CI pass claimed.
+- **Remaining dependencies:** Compute the MockWebServer HTTPS base URL outside `scenario.onActivity` on the instrumentation thread, then set the field inside the UI callback; fix the selected-plan mock response to 900 and assert `9.00` confirmation; rerun full instrumentation tests and inspect report.
+- **Physical testing required:** No. Disposable local HTTPS test only; no live Stripe, production API, physical TS58, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment ID `8138260639` on PR #119; canonical status update on `main`, revision 050.
+- **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; a failed instrumentation run does not satisfy Issue #62.
+
+
+## Session record — PR #119 Android customer checkout instrumentation failure diagnosis (revision 051)
+
+- **Task:** Diagnose the exact-head Android CI failure for the customer rental catalog/checkout instrumentation tests without duplicating the active implementation.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Failure isolated to test setup and reported on the existing PR #119; no source branch changes made in this review.
+- **Completion evidence:** Confirmed PR #119 exact head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6` and workflow `52218635852` completed with failure. The APK build, TS58 ABI check, protocol unit tests, and artifact upload succeeded. The instrumentation report recorded 32 tests: 26 passed and 6 failed. All six failures share `android.os.NetworkOnMainThreadException` at `CustomerRentalUiTest.kt:215`: `launchAndVerifyStation()` calls `MockWebServer.url("/")` from inside `ActivityScenario.onActivity`; MockWebServer performs hostname resolution on the Android UI thread. Posted review comment `8138259578` requesting URL construction off the UI thread / a literal localhost URL. The earlier $9.00 selected-plan fixture mismatch was also preserved in that review.
+- **Tests performed:** Inspected exact-head workflow summary, every job step, decoded job logs, and failure stack traces; verified the shared failure origin and exact affected tests.
+- **Test results:** PR #119 run `52218635852`: FAILED on exact head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6`; 26/32 instrumentation tests passed, 6 failed due to the shared UI-thread hostname lookup. This is a test fixture defect, not evidence of a production API failure. PR #117 run `52219036347` passed all backend tests, real HTTP station API smoke, container build, and Compose checks on exact head `2f1f001bef5729dad4d9b6926f87d0e089912a13`.
+- **Remaining dependencies:** PR #119 owner must move MockWebServer URL/hostname resolution off the main thread, correct the selected-plan confirmation fixture to `amount_minor: 900`, assert the $9.00 confirmation, and rerun Android CI on the new exact head. Do not count PR #119 complete until the full instrumentation workflow passes.
+- **Physical testing required:** No for this test-fixture diagnosis. No live Stripe request/charge, production deployment, credential provisioning, Bluetooth scan, UART access, serial write, hardware dispatch, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment `8138259578` on existing PR #119; canonical status update on `main`, revision 051.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; an open PR with failed exact-head CI is not verified completion. Physical acceptance remains 0%.
+
+
+## Session record — PR #64 restore failure-path and no-clobber review (revision 52)
+
+- **Task:** Continue independent acceptance review of the SQLite backup/restore implementation against Issue #51.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Review completed; two additional restore-safety gaps reported on the existing PR. No duplicate implementation branch or runtime code change created.
+- **Completion evidence:** Refreshed PR #64 current head `53b2ead31543a69bb07b2c3cb6ddc3c51378758c` and inspected `backend/backup.py`, `backend/tests/test_backup.py`, the runbook, and the exact-head workflow. Existing CI run `52218480408` passed, and earlier review fixes now validate backup manifests, constrain retention to tool-owned names, and clean up failed backup-copy temporary files. Two restore-path gaps remain: target publication uses an existence precheck followed by `os.replace`, which can overwrite a target created in the race window; and a failure during the restore-side `src.backup(out)` phase closes connections but can leave the temporary restore database behind.
+- **Tests performed:** Read-only review of current PR source/tests/docs and exact-head workflow; posted focused PR comment `8138263258` requesting atomic no-clobber publication and cleanup coverage for failed restore-side online copies.
+- **Test results:** Exact-head workflow `52218480408` succeeded on `53b2ead31543a69bb07b2c3cb6ddc3c51378758c`. The two newly identified restore paths are not covered by that run; no new tests were executed by this review.
+- **Remaining dependencies:** Use an atomic create-if-absent publication primitive and deterministic race test; wrap restore copy/validation/publication in cleanup scope and inject a failing source backup; rerun backup/restore CI on the updated exact head. Issue #51 also remains open until the selected host's backup schedule and failure-notification path are configured and tested. Keep PR #64 draft pending these gates.
+- **Physical testing required:** No. Disposable SQLite backup/restore tests only; no production restore, payment, deployment, hardware, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment `8138263258` on PR #64; canonical status update on `main`, revision 52.
+- **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; an open PR and passing existing CI do not establish recovery acceptance.
+
+
+## Session record — PR #64 atomic restore no-clobber publication (revision 053)
+
+- **Task:** Close the restore-target time-of-check/time-of-use overwrite race in the existing SQLite backup/restore PR.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Implementation and deterministic regression test committed to the existing PR branch; exact-head CI queued.
+- **Completion evidence:** Re-fetched canonical status revision 052, confirmed PR #64 still targeted `main` from `ops/sqlite-backup-restore-v2` at prior head `53b2ead31543a69bb07b2c3cb6ddc3c51378758c`, then committed to that branch. Restore publication now uses same-directory `os.link(temp, target)`, which atomically creates the target only if absent. It cannot overwrite a target created after the initial existence check. No unsafe replace fallback is used; unsupported hard-link filesystems fail closed. Added a deterministic test that creates a competing destination immediately before `os.link`, verifies `FileExistsError`, preserves the competing file bytes, and confirms temporary restore cleanup.
+- **Tests performed:** Reviewed the exact current PR branch source and test file; fetched the updated PR head and exact-head workflow run records; posted implementation summary on PR #64.
+- **Test results:** No pass claimed yet. SQLite backup/restore workflow runs `52219261176` (implementation commit `05281c46e46219233786f6479277c5a0e1764b88`) and `52219264882` (test commit/current PR head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`) were queued at the time of this status update.
+- **Remaining dependencies:** Await and inspect exact-head run `52219264882`; verify all steps and regression test. Issue #51 scheduler cadence and operator failure-alert path remain a deployment prerequisite and must be addressed/documented separately. PR #64 remains open/draft; review and base/merge readiness remain pending.
+- **Physical testing required:** No. Disposable SQLite restore race test only. No production database restore, payment, hardware, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/backup.py`, `backend/tests/test_backup.py` on PR #64 branch; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Implementation commit `05281c46e46219233786f6479277c5a0e1764b88`; test commit `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`; PR #64. PR comment ID `8138269268`.
+- **Progress impact:** No weighted area or overall completion increase pending exact-head CI and review. Official overall remains 60.1%.
+
+
+## Session record — PR #64 follow-up review of concurrent restore fix (revision 54)
+
+- **Task:** Re-review PR #64 after the author pushed a fix for the restore publication race.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** One of two previously reported restore findings is fixed in the new head; one cleanup gap remains and has been reported.
+- **Completion evidence:** Refreshed PR #64 and reviewed new head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`. The implementation now publishes with same-filesystem `os.link()` and includes a deterministic test that creates the target immediately before publication, verifying the existing bytes are preserved. The restore-side `src.backup(out)` still runs before the cleanup `except`; an injected copy failure can leave the `*.restore-tmp` file even though connections are closed. Posted follow-up review comment `8138269947` requesting a failing-source test and one cleanup scope.
+- **Tests performed:** Read-only review of updated `backend/backup.py` and `backend/tests/test_backup.py`; queried exact-head workflow `52219267625`.
+- **Test results:** Exact-head workflow `52219267625` is in progress on `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`; no pass is claimed. The new race test is present in source but remains pending CI. No local tests were executed.
+- **Remaining dependencies:** Cover restore-side online-copy failure cleanup with deterministic failure injection, rerun CI on the resulting exact head, and complete Issue #51 scheduler/failure-alert configuration and rehearsal. Keep PR #64 draft until acceptance is complete.
+- **Physical testing required:** No. Disposable SQLite tests only; no production restore, payments, deployment, hardware, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment `8138269947` on PR #64; canonical status update on `main`, revision 54.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; CI is pending and recovery acceptance is incomplete.
+
+
+## Session record — atomic no-clobber SQLite restore publication (revision 053)
+
+- **Task:** Close the concurrent-target overwrite race identified during review of PR #64 / Issue #51.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Implemented in a separate draft follow-up PR stacked on PR #64; exact-head CI has not yet appeared and no test pass is claimed.
+- **Completion evidence:** Re-read PR #64's current backend/backup.py and backend/tests/test_backup.py. Replaced the final os.replace(temp, target) publication with os.link(temp, target) followed by removal of the temporary link. The temporary file is created in target.parent, so publication uses the same filesystem and atomically fails with FileExistsError if another process creates the destination first. Added a deterministic regression test that creates a competing destination immediately before the link operation, then asserts the competing file bytes are preserved and the restore temporary file is removed.
+- **Tests performed:** Reviewed source and regression-test changes on branch fix/sqlite-restore-atomic-no-clobber; opened draft PR #121. Queried Actions for exact head f4d898a066e2d27362c9a69598ed06ccfe2bb16a; no workflow run was returned at the time of this status update.
+- **Test results:** No local test execution or CI pass is claimed. Await the SQLite backup/restore workflow on the exact PR #121 head and inspect its job result.
+- **Remaining dependencies:** Exact-head CI; review portability/permissions behavior for hard-link publication on the selected deployment filesystem; merge only after PR #64 dependency and review gates are satisfied. Keep PR #121 draft.
+- **Physical testing required:** No. Disposable SQLite fixtures only; no production restore, live database replacement, payments, deployment, hardware, serial writes, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** backend/backup.py, backend/tests/test_backup.py on fix/sqlite-restore-atomic-no-clobber; JUICED_PROJECT_STATUS.md on main.
+- **Git commit / PR:** PR #121 https://github.com/jxyspersonal-ux/Juiced-platform/pull/121; head f4d898a066e2d27362c9a69598ed06ccfe2bb16a; canonical status update on main, revision 053.
+- **Progress impact:** No weighted completion increase pending exact-head CI, review, and Issue #51 operational scheduling/alert gates. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — PR #64 exact-head restore-race CI confirmation (revision 54)
+
+- **Task:** Confirm exact-head CI after PR #64 added atomic no-clobber restore publication and its race regression test.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Exact-head backup/restore CI passed; PR remains open/draft with one restore-copy cleanup gap outstanding.
+- **Completion evidence:** Re-fetched PR #64 and confirmed head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`. The new `os.link()` create-if-absent publication and deterministic race test are present. Workflow `52219267625` is tied to this exact SHA and completed successfully; job `backup-restore` and its test step both succeeded. The author acknowledged the remaining restore-side copy failure cleanup finding in comment `8138272151`; the current source still opens the restore temp file and calls `src.backup(out)` before entering the later cleanup `except`.
+- **Tests performed:** Fetched exact-head workflow and all job steps; reviewed updated PR source/test and latest author response.
+- **Test results:** Exact-head workflow `52219267625`: SUCCESS on `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`. The workflow does not cover restore-side online-copy failure cleanup. No local tests executed.
+- **Remaining dependencies:** Add a failure-injection test for restore-side `src.backup(out)` and ensure the temporary restore database is removed on failure; rerun CI on the resulting exact head. Issue #51 still requires the selected host's backup cadence and failure-notification path to be configured and tested. Keep PR #64 draft pending all acceptance gates.
+- **Physical testing required:** No. Disposable SQLite tests only; no production restore, payments, deployment, hardware, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Existing PR #64; exact-head workflow `52219267625`; canonical status update on `main`, revision 54.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; a CI pass does not cover the remaining restore failure path or host-level backup operations.
+
+
+## Session record — PR #64 exact-head restore race CI passed (revision 055)
+
+- **Task:** Verify the atomic no-clobber restore publication fix and deterministic concurrent-target regression test.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Completed code change and exact-head automated verification; PR remains open/draft pending separate operational acceptance.
+- **Completion evidence:** Re-fetched canonical status revision 054 after a 409 conflict, preserving the intervening update. Confirmed PR #64 current head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`. Restore now uses same-directory atomic `os.link(temp, target)` create-if-absent publication; there is no overwrite fallback. The new deterministic regression creates a competing target immediately before publication and verifies the competing bytes remain intact and the temporary restore file is cleaned.
+- **Tests performed:** Queried exact-head workflow run `52219264882` and all job steps; also checked implementation commit run `52219261176`; reviewed final PR head and source.
+- **Test results:** Both workflows succeeded. Current PR-head run `52219264882` passed the backup/restore rehearsal test step on `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`. Implementation-only run `52219261176` also passed on `05281c46e46219233786f6479277c5a0e1764b88`. Automated CI evidence only; no production restore was performed.
+- **Remaining dependencies:** Issue #51 still requires an explicit backup cadence and operator failure-notification/monitoring contract for the selected deployment host. Existing review notes ask for either a concrete configured scheduler/alert path or an explicit deployment prerequisite that remains open until tested. PR #64 remains open/draft and requires final review/base/merge readiness.
+- **Physical testing required:** No. Disposable SQLite backup/restore automation only. No live database restore, payments, hardware, serial writes, battery release, or deployment. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/backup.py` and `backend/tests/test_backup.py` on PR #64 branch; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Implementation `05281c46e46219233786f6479277c5a0e1764b88`; test/current head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`; PR #64. CI runs `52219261176` and `52219264882`. Verification comment ID `8138269268`.
+- **Progress impact:** No weighted area or overall percentage increase. This closes one code-level acceptance defect, but PR remains unmerged and the scheduler/alert prerequisite is unresolved. Official overall remains 60.1%.
+
+
+## Session record — PR #122 OpenAPI contract assertion review (revision 056)
+
+- **Task:** Independently review the new OpenAPI route/security conformance tests against the PR's stated acceptance claims.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** Review finding posted on the existing draft PR; no duplicate branch or runtime code change created.
+- **Completion evidence:** Inspected the complete `backend/tests/test_openapi_contract.py`, `backend/openapi.yaml`, `backend/app.py`, and workflow definition on branch `test/openapi-route-contract-conformance`. The test suite currently has four test methods: implemented/documented route inventory in both directions, AdminBearer placement, and generic Error schema shape. The PR description additionally claims validation of required path parameters, response status-code shape, the customer rental `Idempotency-Key` header, and payment/return placeholder response semantics, but no assertions for those properties are present in the inspected test file.
+- **Tests performed:** Read-only source and test inspection. No local test execution or CI pass claimed; the PR head SHA/workflow result was not available from the branch/file inspection performed in this session.
+- **Test results:** No test result claimed. Posted review comment `8138287916` requesting assertions for the claimed contract properties or correction of the PR description.
+- **Remaining dependencies:** PR owner should add focused tests for templated path parameters, response status-code shapes, idempotency header contract, and placeholder status codes, or narrow the stated validation scope; then run backend CI on the exact PR head.
+- **Physical testing required:** No. Documentation/test-only review; no payments, deployment, serial access, hardware dispatch, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment `8138287916` on PR #122; canonical status update on `main`.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; contract coverage claims are not considered verified until assertions and exact-head CI are present.
+
+## Session record — first OpenAPI route/auth conformance slice (revision 057)
+
+- **Task:** Start Issue #55 by enforcing route-to-OpenAPI parity and security declaration checks for the legacy hand-written HTTP handler.
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** First implementation slice complete and exact-head CI passed; draft PR remains open. Issue #55 is intentionally not closed because request/response schema conformance and representative response-shape assertions remain.
+- **Completion evidence:** Confirmed Issue #55 was open, unassigned, and had no matching active PR before starting. Created branch `test/openapi-contract-conformance` from `main` and draft PR #122. Added an AST-derived inventory test for the GET/POST handler's literal path guards, comparing implemented API operations with OpenAPI operations in both directions. Added checks that admin operations declare the AdminBearer scheme, public API operations do not inherit admin authentication, all path parameters are declared and required, every operation documents three-digit response codes, customer rental creation requires Idempotency-Key and documents 200/201/409, and payment/return placeholders remain explicitly 501/409. Added missing OpenAPI operations for battery-health, creative upload, and pricing update/delete. Added a backend CI workflow running existing regression tests and the new contract suite.
+- **Tests performed:** Exact PR head `cda99e7071db6da397493a755e46775a80c95be5`; workflow run `52219376127`; reviewed complete job steps.
+- **Test results:** Backend regression and OpenAPI contract test step passed; PyYAML install passed; full workflow completed SUCCESS on exact PR head. This validates the contract-test slice and existing backend regression suite on the PR branch, not merged-main deployment behavior.
+- **Remaining dependencies:** Complete request-body schema conformance (including quote, rental, and development webhook fields), representative JSON response schemas and observed status assertions for pricing, quote, rental, payment placeholder, kiosk ads, admin overview, inventory, and errors. Review the AST route extractor against future handler syntax changes and ensure new route guard patterns remain covered. Keep Issue #55 open until all acceptance criteria pass.
+- **Physical testing required:** No. Documentation and tests only. No payment, credential, staging/production, UART, serial write, hardware dispatch, or battery action occurred. Physical battery testing remains NO-GO.
+- **Files changed:** `.github/workflows/backend-tests.yml`, `backend/openapi.yaml`, and `backend/tests/test_openapi_contract.py` on branch `test/openapi-contract-conformance`; this canonical status file on `main`.
+- **Git commit / PR:** PR #122, head `cda99e7071db6da397493a755e46775a80c95be5`; CI run `52219376127`; issue progress comment `8138293943`.
+- **Progress impact:** No weighted area or overall completion increase. The contract suite is a first verification slice on an open draft PR; overall remains 60.1%. Physical acceptance remains 0%.
+
+
+## Session record — PR #64 restore-copy failure cleanup hardening (revision 058)
+
+- **Task:** Ensure a failed SQLite restore copy cannot leave a partial temporary database behind.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Implementation and failure-injection regression test committed to existing PR #64 branch; exact-head CI queued.
+- **Completion evidence:** Re-fetched canonical revision 057 before updating. Re-reviewed PR #64's follow-up review comments and exact current branch. Moved restore source opening, destination connection, online backup/commit, connection closing, verification, and atomic create-if-absent publication under a single outer exception cleanup scope. Added a restore-specific injected source failure while keeping the destination SQLite connection real; the test asserts no published target and no `*.restore-tmp` remains. Existing no-clobber `os.link` behavior is preserved.
+- **Tests performed:** Reviewed the current PR source and test diff; fetched PR head and exact-head Actions run `52219480247`.
+- **Test results:** Run `52219480247` is queued on current PR head `16075c0e322b3410d14252642b8b0fb39e928234`; no pass claimed yet. Prior no-clobber race workflow `52219264882` passed on previous head `f9bf3dd7b3284dce6f4f0859e3ab70e949dd76d3`, but does not cover this newly added restore-copy failure test.
+- **Remaining dependencies:** Await exact-head run `52219480247` and inspect all steps. Confirm documentation/scheduler CI for README commit `32fc957e5ccc7f51783881a888de27cf1f2bf0f0`. Issue #51 still requires host-specific timer installation, successful scheduled backup, tested failure alert, and restore rehearsal; documentation alone does not satisfy deployment acceptance.
+- **Physical testing required:** No. Disposable SQLite failure injection only. No live database restore, payment, hardware, serial, battery release, or deployment. Physical battery testing remains NO-GO.
+- **Files changed:** `backend/backup.py`, `backend/tests/test_backup.py` on PR #64 branch; `JUICED_PROJECT_STATUS.md` on `main`.
+- **Git commit / PR:** Implementation `55e5f1066dcaddbcb5ca9cc8ee1be9b13b4f3305`; test/current head `16075c0e322b3410d14252642b8b0fb39e928234`; PR #64. Review response comment ID `8138304798`.
+- **Progress impact:** No weighted area or overall completion increase pending exact-head CI and operational acceptance. Official overall remains 60.1%.
