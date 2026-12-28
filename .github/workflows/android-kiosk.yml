@@ -2,7 +2,7 @@ name: Android kiosk build
 # CI validates the Android 10 / armeabi-v7a payment companion.
 on:
   push:
-    branches: [main, work/ts58-independent-hardware-probe]
+    branches: [main]
     paths:
       - "android-kiosk/**"
       - ".github/workflows/android-kiosk.yml"
@@ -24,6 +24,9 @@ permissions:
 
 jobs:
   build:
+    # PR #3 is the integration-to-main view of the shared TS58 branch.
+    # Skip the stacked PR #2 view to avoid running the same emulator suite twice.
+    if: github.event_name != 'pull_request' || github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
