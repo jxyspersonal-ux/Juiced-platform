@@ -86,8 +86,11 @@ class CustomerRentalFlowTest {
                 val spinner = findSpinner(activity)
                 assertEquals(3, spinner.adapter.count)
                 assertTrue(spinner.adapter.getItem(0).toString().contains("$6.00"))
+                assertTrue(spinner.adapter.getItem(0).toString().contains("30 minutes"))
                 assertTrue(spinner.adapter.getItem(1).toString().contains("$9.00"))
+                assertTrue(spinner.adapter.getItem(1).toString().contains("60 minutes"))
                 assertTrue(spinner.adapter.getItem(2).toString().contains("$15.00"))
+                assertTrue(spinner.adapter.getItem(2).toString().contains("120 minutes"))
                 spinner.setSelection(1)
                 val create = findButton(activity, "CREATE CUSTOMER RENTAL")
                 create.performClick()
@@ -113,9 +116,13 @@ class CustomerRentalFlowTest {
     fun emptyMalformedAndUnavailableCatalogsShowSafeCustomerStates() {
         val scenario = launchVerifiedActivity()
         try {
+            onActivity(scenario) {
+                assertFalse(findButton(it, "CREATE CUSTOMER RENTAL").isEnabled)
+                findButton(it, "LOAD CUSTOMER RENTAL PRICES").performClick()
+            }
             server.enqueue(jsonResponse(200, """{"plans":[]}"""))
-            onActivity(scenario) { findButton(it, "LOAD CUSTOMER RENTAL PRICES").performClick() }
             waitForStatus(scenario, "server returned no usable rental plans")
+            onActivity(scenario) { assertFalse(findButton(it, "CREATE CUSTOMER RENTAL").isEnabled) }
             server.takeRequest(5, TimeUnit.SECONDS)
 
             server.enqueue(jsonResponse(200, """{"unexpected":true}"""))
