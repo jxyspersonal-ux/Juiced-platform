@@ -182,8 +182,11 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     m = c.execute("SELECT id,public_code,display_name,status FROM machines WHERE public_code=? AND status!='disabled'", (public_code,)).fetchone()
                     if not m: raise APIError(404, "Machine not found or disabled")
-                    prices = [rowdict(r) for r in c.execute("SELECT id,duration_minutes,amount_minor,currency,active FROM pricing_rules WHERE machine_id=? AND active=1 ORDER BY duration_minutes", (m["id"],))]
-                return self.send_json(200, {"machine":rowdict(m),"pricing":prices})
+                    prices = [rowdict(r) for r in c.execute("SELECT id,duration_minutes,amount_minor,currency,active FROM pricing_rules WHERE machine_id=? AND active=1 AND currency='USD' ORDER BY duration_minutes,id", (m["id"],))]
+                    durations = [r["duration_minutes"] for r in prices]
+                    if len(durations) != len(set(durations)):
+                        raise APIError(409, "Multiple active USD prices exist for one or more durations; an administrator must resolve the pricing conflict.")
+                return self.send_json(200, {"machine":rowdict(m),"pricing":prices,"currency":"USD"})
             if path == "/api/v1/kiosk/ads":
                 code=parse_qs(urlparse(self.path).query).get("machine",[""])[0].strip()
                 if not code: raise APIError(400,"machine is required")
