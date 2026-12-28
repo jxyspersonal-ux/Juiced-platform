@@ -42,6 +42,32 @@ class JuicedApi(
         })
     }
 
+    /** Public catalog; the server is the sole source of rental prices and durations. */
+    fun getRentalPlans(callback: (Result<JSONObject>) -> Unit) {
+        request("/api/v1/rental-plans", "GET", JSONObject()) { result ->
+            callback(result.map { it.body })
+        }
+    }
+
+    /** Create a rental using a server-defined plan; clients cannot submit a price. */
+    fun createCustomerRental(
+        rentalId: String,
+        planId: String,
+        slotNumber: Int? = null,
+        callback: (Result<JSONObject>) -> Unit
+    ) {
+        require(rentalId.matches(Regex("[A-Za-z0-9-]{8,80}"))) { "Invalid rental ID" }
+        require(planId.matches(Regex("[A-Za-z0-9_-]{3,40}"))) { "Invalid rental plan ID" }
+        require(slotNumber == null || slotNumber in 1..1000) { "Invalid slot number" }
+        val payload = JSONObject()
+            .put("id", rentalId)
+            .put("plan_id", planId)
+        slotNumber?.let { payload.put("slot_number", it) }
+        request("/api/v1/device/rentals", "POST", payload) { result ->
+            callback(result.map { it.body })
+        }
+    }
+
     fun createPaymentIntent(rentalId: String, callback: (Result<JSONObject>) -> Unit) {
         require(rentalId.matches(Regex("[A-Za-z0-9-]{8,80}"))) { "Invalid rental ID" }
         request("/api/v1/rentals/$rentalId/payment-intent", "POST", JSONObject()) { result ->
