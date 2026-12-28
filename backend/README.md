@@ -53,3 +53,10 @@ python -m pytest -q
 ```
 
 Docker Compose starts PostgreSQL and the API. For existing databases, apply the forward-only SQL migrations in numeric order, once each: `0002_vendor_dispense_fields.sql`, `0003_dispense_request_state.sql`, `0004_device_command_outbox.sql`, `0005_battery_inventory.sql`, `0006_device_credentials.sql`, then `0007_customer_rental_requests.sql`. Back up the database first, verify each migration completed before applying the next, and do not blindly rerun a migration after an interrupted attempt; inspect the resulting tables, indexes, and constraints and reconcile manually. Migration `0006` creates the station-bound credential table required by device authentication. Migration `0007` creates the durable station-scoped customer checkout idempotency table and unique `(station_did, idempotency_key)` constraint. Fresh databases initialized from the current SQLAlchemy metadata must be checked against the same schema before deployment. Admin and device bearer tokens must each be independently generated random values of at least 32 characters; do not reuse them. Production still requires TLS termination, managed secrets, proper admin identity/MFA/roles, monitoring, backup and restore drills, and physical station verification.
+
+
+## Runtime health checks
+
+- `GET /health` is a lightweight process liveness check. It does not prove that the database or a station is available.
+- `GET /ready` executes a read-only `SELECT 1` against the configured database. It returns `200` only when the database can be reached and queried; otherwise it returns a generic `503` without exposing connection details. It never creates tables, runs migrations, seeds data, or changes records.
+- Configure the hosting platform's liveness probe to use `/health` and its readiness/traffic-admission probe to use `/ready`. Station connectivity is reported separately and must not be inferred from either API endpoint.
