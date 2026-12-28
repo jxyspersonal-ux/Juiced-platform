@@ -129,3 +129,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Physical testing required:** No for this audit. Physical battery testing remains NO-GO.
 - **Files changed:** `JUICED_PROJECT_STATUS.md`.
 - **Commit / PR:** Revision 004 committed to `main`; verify the returned commit SHA and refresh the file after update.
+
+
+## Session record — synchronization refresh and duplicate-task audit (revision 005)
+
+- **Task:** Refresh canonical status and audit candidate work for duplication before opening another engineering task.
+- **Responsible area:** Project coordination / cross-workstream verification.
+- **Status:** Completed audit; no new implementation branch opened because reviewed candidates already have active PR coverage or require unresolved product/security prerequisites.
+- **Completion evidence:** Re-read the canonical status file from `main` immediately before this update (blob `045f4554b6ef817400a7ff24b24f3aea17ba7e49`, revision 004, official weighted completion 60.1% (provisional, weighted estimate)  ). Confirmed Issue #55 is already addressed by open PR #59 (OpenAPI route/security conformance workflow; its recorded current-head workflow runs succeeded). Confirmed Issue #19 is covered by open PR #90 (migration 0006/0007 upgrade instructions and read-only schema preflight). Confirmed Issue #45 has only a preview-only first slice in PR #78; full anonymization requires an approved retention policy and additional safeguards, so no mutation implementation was started. Confirmed PR #114's SQLite/TestClient thread-affinity failure already has a precise diagnosis comment on its conversation; do not post a duplicate or alter the owner's branch. Issue #49 remains dependent on station-authenticated event ingestion and campaign targeting data; PR #83 is design-only.
+- **Tests performed:** Refreshed repository metadata, canonical status, all open PRs/issues, current branch refs, PR #59/90/78 diffs, and current Actions runs for PR #107 and PR #114.
+- **Test results:** PR #107 current head `293a4287aced8521c3183581fd3884bc99a48db2`, run `52216827133`, attempt 3 remains in progress. PR #114 current head `4eac04e7d867026a17013c15d269e0133c2b0d77`, run `52217276268`, failed (61 passed, 1 failed); the known failing test is SQLite in-memory DB access across TestClient threads. PR #59 recorded current-head workflow `52198303837` succeeded. PR #108 Android CI passed on exact head `6dadd80f0063e7fa82c3e58365791842e1e8a0bb` in run `52216653134`.
+- **Remaining dependencies:** Await PR #107 CI completion; PR #114 owner must apply the existing test-fixture diagnosis and rerun CI. Do not duplicate #55/#19. Privacy anonymization needs approved policy and a separately reviewed implementation; ad analytics requires the approved station-auth integration and campaign-target contract. No newly audited task is safe to start without duplicating existing work or bypassing a prerequisite.
+- **Physical testing required:** No for this audit. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Commit / PR:** This revision 005 status update on `main`; verify the returned commit SHA and refresh the file after commit.
