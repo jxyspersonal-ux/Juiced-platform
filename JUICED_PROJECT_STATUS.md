@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 070  
-**Last updated:** 2026-12-28 03:55 UTC
+**Status revision:** 071  
+**Last updated:** 2026-12-28 03:56:09 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1153,8 +1153,8 @@ This is the task-level execution board requested by the project owner. Each majo
 - **NOT STARTED:** no verified implementation/acceptance evidence yet.
 
 ### EPIC A — Customer kiosk and Android experience
-- A1 Customer rental catalog and checkout instrumentation — **IN PROGRESS**; PR #119 base and stacked PR #124; exact-head Android CI for PR #124 still running at revision 064.
-- A2 Confirm the selected rental price in the actual confirmation status — **IN PROGRESS**; strengthened assertion in PR #124; exact-head workflow 52219886763 pending.
+- A1 Customer rental catalog and checkout instrumentation — **IN PROGRESS**; PR #119 base plus stacked PR #124; PR #119 exact-head run `52218635852` failed on superseded base head due to main-thread MockWebServer hostname lookup; PR #124 exact-head run `52219886763` is currently in progress on `34357dc3fa31ad9859a6d073427ec77de6bcc74e`.
+- A2 Confirm the selected rental price in the actual confirmation status — **IN PROGRESS**; PR #124 returns `amount_minor: 900` for the selected `2_hours` plan and asserts `9.00` specifically in the `Rental confirmed:` status TextView; exact-head run `52219886763` pending.
 - A3 Preserve checkout state during payment, retries, and app interruption — **IN PROGRESS**; existing work PRs #77/#86; verify the current integrated implementation and retry scenarios.
 - A4 Encrypt station credentials and test partial/corrupt Keystore state — **IN PROGRESS**; PR #116; exact-head CI must be checked before acceptance.
 - A5 Restrict physical Bluetooth discovery to Stripe Reader M2 and gate Terminal initialization — **IN PROGRESS**; PRs #111/#107; verify dependency order and exact-head CI.
@@ -1305,3 +1305,19 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session. No runtime PR files changed.
 - **Git commit / PR:** PR #122 head `c7727e1451753aef20024021e80e76aded0b3947`, workflow `52219682416`, review follow-up comment `8138455981`; PR #84 head `be1969bd3bec7088493ad69c2ddb4b4ee264806b`, workflow `52219822040`; parent PR #42 head `3d476e67cb66ed6d0bc78ec21c111bd6ce4da9f0`. Status commit pending GitHub confirmation.
 - **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; open PRs and static-only security tests do not constitute merged or browser-verified completion.
+
+
+## Session record — Android customer checkout assignment refresh (revision 071)
+
+- **Task IDs:** A1 (customer rental catalog and checkout instrumentation); A2 (selected rental price in confirmation).
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Existing PR chain reviewed; focused fixes are present in PR #124; exact-head Android CI remains in progress. No merge performed.
+- **Completion evidence:** Fetched the latest canonical status before work (revision 70) and refreshed PRs #119 and #124. PR #119 head is `0bd21321f0d5825c6b564727c7d81ba5efccdbb6`, based on `integration/pricing-webhook-safe` at `50af3b84bda224a9f2a83f879bf35660206f8e05`; its exact-head workflow `52218635852` failed because `MockWebServer.url()` performed hostname resolution inside `ActivityScenario.onActivity`. PR #124 is stacked directly on PR #119 at that exact base SHA and its current head is `34357dc3fa31ad9859a6d073427ec77de6bcc74e`. The follow-up moves URL resolution to the instrumentation thread and corrects the selected two-hour plan response to 900 minor units, asserting that the actual `Rental confirmed:` status contains `9.00`.
+- **Tests performed:** Fetched exact-head workflow summaries and job steps for PRs #119/#124; inspected PR #124 patch; confirmed its APK/TS58 ABI build and protocol unit test steps passed. Its Android emulator smoke test is still in progress; report upload has not started. Reviewed Issue #62 acceptance criteria.
+- **Test results:** PR #119 run `52218635852`: FAILED on exact head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6` (26/32 instrumentation tests passed; six shared setup failures). PR #124 run `52219886763`: IN PROGRESS on exact head `34357dc3fa31ad9859a6d073427ec77de6bcc74e`; build, ABI and protocol steps passed, emulator instrumentation pending. No current-head Android pass claimed.
+- **Dependency/overlap review:** PR #124 correctly depends on PR #119 and must not merge first. PR #77 is a parallel older customer checkout coverage branch against the same integration base; it changes `MainActivity.kt` and adds a separate `CustomerRentalCheckoutRecoveryTest`, with a successful historical exact-head workflow `52200921964` on `586affacf8b52fd2d198f0cbe7ebc905ad170f78`. PR #77 is not the base of #119/#124; its overlapping coverage and MainActivity changes must be reconciled by the maintainer before merge to avoid duplicate/conflicting customer checkout tests. PR #85 also targets the integration branch and remains a separate kiosk-shell dependency. No assignees are visible on #119/#124; private ChatGPT work ownership cannot be inspected.
+- **Remaining dependencies:** Await run `52219886763` completion and inspect the full instrumentation result/report. If green, review PR #119/#124 together with PR #77 and PR #85 on the current integration base; merge only after the maintainer resolves overlap and confirms the required base/dependency order. Keep Issue #62 open until accepted/integrated. Do not count the older PR #77 run as evidence for the current PR #119/#124 heads.
+- **Physical testing required:** No for disposable local HTTPS instrumentation. No live Stripe, production deployment, real station credential, UART, serial writes, hardware dispatch, or battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only in this status update; Android test source remains on PR #124 branch.
+- **Git commit / PR:** Existing PRs #119 and #124; exact-head runs `52218635852` and `52219886763`; canonical status commit recorded after GitHub confirms the update.
+- **Progress impact:** No weighted area or overall completion increase. Official overall remains 60.1%; PR #124 is open and exact-head CI is unfinished.
