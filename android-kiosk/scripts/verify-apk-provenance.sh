@@ -56,7 +56,7 @@ CERT_SHA256="$(sed -n 's/.*certificate SHA-256 digest: *//p' <<< "$SIGNATURE_REP
 }
 
 APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
-COMMIT_SHA="${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}"
+BUILD_COMMIT_SHA="${JUICED_BUILD_COMMIT:-${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}}"\nPR_HEAD_COMMIT_SHA="${JUICED_PR_HEAD_COMMIT:-not_pull_request}"\nPR_BASE_COMMIT_SHA="${JUICED_PR_BASE_COMMIT:-not_pull_request}"\nEVENT_NAME="${JUICED_EVENT_NAME:-${GITHUB_EVENT_NAME:-unknown}}"
 WORKFLOW_URL=""
 if [[ -n "${GITHUB_SERVER_URL:-}" && -n "${GITHUB_REPOSITORY:-}" && -n "${GITHUB_RUN_ID:-}" ]]; then
   WORKFLOW_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
