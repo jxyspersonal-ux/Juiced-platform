@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 064  
-**Last updated:** 2026-12-28 03:51 UTC
+**Status revision:** 065  
+**Last updated:** 2026-12-28 03:52 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -1138,3 +1138,109 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `android-kiosk/app/src/androidTest/java/com/juiced/payments/CustomerRentalUiTest.kt` on branch `fix/android-customer-rental-ui-threading-and-price-fixture`; canonical status file on `main`.
 - **Git commit / PR:** Commit `34357dc3fa31ad9859a6d073427ec77de6bcc74e`; draft PR #124 https://github.com/jxyspersonal-ux/Juiced-platform/pull/124, base PR #119; workflow `52219886763`.
 - **Progress impact:** No weighted completion increase pending exact-head Android CI and integration review. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## JUICED execution breakdown — seven major work packages (revision 065)
+
+This is the task-level execution board requested by the project owner. Each major package is an epic; each numbered item is a small, independently verifiable deliverable. Update the individual item only when its evidence changes. A passing CI run on an open PR is labelled **VERIFIED IN OPEN PR**, not complete. A task is **COMPLETE** only after its acceptance criteria are met and the work is integrated into main. The 60.1% weighted project estimate above remains the only official overall percentage.
+
+### Status legend
+- **COMPLETE:** merged/integrated and acceptance evidence recorded.
+- **VERIFIED IN OPEN PR:** exact-head test passed, but PR is not merged.
+- **IN PROGRESS:** implementation or verification is underway.
+- **BLOCKED:** waiting on supplier, credentials, configuration, approval, or prerequisite.
+- **NOT STARTED:** no verified implementation/acceptance evidence yet.
+
+### EPIC A — Customer kiosk and Android experience
+- A1 Customer rental catalog and checkout instrumentation — **IN PROGRESS**; PR #119 base and stacked PR #124; exact-head Android CI for PR #124 still running at revision 064.
+- A2 Confirm the selected rental price in the actual confirmation status — **IN PROGRESS**; strengthened assertion in PR #124; exact-head workflow 52219886763 pending.
+- A3 Preserve checkout state during payment, retries, and app interruption — **IN PROGRESS**; existing work PRs #77/#86; verify the current integrated implementation and retry scenarios.
+- A4 Encrypt station credentials and test partial/corrupt Keystore state — **IN PROGRESS**; PR #116; exact-head CI must be checked before acceptance.
+- A5 Restrict physical Bluetooth discovery to Stripe Reader M2 and gate Terminal initialization — **IN PROGRESS**; PRs #111/#107; verify dependency order and exact-head CI.
+- A6 Pin the TS58 API target and verify APK provenance — **VERIFIED IN OPEN PR** for the PR #108 CI evidence; PRs #102/#108 remain to be reconciled, and production signing/managed deployment PR #17 remains outstanding.
+- A7 Verify accessibility, zoom, keyboard navigation, and screen-reader behavior — **IN PROGRESS**; PR #65; complete device/emulator acceptance.
+- A8 Complete a customer-facing kiosk acceptance run from catalog through confirmation — **NOT STARTED**; depends on A1–A7 and the staging/payment work in Epic B.
+
+### EPIC B — Rental lifecycle and Stripe payments
+- B1 Establish one server-authoritative price catalogue and rental-duration calculation — **IN PROGRESS**; existing PRs #11/#13; verify current FastAPI and Android parity.
+- B2 Align station identity, station credentials, and payment-device tokens — **IN PROGRESS**; PRs #87/#92/#99 and Issue #23; never treat a payment-device token as station identity.
+- B3 Complete station-bound Stripe Terminal integration in the active FastAPI service — **IN PROGRESS**; PRs #99/#103 and open porting issue; verify one coherent service path.
+- B4 Configure Stripe Terminal test mode, reader location, and test credentials — **BLOCKED**; requires approved staging configuration and owner-provided credentials; no live charges.
+- B5 Verify webhook signature, event correlation, duplicate delivery, and recovery — **IN PROGRESS**; PRs #7/#12 and #100/#103; complete end-to-end test-mode evidence.
+- B6 Prove quote/rental/payment idempotency across rapid taps, retries, concurrency, and restart — **IN PROGRESS**; PRs #25/#27/#86/#117; check exact-head CI and migration/runtime parity.
+- B7 Reconcile actual Stripe fees and venue commissions in owner reporting — **IN PROGRESS**; PR #76 and Issue #18; use actual BalanceTransaction fee evidence, not estimated fees.
+- B8 Implement an immutable, idempotent refund/dispute/reversal adjustment ledger — **IN PROGRESS**; PR #97 and Issue #95; migration and accounting acceptance remain.
+
+### EPIC C — Backend, API, and database reliability
+- C1 Enforce route inventory, authentication, and OpenAPI request/response contract checks — **VERIFIED IN OPEN PR**; PR #122 exact-head backend workflow passed; PR remains open.
+- C2 Finish field-level request/response schemas and observed-status conformance for every route — **IN PROGRESS**; Issue #55 remains open beyond the first PR #122 coverage slice.
+- C3 Add configurable rate limits and abuse controls to public quote/rental endpoints — **IN PROGRESS**; PR #72.
+- C4 Reject ambiguous HTTP request framing and bound request-body reads — **IN PROGRESS**; PR #70; verify adversarial regression coverage.
+- C5 Separate process liveness from database readiness — **VERIFIED IN OPEN PR**; PR #114 backend checks passed; merge and deployment behavior remain to be accepted.
+- C6 Align database migrations, ORM schema, and existing-database upgrade instructions — **IN PROGRESS**; PRs #27/#90/#117 and migration issue; verify clean install and upgrade paths.
+- C7 Verify backup retention, atomic restore, failure cleanup, and restore rehearsal — **VERIFIED IN OPEN PR** for automated PR #64 tests; PR #64/#121 and Issue #51 still require review/base reconciliation and host-level schedule/alert/restore evidence.
+- C8 Enforce scoped authorization for rental detail and station-owned resources — **IN PROGRESS**; PR #47 and station-identity work; test cross-station access denial.
+
+### EPIC D — Owner dashboard and business operations
+- D1 Remove unsafe HTML rendering and neutralize formula injection in CSV exports — **VERIFIED IN OPEN PR**; PR #84 exact-head workflow 52219818311 passed seven static tests; browser-level testing and merge remain.
+- D2 Correct location revenue aggregation and prevent join fan-out — **IN PROGRESS**; PR #38; reconcile totals against source rental/payment rows.
+- D3 Show actual Stripe fees, venue commissions, and net revenue — **IN PROGRESS**; PR #76; depends on actual fee data from Epic B.
+- D4 Add auditable bank inventory reconciliation and discrepancy resolution — **IN PROGRESS**; PRs #52/#82; verify stock movement and audit trail.
+- D5 Complete maintenance and support ticket workflows and owner actions — **IN PROGRESS**; PRs #74/#75; verify status transitions and audit records.
+- D6 Connect kiosk ad playback/impressions/clicks to station-authenticated analytics — **BLOCKED**; Issue #49 and design PR #83; needs reviewed authenticated ingest, not the legacy admin-only endpoint.
+- D7 Normalize campaign timestamps and report date-range semantics — **IN PROGRESS**; PRs #39/#53; test timezone boundaries and consistent report totals.
+- D8 Complete customer privacy preview and safe admin-facing customer actions — **IN PROGRESS**; PRs #78/#88; enforce paid-undispensed rental protections.
+
+### EPIC E — Security, privacy, QA, and observability
+- E1 Apply and test baseline HTTP security headers and Content Security Policy — **IN PROGRESS**; PR #58; complete browser validation and policy review.
+- E2 Define customer-data retention, dispute handling, privacy requests, and anonymization limits — **IN PROGRESS**; PR #118 and related privacy work; distinguish documented limits from implemented controls.
+- E3 Ensure privacy actions cannot affect paid but undispensed rentals — **IN PROGRESS**; PR #88; test payment and release-state combinations.
+- E4 Maintain privacy-safe request correlation and operational logs — **IN PROGRESS**; PR #81; verify no credentials, tokens, or sensitive payment data are logged.
+- E5 Add service health monitoring, rental exception signals, and operator alerts — **IN PROGRESS**; PR #89 and open observability issue; define actionable alert conditions.
+- E6 Configure scheduled backups and test failure notification on the selected host — **BLOCKED**; Issue #51; documentation alone does not satisfy host-level acceptance.
+- E7 Run a unified regression suite across API, database, Android, payment mocks, and dashboard — **NOT STARTED** as a complete release gate; build from existing focused workflows without claiming cross-system coverage prematurely.
+- E8 Perform browser-level hostile-payload/XSS and CSP validation — **NOT STARTED**; static dashboard tests in PR #84 are not a substitute.
+
+### EPIC F — TS58 hardware and serial communication
+- F1 Obtain written supplier approval for the exact read-only receive/diagnostic procedure — **IN PROGRESS**; PR #105 gates access; approval and scope must be evidenced.
+- F2 Confirm the actual controller port and approved access path — **BLOCKED**; PR #101; do not assume /dev/ttyS7 or /dev/ttyS1.
+- F3 Obtain authoritative protocol evidence for frame boundaries, checksum coverage, byte order, and response semantics — **BLOCKED**; supplier documentation or verified captures required; never infer missing rules.
+- F4 Implement and test read-only serial receive/capture using only the verified configuration — **BLOCKED** on F1–F3; no serial writes.
+- F5 Validate the independent TS58 driver and diagnostic path — **IN PROGRESS**; PRs #2/#3; reconcile branch/base and exact-head test evidence.
+- F6 Specify and test acknowledgement, timeout, lost-response, and duplicate-command recovery — **BLOCKED** until authoritative protocol semantics are available.
+- F7 Preserve fail-closed hardware dispatch and release interlocks — **IN PROGRESS**; keep all hardware writes and release actions disabled.
+- F8 Conduct supervised physical dispense/return acceptance — **BLOCKED / NO-GO**; only after every prerequisite in the physical-testing gate passes and the owner explicitly approves.
+
+### EPIC G — Staging, deployment, and first-location launch
+- G1 Select one canonical staging API, database, and environment-variable contract — **BLOCKED**; Issue #23 and PRs #87/#94/#99/#103 expose split-service/configuration risk.
+- G2 Prove one coherent staging deployment contains station identity, Terminal secrets, webhook configuration, and matching database migrations — **BLOCKED**; no coherent deployment is currently verified.
+- G3 Provision and validate a station-bound credential for the actual TS58 — **BLOCKED**; requires approved staging service and owner-controlled credential provisioning.
+- G4 Complete a controlled Stripe test-mode reader transaction — **BLOCKED** on G1–G3; test mode only, no live charge.
+- G5 Verify the complete quote → rental → payment → webhook → durable rental state → dashboard path — **NOT STARTED** as an accepted end-to-end test; depends on Epics A–D and G1–G4.
+- G6 Build, sign, verify provenance, and install the release APK under a managed TS58 kiosk profile — **IN PROGRESS**; PR #17 and APK provenance work #102; no production deployment yet.
+- G7 Install host backup scheduling and failure alerts, then complete a restore rehearsal — **BLOCKED**; Issue #51 and Epic E6.
+- G8 Complete first-location operations, support, inventory, and launch rehearsal — **IN PROGRESS**; runbooks PRs #14/#28 exist; actual operational rehearsal and acceptance evidence remain.
+
+### Execution order and rules
+1. Finish the active customer checkout test chain A1–A2 first; do not start a duplicate Android checkout implementation.
+2. Reconcile and merge verified open PRs in dependency order, beginning with their required base PRs; passing CI alone does not mean merged or complete.
+3. Resolve the coherent staging configuration and station credential before attempting the test-mode payment chain B3–B6 and G1–G5.
+4. Advance dashboard and business acceptance in parallel only where dependencies permit.
+5. Hardware work remains read-only and evidence-led. Physical battery testing remains NO-GO until F1–F7 and the separate owner approval are satisfied.
+6. For every small task, record owner, status, evidence, exact-head tests, dependencies, physical-test requirement, files, and PR/commit. Do not change the official overall percentage unless the weighted evidence model supports it.
+
+**Board baseline:** 7 major work packages; 54 small deliverables. Initial statuses are evidence-based snapshots from revision 064, not claims that every task is assigned to a separate worker. The owner and ChatGPT are the active coordination pair unless a GitHub PR explicitly records another owner.
+
+## Session record — seven-epic task breakdown (revision 065)
+
+- **Task:** Convert the JUICED project into seven major work packages and 54 individually trackable deliverables.
+- **Responsible area:** Project coordination / cross-workstream execution.
+- **Status:** Breakdown recorded in the canonical status file; task statuses are initial evidence-based snapshots.
+- **Completion evidence:** Refreshed revision 064 and reviewed the weighted area model, active workstream table, current open PRs/issues, and exact-head CI evidence recorded in the canonical file. Mapped existing PRs/issues into seven epics: Android/customer kiosk, rental/payments, backend/API/database, dashboard/business operations, security/privacy/QA, TS58 hardware/serial, and staging/deployment/launch.
+- **Tests performed:** Repository/status/PR/issue inventory review only; no runtime code changed.
+- **Test results:** No software test required for this planning artifact. Existing exact-head test results remain individually labelled in the task board; open PRs are not marked complete.
+- **Remaining dependencies:** Keep task statuses synchronized with exact-head CI, PR merge state, staging evidence, supplier authorization, and physical acceptance gates.
+- **Physical testing required:** No for this breakdown. Physical battery testing remains NO-GO.
+- **Files changed:** JUICED_PROJECT_STATUS.md.
+- **Git commit / PR:** Canonical update on main; record returned commit SHA after GitHub confirms it.
+- **Progress impact:** No weighted area or overall percentage change. Official overall remains 60.1%; physical acceptance remains 0%.
