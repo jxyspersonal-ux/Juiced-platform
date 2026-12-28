@@ -346,6 +346,74 @@ class FlowTests(unittest.TestCase):
         s,history=req('/api/v1/admin/customers/customer-history-1/rentals')
         self.assertEqual(s,200); self.assertEqual(history['items'][0]['rental_id'],r['rental_id'])
 
+    def test_customer_privacy_preview_counts_links_without_returning_pii(self):
+        customer_ref = "privacy-preview-" + uuid.uuid4().hex
+        customer_id = str(uuid.uuid4())
+        stamp = app.now()
+        with app.db() as c:
+            c.execute(
+                "INSERT INTO customers(id,customer_ref,display_name,email,phone,created_at) VALUES(?,?,?,?,?,?)",
+                (customer_id,customer_ref,"Private Test Name","private@example.invalid","+15550001111",stamp),
+            )
+            c.execute(
+                """INSERT INTO support_cases(id,contact_ref,category,description,status,priority,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                (str(uuid.uuid4()),customer_ref,"general","test fixture only","open","normal",stamp,stamp),
+            )
+            c.commit()
+        status, preview = req(f"/api/v1/admin/customers/{customer_ref}/privacy-preview")
+        self.assertEqual(status,200)
+        self.assertEqual(preview["linked_records"]["support_cases"],1)
+        self.assertFalse(preview["anonymization"]["eligible"])
+        self.assertEqual(preview["anonymization"]["blockers"][0]["code"],"open_support_cases")
+        self.assertTrue(preview["anonymization"]["preview_only"])
+        self.assertFalse(preview["anonymization"]["hard_delete_enabled"])
+        self.assertNotIn("email",preview)
+        self.assertNotIn("phone",preview)
+        self.assertNotIn("display_name",preview)
+
+    def test_customer_privacy_preview_blocks_unresolved_payment_and_active_rental(self):
+        customer_ref = "privacy-blocked-" + uuid.uuid4().hex
+        customer_id = str(uuid.uuid4())
+        quote_id = str(uuid.uuid4())
+        rental_id = str(uuid.uuid4())
+        payment_id = str(uuid.uuid4())
+        stamp = app.now()
+        with app.db() as c:
+            c.execute(
+                "INSERT INTO customers(id,customer_ref,created_at) VALUES(?,?,?)",
+                (customer_id,customer_ref,stamp),
+            )
+            c.execute(
+                "INSERT INTO quotes(id,machine_id,pricing_rule_id,duration_minutes,amount_minor,currency,expires_at,consumed) VALUES(?,?,?,?,?,?,?,1)",
+                (quote_id,mid,rid,30,600,"USD",stamp),
+            )
+            c.execute(
+                """INSERT INTO rentals(id,customer_ref,machine_id,quote_id,status,amount_minor,currency,duration_minutes,idempotency_key,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (rental_id,customer_ref,mid,quote_id,"active",600,"USD",30,"privacy-"+uuid.uuid4().hex,stamp),
+            )
+            c.execute(
+                """INSERT INTO payments(id,rental_id,provider,status,amount_minor,currency)
+                   VALUES(?,?,?,?,?,?)""",
+                (payment_id,rental_id,"test","pending",600,"USD"),
+            )
+            c.commit()
+        status, preview = req(f"/api/v1/admin/customers/{customer_ref}/privacy-preview")
+        self.assertEqual(status,200)
+        self.assertFalse(preview["anonymization"]["eligible"])
+        codes = {item["code"] for item in preview["anonymization"]["blockers"]}
+        self.assertIn("active_rentals",codes)
+        self.assertIn("unresolved_payments",codes)
+        with app.db() as c:
+            self.assertEqual(c.execute("SELECT status FROM rentals WHERE id=?",(rental_id,)).fetchone()["status"],"active")
+            self.assertEqual(c.execute("SELECT status FROM payments WHERE id=?",(payment_id,)).fetchone()["status"],"pending")
+
+    def test_customer_privacy_preview_unknown_customer_is_not_found(self):
+        status, payload = req("/api/v1/admin/customers/does-not-exist/privacy-preview")
+        self.assertEqual(status,404)
+        self.assertEqual(payload["error"],"Customer not found")
+
     def test_customer_registration_validation_and_duplicate(self):
         s,c=req('/api/v1/admin/customers',{'customer_ref':'manual-customer','display_name':'Jamie','email':'jamie@example.com'})
         self.assertEqual(s,201)
