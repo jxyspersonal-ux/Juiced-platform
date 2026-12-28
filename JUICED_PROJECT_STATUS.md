@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 045  
-**Last updated:** 2026-12-28 03:44 UTC
+**Status revision:** 046  
+**Last updated:** 2026-12-28 03:44:08 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -841,3 +841,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `backend/README.md`.
 - **Git commit / PR:** Commit `894d6017e41ce8bcf552a8d4da459947a1dcf284`; draft PR #120: https://github.com/jxyspersonal-ux/Juiced-platform/pull/120 (base `feature/refund-adjustment-ledger`, head `docs/adjustment-ledger-migration-runbook`).
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1%; migration documentation is not migration execution or completed adjustment processing.
+
+
+## Session record — PR #64 restore publication no-clobber race review (revision 046)
+
+- **Task:** Independently review the SQLite backup/restore implementation for residual data-loss and recovery-integrity risks.
+- **Responsible area:** Backend & API; operations & recovery; QA & security.
+- **Status:** Review completed; one additional restore-safety race reported on the existing PR. No duplicate implementation branch or runtime code change created.
+- **Completion evidence:** Refreshed PR #64 exact head `53b2ead31543a69bb07b2c3cb6ddc3c51378758c` and reviewed the full backup/restore diff. Previously reported gaps for manifest verification, Render production detection, retention filename scoping, and temporary-file cleanup are addressed in this head. The exact-head workflow `52218480408` passed. New finding: `restore_to_new_target()` checks `target.exists()` and later publishes with `os.replace(temp, target)`. A concurrent process can create the target between those operations, and `os.replace` will overwrite it. This breaks the explicit refusal-to-overwrite guarantee under a race.
+- **Tests performed:** Inspected current PR patch, review thread history, and exact-head workflow run. Posted focused review note ID `8138223556`: https://github.com/jxyspersonal-ux/Juiced-platform/pull/64.
+- **Test results:** Existing exact-head workflow `52218480408` succeeded on the current PR head. No new tests were executed by this review. The no-clobber race is not covered by the current suite.
+- **Remaining dependencies:** Publish the verified temporary restore file with an atomic create-if-absent primitive (e.g. same-filesystem hard link with `FileExistsError` handling and temp unlink), or an equivalent portable no-clobber operation. Add a deterministic test creating the target between initial validation and publication and verify existing bytes are preserved. Re-run backup/restore CI on the exact updated head.
+- **Physical testing required:** No. Disposable SQLite recovery tests only; no production database replacement, payments, hardware, serial, or battery operation. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment ID `8138223556` on PR #64; canonical status update on `main`, revision 046.
+- **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; an open PR and CI pass do not establish production recovery acceptance.
