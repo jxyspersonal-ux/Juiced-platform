@@ -205,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
                     machines = [rowdict(r) for r in c.execute("SELECT public_code,display_name,status,adapter_type,last_seen_at FROM machines ORDER BY public_code")]
                     totals = c.execute("""SELECT COUNT(*) rentals,
                         COALESCE(SUM(CASE WHEN currency='USD' THEN amount_minor ELSE 0 END),0) gross_minor,
-                        SUM(CASE WHEN currency!='USD' THEN 1 ELSE 0 END) non_usd_paid_rentals
+                        COALESCE(SUM(CASE WHEN currency!='USD' THEN 1 ELSE 0 END),0) non_usd_paid_rentals
                         FROM rentals WHERE status IN ('paid','active','returned')""").fetchone()
                     gross_by_currency = {row["currency"]:row["gross_minor"] for row in c.execute(
                         """SELECT currency,COALESCE(SUM(amount_minor),0) gross_minor FROM rentals
@@ -299,7 +299,7 @@ class Handler(BaseHTTPRequestHandler):
                     totals=rowdict(c.execute("""SELECT COUNT(*) rental_count,
                         SUM(CASE WHEN r.status IN ('paid','active','returned') THEN 1 ELSE 0 END) paid_rental_count,
                         COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency='USD' THEN r.amount_minor ELSE 0 END),0) gross_minor,
-                        SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency!='USD' THEN 1 ELSE 0 END) non_usd_paid_rentals
+                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency!='USD' THEN 1 ELSE 0 END),0) non_usd_paid_rentals
                         FROM rentals r WHERE 1=1"""+where,args).fetchone())
                     gross_by_currency={row["currency"]:row["gross_minor"] for row in c.execute(
                         """SELECT r.currency,COALESCE(SUM(r.amount_minor),0) gross_minor FROM rentals r
@@ -656,7 +656,9 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     m = c.execute("SELECT id FROM machines WHERE public_code=?", (public_code,)).fetchone()
                     if not m: raise APIError(404, "Machine not found")
-                    existing = c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=?", (m["id"], duration)).fetchone()
+                    existing = c.execute("SELECT id,currency FROM pricing_rules WHERE machine_id=? AND duration_minutes=?", (m["id"], duration)).fetchone()
+                    if existing and existing["currency"] != "USD":
+                        raise APIError(409,"A legacy non-USD pricing rule already uses this machine and duration. Remove it before creating a USD rule.")
                     if existing:
                         c.execute("UPDATE pricing_rules SET amount_minor=?,active=? WHERE id=?", (amount, active, existing["id"]))
                         rule_id = existing["id"]
