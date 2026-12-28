@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 076  
+**Status revision:** 077  
 **Last updated:** 2026-12-28 04:00:43 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
@@ -1558,3 +1558,18 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** `backend/tests/test_dashboard_browser_security.py` and `.github/workflows/dashboard-safe-rendering.yml` on PR #84 branch; documentation in `docs/DASHBOARD_SAFE_RENDERING.md` on the same branch; this canonical status file on main. No dashboard runtime code changed in this session.
 - **Git commit / PR:** PR #122 head `6d575af429fb870c56cafbe820a4696cfe2e28cf`, workflow `52220635616`. PR #84 head `81ed2c152252d37fb0cd3a8f5fa4ce8ec0418ee1`, workflow `52220768397`, job `161485930763`, PR comment `8138511270` and exact-head follow-up `8138536512`. Parent PR #42 head `3d476e67cb66ed6d0bc78ec21c111bd6ce4da9f0`; CSP proposal PR #58 head `cc52ea88a3d81e71943b28b39a3fdcc9bd0dc6f8`.
 - **Progress impact:** No weighted area or overall completion increase. PRs remain open/draft; C2 is partial and CSP remains unverified. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — exact-head CI refresh across five active workstreams (revision 077)
+
+- **Task:** Reconcile current exact-head CI for the active Android checkout, encrypted credential storage, rental idempotency/migration preflight, OpenAPI contract, and dashboard security workstreams.
+- **Responsible area:** Cross-workstream verification / project coordination.
+- **Status:** Exact-head CI refresh completed. All five queried PR heads have successful associated workflow runs. All PRs remain open; no merge or runtime changes performed.
+- **Completion evidence:** Re-fetched the canonical status file at revision 76 before updating. Refreshed PR metadata and exact current heads: PR #124 `34357dc3fa31ad9859a6d073427ec77de6bcc74e`; PR #116 `5760c8175444507976139f2009b4c79506f13b36`; PR #117 `2f1f001bef5729dad4d9b6926f87d0e089912a13`; PR #122 `6d575af429fb870c56cafbe820a4696cfe2e28cf`; PR #84 `81ed2c152252d37fb0cd3a8f5fa4ce8ec0418ee1`. Queried workflow runs by each exact commit SHA and confirmed the associated run completed successfully.
+- **Tests performed:** Fetched workflow jobs for each associated run and confirmed the single required job concluded successfully: Android kiosk build #124 run `52219886763`; Android kiosk build #116 run `52218021039`; backend tests #117 run `52219036347`; backend contract/regression #122 run `52220635616`; dashboard safe-rendering #84 run `52220770142`.
+- **Test results:** All five workflow runs completed with conclusion SUCCESS. This confirms CI on the listed heads only; it does not establish merge, deployment, physical station acceptance, live payment, or battery dispensing. PR #124 remains stacked on PR #119; dependency/overlap review is still required. PR #84 remains stacked on PR #42; preserve dependency order. CSP validation remains separate.
+- **Remaining dependencies:** Review each PR's changed files and dependencies, resolve stacked/overlapping branches, and merge only after maintainer review. Keep physical battery testing NO-GO and all live payment/production/hardware actions disabled until their independent gates pass.
+- **Physical testing required:** No. Read-only GitHub metadata and CI status inspection only.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Canonical status update on `main`; commit SHA to be verified after write.
+- **Progress impact:** No weighted area or overall completion increase. The five workflows validate open PR heads and do not constitute merged-main or full acceptance. Official overall remains 60.1%.
