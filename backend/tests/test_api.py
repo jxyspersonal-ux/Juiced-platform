@@ -1098,8 +1098,8 @@ def test_admin_fee_reconciliation_uses_actual_fee_and_is_idempotent(client, monk
     monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
     def actual_fee(payment_intent_id):
         calls.append(payment_intent_id)
-        return 75
-    monkeypatch.setattr(main_module, "retrieve_stripe_fee_minor", actual_fee)
+        return {"charge_id":"ch_fee_actual","balance_transaction_id":"txn_fee_actual","fee_minor":75,"currency":"usd"}
+    monkeypatch.setattr(main_module, "retrieve_stripe_fee_details", actual_fee)
 
     response = c.post("/api/v1/admin/rentals/rental-fee-actual/reconcile-fees", headers=admin)
     assert response.status_code == 200, response.text
@@ -1110,6 +1110,8 @@ def test_admin_fee_reconciliation_uses_actual_fee_and_is_idempotent(client, monk
     assert data["net_after_stripe_minor"] == 525
     assert data["location_commission_minor"] == 79
     assert data["juiced_net_minor"] == 446
+    assert data["charge_id"] == "ch_fee_actual"
+    assert data["balance_transaction_id"] == "txn_fee_actual"
 
     duplicate = c.post("/api/v1/admin/rentals/rental-fee-actual/reconcile-fees", headers=admin)
     assert duplicate.status_code == 200
@@ -1142,7 +1144,7 @@ def test_admin_fee_reconciliation_stays_pending_until_balance_transaction_exists
     db.close()
 
     monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
-    monkeypatch.setattr(main_module, "retrieve_stripe_fee_minor", lambda payment_intent_id: None)
+    monkeypatch.setattr(main_module, "retrieve_stripe_fee_details", lambda payment_intent_id: None)
     response = c.post("/api/v1/admin/rentals/rental-fee-pending/reconcile-fees", headers=admin)
     assert response.status_code == 200
     assert response.json()["status"] == "pending"
@@ -1178,7 +1180,7 @@ def test_admin_fee_reconciliation_rejects_fee_above_gross_without_guessing(clien
     db.close()
 
     monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
-    monkeypatch.setattr(main_module, "retrieve_stripe_fee_minor", lambda payment_intent_id: 601)
+    monkeypatch.setattr(main_module, "retrieve_stripe_fee_details", lambda payment_intent_id: {"charge_id":"ch_fee_invalid","balance_transaction_id":"txn_fee_invalid","fee_minor":601,"currency":"usd"})
     response = c.post("/api/v1/admin/rentals/rental-fee-invalid/reconcile-fees", headers=admin)
     assert response.status_code == 502
     db = sessions()
