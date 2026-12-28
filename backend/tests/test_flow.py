@@ -1,4 +1,4 @@
-import json, os, tempfile, unittest, threading, urllib.request, urllib.error, hmac, hashlib
+import json, os, tempfile, unittest, threading, urllib.request, urllib.error, hmac, hashlib, io
 from pathlib import Path
 sys_path = str(Path(__file__).resolve().parents[1])
 import sys
@@ -8,6 +8,9 @@ os.environ["JUICED_DB"]=TMP.name
 os.environ["JUICED_DEV_WEBHOOK_SECRET"]="test-secret"
 import app
 from app import Handler, ThreadingHTTPServer
+from PIL import Image
+from pypdf import PdfWriter
+from media_validation import save_media_upload, MediaQuotaExceeded
 app.init_db()
 with app.db() as c:
     import uuid
@@ -79,13 +82,66 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(s,200); self.assertEqual(b["count"],1)
 
     def test_admin_media_upload_and_public_asset_delivery(self):
-        payload=b"\x89PNG\r\n\x1a\n"+b"demo-image-bytes"
+        image=Image.new("RGB",(2,2),(20,40,60)); buffer=io.BytesIO(); image.save(buffer,format="PNG")
+        payload=buffer.getvalue()
         request=urllib.request.Request(BASE+"/api/v1/admin/ads/upload",data=payload,headers={"Content-Type":"image/png"},method="POST")
         with urllib.request.urlopen(request) as response:
             self.assertEqual(response.status,201); uploaded=json.loads(response.read())
         self.assertEqual(uploaded["media_type"],"image")
+        self.assertEqual(uploaded["sha256"],hashlib.sha256(payload).hexdigest())
         with urllib.request.urlopen(BASE+uploaded["url"]) as response:
-            self.assertEqual(response.status,200); self.assertEqual(response.read(),payload)
+            self.assertEqual(response.status,200); self.assertEqual(response.headers["Content-Type"],"image/png")
+            self.assertEqual(response.headers["X-Content-Type-Options"],"nosniff")
+            self.assertEqual(response.read(),payload)
+        filename=uploaded["url"].rsplit("/",1)[-1]; folder=app.ROOT/"uploads"/"ads"
+        (folder/filename).unlink(missing_ok=True); (folder/(filename.rsplit(".",1)[0]+".json")).unlink(missing_ok=True)
+
+    def test_admin_media_upload_rejects_malformed_image_and_mime_mismatch(self):
+        for mime,payload in (("image/png",b"\\x89PNG\\r\\n\\x1a\\nnot-a-png"),
+                             ("image/jpeg",b"\\x89PNG\\r\\n\\x1a\\nnot-a-jpeg")):
+            request=urllib.request.Request(BASE+"/api/v1/admin/ads/upload",data=payload,headers={"Content-Type":mime},method="POST")
+            with self.assertRaises(urllib.error.HTTPError) as raised:
+                urllib.request.urlopen(request)
+            self.assertEqual(raised.exception.code,415)
+
+    def test_admin_media_upload_rejects_oversized_image_dimensions(self):
+        image=Image.new("RGB",(8193,1)); buffer=io.BytesIO(); image.save(buffer,format="PNG")
+        request=urllib.request.Request(BASE+"/api/v1/admin/ads/upload",data=buffer.getvalue(),headers={"Content-Type":"image/png"},method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            urllib.request.urlopen(request)
+        self.assertEqual(raised.exception.code,415)
+
+    def test_admin_media_upload_validates_pdf_and_serves_as_attachment(self):
+        writer=PdfWriter(); writer.add_blank_page(width=72,height=72)
+        buffer=io.BytesIO(); writer.write(buffer); payload=buffer.getvalue()
+        request=urllib.request.Request(BASE+"/api/v1/admin/ads/upload",data=payload,headers={"Content-Type":"application/pdf"},method="POST")
+        with urllib.request.urlopen(request) as response:
+            uploaded=json.loads(response.read())
+        with urllib.request.urlopen(BASE+uploaded["url"]) as response:
+            self.assertEqual(response.headers["Content-Type"],"application/pdf")
+            self.assertIn("attachment",response.headers["Content-Disposition"])
+            self.assertEqual(response.read(),payload)
+        filename=uploaded["url"].rsplit("/",1)[-1]; folder=app.ROOT/"uploads"/"ads"
+        (folder/filename).unlink(missing_ok=True); (folder/(filename.rsplit(".",1)[0]+".json")).unlink(missing_ok=True)
+
+    def test_admin_media_upload_quota_is_serialized_across_concurrent_writers(self):
+        image=Image.new("RGB",(2,2),(1,2,3)); buffer=io.BytesIO(); image.save(buffer,format="PNG")
+        payload=buffer.getvalue()
+        with tempfile.TemporaryDirectory() as directory:
+            folder=Path(directory); barrier=threading.Barrier(3); outcomes=[]
+            def upload():
+                barrier.wait()
+                try:
+                    save_media_upload(payload,"image/png",folder,total_limit=len(payload)+1)
+                    outcomes.append("saved")
+                except MediaQuotaExceeded:
+                    outcomes.append("quota")
+            workers=[threading.Thread(target=upload) for _ in range(2)]
+            for worker in workers: worker.start()
+            barrier.wait()
+            for worker in workers: worker.join(timeout=3)
+            self.assertEqual(sorted(outcomes),["quota","saved"])
+            self.assertEqual(len(list(folder.glob("*.png"))),1)
 
     def test_admin_media_upload_rejects_unsupported_type(self):
         request=urllib.request.Request(BASE+"/api/v1/admin/ads/upload",data=b"bad",headers={"Content-Type":"text/html"},method="POST")
