@@ -153,7 +153,7 @@ class Handler(BaseHTTPRequestHandler):
         if transfer_encodings and content_lengths:
             self._reject_framing(400, "Conflicting request framing headers")
         if transfer_encodings:
-            self._reject_framing(501, "Transfer-Encoding is not supported")
+            self._reject_framing(400, "Transfer-Encoding is not supported")
         if len(content_lengths) != 1:
             self._reject_framing(411 if not content_lengths else 400,
                                  "Exactly one Content-Length header is required")
