@@ -392,6 +392,41 @@ class FlowTests(unittest.TestCase):
         s,_=req('/api/v1/admin/customers',{'customer_ref':'bad-email','email':'not-an-email'})
         self.assertEqual(s,400)
 
+    def test_campaign_status_and_ad_events_reject_invalid_or_missing_references(self):
+        status,campaign=req(
+            "/api/v1/admin/campaigns",
+            {"name":"Status Validation Campaign","machine_codes":[]}
+        )
+        self.assertEqual(status,201)
+        campaign_id=campaign["campaign_id"]
+
+        status,_=req(
+            "/api/v1/admin/campaigns/"+campaign_id+"/status",
+            {"status":"launched"}
+        )
+        self.assertEqual(status,400)
+        status,_=req(
+            "/api/v1/admin/campaigns/00000000-0000-4000-8000-000000000000/status",
+            {"status":"active"}
+        )
+        self.assertEqual(status,404)
+
+        status,_=req(
+            "/api/v1/admin/ad-events",
+            {"campaign_id":campaign_id,"machine_code":"TEST-01","event_type":"play"}
+        )
+        self.assertEqual(status,400)
+        status,_=req(
+            "/api/v1/admin/ad-events",
+            {"campaign_id":"missing-campaign","machine_code":"TEST-01","event_type":"impression"}
+        )
+        self.assertEqual(status,404)
+        status,_=req(
+            "/api/v1/admin/ad-events",
+            {"campaign_id":campaign_id,"machine_code":"MISSING-MACHINE","event_type":"impression"}
+        )
+        self.assertEqual(status,404)
+
     def test_campaign_create_target_validation_and_status(self):
         s,c=req('/api/v1/admin/campaigns',{'name':'Venue launch','machine_codes':['TEST-01'],'status':'active','creative_type':'image'})
         self.assertEqual(s,201); cid=c['campaign_id']
