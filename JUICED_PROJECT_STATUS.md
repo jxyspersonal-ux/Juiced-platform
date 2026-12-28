@@ -634,3 +634,17 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session; PR owner changed `backend/scripts/check_customer_rental_idempotency_migration.py` on the existing PR #117 branch.
 - **Git commit / PR:** Review comment `8138161941` on PR #117; owner fix commit `5082ff501a96a04a8634f624c450929af6ed41ef`; canonical status update committed to `main`, revision 027.
 - **Progress impact:** No weighted completion increase while exact-head CI and combined integration review remain pending. Official overall remains 60.1%; physical acceptance remains 0%.
+
+## Session record — PR #117 follow-up CI partial validation (revision 033)
+
+- **Task:** Re-check the in-progress exact-head backend workflow after the SQLite primary-key nullability fix.
+- **Responsible area:** Backend & API; QA & security; database migration readiness.
+- **Status:** Core backend validation steps passed; workflow remains in progress on container/Compose checks.
+- **Completion evidence:** Refreshed canonical status before recording this update. Confirmed PR #117 remains on follow-up head `5082ff501a96a04a8634f624c450929af6ed41ef`, workflow `52218561913`. Latest job state shows backend tests completed successfully and the real HTTP station API smoke test completed successfully. Backend container image build is still running; Docker Compose validation and Compose model checks are pending.
+- **Tests performed:** Read-only fetch of latest GitHub Actions job and step summaries for exact PR head.
+- **Test results:** Backend test suite: passed. Real HTTP station API smoke test: passed. Backend container image: in progress. Docker Compose validation/model: pending. Overall workflow conclusion is not yet available; do not record the PR as fully green.
+- **Remaining dependencies:** Await container build and both Compose checks, then confirm final workflow conclusion on the same exact head. Continue combined PR #25/#27/#117 review before closing Issue #20 or enabling any deployed customer-rental endpoint.
+- **Physical testing required:** No. Automated backend and HTTP smoke checks only. No deployed database migration, deployment, Stripe transaction, UART access, serial write, hardware dispatch, or physical battery release. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Canonical status update committed to `main`, revision 033.
+- **Progress impact:** No weighted completion increase until the full workflow passes and integration review is complete. Official overall remains 60.1%; physical acceptance remains 0%.
