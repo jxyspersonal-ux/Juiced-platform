@@ -434,6 +434,29 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(s,200)
         self.assertEqual([(x['duration_minutes'],x['amount_minor']) for x in d['pricing']],[(15,300),(30,600),(60,800),(1440,2000)])
 
+    def test_pricing_rejects_non_usd_currency(self):
+        status, body = req('/api/v1/admin/pricing', {'machine_code':'TEST-01','duration_minutes':90,'amount_minor':1200,'currency':'EUR'})
+        self.assertEqual(status,400)
+        self.assertIn('Only USD',body['error'])
+
+    def test_quote_fails_closed_on_legacy_ambiguous_or_non_usd_prices(self):
+        with app.db() as c:
+            c.execute("INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency,active) VALUES(?,?,?,?,?,1)",(str(uuid.uuid4()),mid,30,700,"EUR"))
+            c.commit()
+        status, body = req('/api/v1/rentals/quote', {'machine_id':mid,'duration_minutes':30})
+        self.assertEqual(status,409)
+        self.assertIn('ambiguous',body['error'])
+
+    def test_pricing_create_updates_single_usd_rule_for_duration(self):
+        status, first = req('/api/v1/admin/pricing', {'machine_code':'TEST-01','duration_minutes':30,'amount_minor':650,'currency':'USD'})
+        self.assertEqual(status,200)
+        status, second = req('/api/v1/admin/pricing', {'machine_code':'TEST-01','duration_minutes':30,'amount_minor':675,'currency':'USD'})
+        self.assertEqual(status,200)
+        self.assertEqual(first['pricing_rule_id'],second['pricing_rule_id'])
+        with app.db() as c:
+            rows=c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=30 AND active=1",(mid,)).fetchall()
+        self.assertEqual(len(rows),1)
+
     def test_pricing_can_be_edited_and_deleted(self):
         s,m=req('/api/v1/admin/machines/register',{'public_code':'PRICE-CRUD','display_name':'Price CRUD'})
         s,d=req('/api/v1/machines/PRICE-CRUD/pricing')
