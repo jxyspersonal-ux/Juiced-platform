@@ -1,0 +1,36 @@
+name: SQLite backup and restore tests
+
+on:
+  pull_request:
+    paths:
+      - "backend/backup_restore.py"
+      - "backend/tests/test_backup_restore.py"
+      - "backend/app.py"
+      - ".github/workflows/sqlite-backup-restore.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/backup_restore.py"
+      - "backend/tests/test_backup_restore.py"
+      - "backend/app.py"
+      - ".github/workflows/sqlite-backup-restore.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile backend modules
+        run: python -m compileall -q backend
+      - name: Run disposable SQLite backup and restore rehearsal
+        run: python -m unittest discover -s backend/tests -p "test_backup_restore.py" -v
