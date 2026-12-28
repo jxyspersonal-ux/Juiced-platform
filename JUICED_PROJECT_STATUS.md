@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 018  
-**Last updated:** 2026-12-28 03:38:22 UTC
+**Status revision:** 019  
+**Last updated:** 2026-12-28 03:38:31 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -381,3 +381,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this session; PR #117 implementation was authored on its existing branch by the PR owner.
 - **Git commit / PR:** Review ID `6525669025` on draft PR #117; canonical status revision 018 on `main`.
 - **Progress impact:** No area or overall completion increase. Official overall remains 60.1%; physical acceptance remains 0%.
+
+
+## Session record — independent review of location revenue fan-out fix (revision 019)
+
+- **Task:** Identify a safe unclaimed backend task, verify task ownership, and independently review the existing fix for Issue #32.
+- **Responsible area:** Backend & API; dashboard reporting; QA & security.
+- **Status:** Task ownership check completed; independent acceptance gap reported to the existing PR owner. No duplicate implementation branch or competing PR created.
+- **Completion evidence:** Refreshed repository state, canonical status, open PRs/issues, and branches. Attempted to create `fix/location-revenue-join-fanout` from current `main`, but GitHub reported that the reference already exists; subsequent inspection confirmed PR #38 already owns Issue #32. Reviewed PR #38 exact head `63be0b1ff52d0fa8f0cdc99c1bc028a865ab5199`. Its `/api/v1/admin/locations` query correctly pre-aggregates machine, bank, and rental counts independently to prevent bank-join fan-out. However, `/api/v1/admin/reports` is unchanged and continues to construct the location/machine/rental join directly; the new regression test covers only `/api/v1/admin/locations`. Issue #32 explicitly requires both location summary endpoints to use the same pre-aggregated rental-per-machine/location source. The current reports query does not presently join banks, so this is an acceptance/consistency gap, not a claim of existing duplicate revenue in that query.
+- **Tests performed:** Re-read canonical status before update; checked latest main ref, active PRs/issues/branches; inspected PR #38 diff and issue #32 acceptance criteria; confirmed no Actions run was visible for PR #38's exact head at review time.
+- **Test results:** No tests were run by this review. No exact-head CI result was visible for PR #38. Review finding posted as PR conversation comment ID `8138111745`: https://github.com/jxyspersonal-ux/Juiced-platform/pull/38.
+- **Remaining dependencies:** PR #38 owner should refactor the qualifying rental rollup into a shared CTE or equivalent reusable source for both `/api/v1/admin/locations` and `/api/v1/admin/reports`, preserve the optional report date filter, and add report endpoint regression coverage for multiple banks/machines, a second location, and non-revenue statuses. Await exact-head CI after the change. No parallel implementation was started because the existing branch owns the task.
+- **Physical testing required:** No. Read-only SQL/reporting review only; no payment, database migration, deployment, hardware, serial, or battery operations. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment ID `8138111745` on PR #38; canonical status update committed to `main`, revision 019.
+- **Progress impact:** No weighted completion increase. Official overall remains 60.1%; this is an acceptance review finding, not a completed or verified implementation.
