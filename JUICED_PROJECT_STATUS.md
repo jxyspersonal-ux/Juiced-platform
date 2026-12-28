@@ -1,7 +1,7 @@
 # JUICED Project Status
 
-**Status revision:** 034  
-**Last updated:** 2026-12-28 03:40 UTC
+**Status revision:** 035  
+**Last updated:** 2026-12-28 03:41:33 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed successfully from latest GitHub state. Another engineering session created the canonical file on main during this review; its revision 001 and 60.1% weighted baseline are authoritative. A duplicate competing PR #115 was closed without merging.  
 **Physical battery testing:** NO-GO
@@ -678,3 +678,18 @@ Until these gates pass: no serial writes, guessed protocol frames, physical batt
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only; reviewed `AndroidManifest.xml`, `CustomerKioskActivity.kt`, and `JuicedApi.kt`.
 - **Git commit / PR:** PR #85 exact head `d1aeb16c2bfa2baf2d6068535472df3c91d1746d`; workflow `52199538261`; review `6525684842`. Canonical status update committed to `main`.
 - **Progress impact:** No weighted completion increase. Exact-head build/emulator CI passed, but screen-specific security tests and physical kiosk acceptance remain open. Official overall remains 60.1%; physical battery acceptance remains 0%.
+
+
+## Session record — PR #119 customer checkout UI test fixture review (revision 035)
+
+- **Task:** Independently review the customer rental catalog and checkout instrumentation tests for fixture correctness and acceptance coverage.
+- **Responsible area:** Android & kiosk; QA & security.
+- **Status:** Review completed; one fixture inconsistency reported on the existing PR. No duplicate branch or runtime change created.
+- **Completion evidence:** Confirmed PR #119 is the active implementation for Issue #62 and reviewed its exact current diff and the tested `MainActivity` success callback. The test loads a two-plan catalog, selects `2_hours` at 900 minor units, and verifies the client submits only the selected plan ID without a price. However, its mocked rental-creation response returns 600 minor units; the activity displays the server-returned amount in the confirmation. The fixture therefore models a $6.00 rental after selecting the $9.00 plan and does not validate the selected plan's server price through confirmation.
+- **Tests performed:** Read Issue #62 acceptance criteria, PR #119 exact diff, the relevant `MainActivity` plan-selection and confirmation logic, and exact-head workflow run `52218635852`.
+- **Test results:** No tests executed by this review. Android workflow `52218635852` remains in progress on exact head `0bd21321f0d5825c6b564727c7d81ba5efccdbb6`; no pass is claimed. Review note posted as PR conversation comment ID `8138175780`: https://github.com/jxyspersonal-ux/Juiced-platform/pull/119.
+- **Remaining dependencies:** PR #119 owner should change the mock response to `amount_minor: 900` and assert the confirmation displays `9.00`; then await exact-head Android CI and instrumentation report review. Keep Issue #62 open until CI and review pass.
+- **Physical testing required:** No. Disposable local HTTPS instrumentation review only; no live Stripe, production endpoint, hardware, serial, or battery action. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** Review comment ID `8138175780` on PR #119; canonical status update on `main`, revision 035.
+- **Progress impact:** No verified area or overall completion increase. Official overall remains 60.1%; review feedback is not implementation or test completion.
