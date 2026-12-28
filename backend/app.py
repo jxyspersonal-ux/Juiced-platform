@@ -127,7 +127,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def setup(self):
         # Bound idle time while reading request headers and bodies.
-        self.connection.settimeout(self.REQUEST_READ_TIMEOUT_SECONDS)
+        self.request.settimeout(self.REQUEST_READ_TIMEOUT_SECONDS)
         super().setup()
 
     def handle_one_request(self):
