@@ -182,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     m = c.execute("SELECT id,public_code,display_name,status FROM machines WHERE public_code=? AND status!='disabled'", (public_code,)).fetchone()
                     if not m: raise APIError(404, "Machine not found or disabled")
-                    prices = [rowdict(r) for r in c.execute("SELECT id,duration_minutes,amount_minor,currency,active FROM pricing_rules WHERE machine_id=? AND active=1 ORDER BY duration_minutes", (m["id"],))]
+                    prices = [rowdict(r) for r in c.execute("SELECT id,duration_minutes,amount_minor,currency,active FROM pricing_rules WHERE machine_id=? AND active=1 AND currency='USD' ORDER BY duration_minutes", (m["id"],))]
                 return self.send_json(200, {"machine":rowdict(m),"pricing":prices})
             if path == "/api/v1/kiosk/ads":
                 code=parse_qs(urlparse(self.path).query).get("machine",[""])[0].strip()
@@ -203,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     counts = {r["status"]:r["n"] for r in c.execute("SELECT status,COUNT(*) n FROM rentals GROUP BY status")}
                     machines = [rowdict(r) for r in c.execute("SELECT public_code,display_name,status,adapter_type,last_seen_at FROM machines ORDER BY public_code")]
-                    totals = c.execute("SELECT COUNT(*) rentals, COALESCE(SUM(amount_minor),0) gross_minor FROM rentals WHERE status IN ('paid','active','returned')").fetchone()
+                    totals = c.execute("SELECT COUNT(*) rentals, COALESCE(SUM(amount_minor),0) gross_minor FROM rentals WHERE status IN ('paid','active','returned') AND currency='USD'").fetchone()
                 return self.send_json(200, {"rental_counts":counts,"machines":machines,"paid_rentals":totals["rentals"],"gross_minor":totals["gross_minor"],"currency":"USD","hardware_enabled":HARDWARE_ENABLED})
             if path == "/api/v1/admin/locations":
                 with db() as c:
@@ -211,7 +211,7 @@ class Handler(BaseHTTPRequestHandler):
                         COUNT(DISTINCT m.id) machine_count,
                         COUNT(DISTINCT b.id) bank_count,
                         COUNT(DISTINCT r.id) rental_count,
-                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
+                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency='USD' THEN r.amount_minor ELSE 0 END),0) gross_minor
                         FROM locations l LEFT JOIN machines m ON m.location_id=l.id
                         LEFT JOIN power_banks b ON b.machine_id=m.id
                         LEFT JOIN rentals r ON r.machine_id=m.id
@@ -290,8 +290,8 @@ class Handler(BaseHTTPRequestHandler):
                     where=" AND r.created_at>=? AND r.created_at<?"; args=[start,end]
                 with db() as c:
                     totals=rowdict(c.execute("""SELECT COUNT(*) rental_count,
-                        SUM(CASE WHEN r.status IN ('paid','active','returned') THEN 1 ELSE 0 END) paid_rental_count,
-                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
+                        SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency='USD' THEN 1 ELSE 0 END) paid_rental_count,
+                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') AND r.currency='USD' THEN r.amount_minor ELSE 0 END),0) gross_minor
                         FROM rentals r WHERE 1=1"""+where,args).fetchone())
                     by_location=[rowdict(r) for r in c.execute("""SELECT l.id location_id,l.name,COUNT(r.id) rental_count,
                         COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
@@ -639,19 +639,25 @@ class Handler(BaseHTTPRequestHandler):
                 amount = data.get("amount_minor")
                 currency = str(data.get("currency", "USD")).upper()
                 active = 1 if data.get("active", True) else 0
-                if not public_code or not isinstance(duration, int) or duration < 1 or not isinstance(amount, int) or amount < 0 or len(currency) != 3:
-                    raise APIError(400, "machine_code, positive integer duration_minutes, nonnegative integer amount_minor, and 3-letter currency are required")
+                if not public_code or not isinstance(duration, int) or isinstance(duration, bool) or duration < 1 or not isinstance(amount, int) or isinstance(amount, bool) or amount < 0:
+                    raise APIError(400, "machine_code, positive integer duration_minutes, and nonnegative integer amount_minor are required")
+                if currency != "USD":
+                    raise APIError(400, "Only USD pricing is supported until multi-currency checkout and reporting are implemented")
                 with db() as c:
                     m = c.execute("SELECT id FROM machines WHERE public_code=?", (public_code,)).fetchone()
                     if not m: raise APIError(404, "Machine not found")
-                    existing = c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=? AND currency=?", (m["id"], duration, currency)).fetchone()
+                    existing = c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=? AND currency='USD'", (m["id"], duration)).fetchone()
+                    if active:
+                        duplicate = c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=? AND active=1 AND id!=?", (m["id"], duration, existing["id"] if existing else "")).fetchone()
+                        if duplicate:
+                            raise APIError(409, "This machine already has an active price for that duration")
                     if existing:
                         c.execute("UPDATE pricing_rules SET amount_minor=?,active=? WHERE id=?", (amount, active, existing["id"]))
                         rule_id = existing["id"]
                         action = "pricing.updated"
                     else:
                         rule_id = str(uuid.uuid4())
-                        c.execute("INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency,active) VALUES(?,?,?,?,?,?)", (rule_id,m["id"],duration,amount,currency,active))
+                        c.execute("INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency,active) VALUES(?,?,?,?, 'USD',?)", (rule_id,m["id"],duration,amount,active))
                         action = "pricing.created"
                     audit(c,"admin_local",None,action,"pricing_rule",rule_id,{"machine_code":public_code,"duration_minutes":duration,"amount_minor":amount,"currency":currency,"active":bool(active)})
                     c.commit()
@@ -662,10 +668,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(duration,int) or duration<1 or not isinstance(amount,int) or amount<0:
                     raise APIError(400,"Positive integer duration_minutes and nonnegative integer amount_minor are required")
                 with db() as c:
-                    rule=c.execute("SELECT id,machine_id FROM pricing_rules WHERE id=?",(rule_id,)).fetchone()
+                    rule=c.execute("SELECT id,machine_id,currency FROM pricing_rules WHERE id=?",(rule_id,)).fetchone()
                     if not rule: raise APIError(404,"Pricing option not found")
-                    duplicate=c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=? AND currency='USD' AND id!=?",(rule["machine_id"],duration,rule_id)).fetchone()
-                    if duplicate: raise APIError(409,"That machine already has a pricing option for this duration. Edit the existing option instead.")
+                    if rule["currency"] != "USD":
+                        raise APIError(409,"This legacy non-USD price cannot be edited; archive it and create a USD price")
+                    duplicate=c.execute("SELECT id FROM pricing_rules WHERE machine_id=? AND duration_minutes=? AND active=1 AND id!=?",(rule["machine_id"],duration,rule_id)).fetchone()
+                    if active and duplicate: raise APIError(409,"That machine already has an active price for this duration. Edit the existing option instead.")
                     c.execute("UPDATE pricing_rules SET duration_minutes=?,amount_minor=?,active=? WHERE id=?",(duration,amount,active,rule_id))
                     audit(c,"admin_local",None,"pricing.updated","pricing_rule",rule_id,{"duration_minutes":duration,"amount_minor":amount,"active":bool(active)})
                     c.commit()
@@ -690,8 +698,11 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     m = c.execute("SELECT id FROM machines WHERE id=? AND status!='disabled'",(machine,)).fetchone()
                     if not m: raise APIError(404,"Machine not found or disabled")
-                    q = c.execute("SELECT * FROM pricing_rules WHERE machine_id=? AND active=1 AND duration_minutes=? LIMIT 1",(machine,duration)).fetchone()
-                    if not q: raise APIError(404,"No active price for this duration")
+                    matches = c.execute("SELECT * FROM pricing_rules WHERE machine_id=? AND active=1 AND duration_minutes=? ORDER BY id",(machine,duration)).fetchall()
+                    if not matches: raise APIError(404,"No active USD price for this duration")
+                    if len(matches) != 1 or matches[0]["currency"] != "USD":
+                        raise APIError(409,"Pricing configuration is ambiguous or uses an unsupported currency; contact the operator")
+                    q = matches[0]
                     qid, expiry = str(uuid.uuid4()), (datetime.now(timezone.utc)+timedelta(minutes=5)).isoformat()
                     c.execute("INSERT INTO quotes VALUES(?,?,?,?,?,?,?,0)",(qid,machine,q["id"],duration,q["amount_minor"],q["currency"],expiry))
                     audit(c,"system",None,"quote.created","quote",qid,{"machine_id":machine,"amount_minor":q["amount_minor"]})
