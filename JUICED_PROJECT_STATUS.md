@@ -1,6 +1,6 @@
 # JUICED Project Status
 
-**Status revision:** 103  
+**Status revision:** 104  
 **Last updated:** 2026-12-30 15:11:31 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
 **Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 103; this remains the sole canonical status file.
@@ -2027,3 +2027,17 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Blocked on owner:** Canonical server and staging service; Render auto-deploy status; `JUICED_RATE_LIMIT_HMAC_SECRET`; Stripe test-mode settings.
 - **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
 - **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — supplier APK replacement investigation
+
+- **Task:** Inspect the user-supplied supplier APK and establish a documented scope for an independent JUICED replacement.
+- **Responsible area:** Android kiosk / backend integration / hardware investigation.
+- **Status:** Initial static package inventory and replacement-scope documentation completed on branch `investigate/supplier-apk-rebuild`; no runtime behavior or controller protocol verified.
+- **Evidence:** APK archive contains five DEX files, native serial libraries for multiple ABIs, Stripe Terminal assets, supplier host/path strings (`www.coolinktech.com`, `getbase.php`, `getadvs.php`, `getapk.php`, `error.php`), Eclipse Paho MQTT references, serial class-name references, and strings referencing `/dev/ttyS1` at 115200 baud. These are static observations, not proof of endpoint schemas or controller mapping.
+- **Tests performed:** APK archive inventory, DEX string/class-name inventory, Android build metadata inspection, current repository tree and existing Android/backend source review. No executable decompilation or device runtime tests were available in this inspection environment.
+- **Test results:** Static inspection only. No software tests run and no completion percentage increase claimed.
+- **Dependencies:** Need approved/sanitized machine logs, supplier device registration/configuration details, endpoint request/response evidence, and documented read-only controller protocol before implementing vendor-specific behavior.
+- **Physical testing required:** None for this documentation task. Physical battery testing remains NO-GO; no serial writes, live charges, production deployment, or battery releases.
+- **Files changed:** `docs/SUPPLIER_APK_REVERSE_ENGINEERING.md` on `investigate/supplier-apk-rebuild`; canonical status update accompanies that branch.
+- **Commit / PR:** Investigation documentation commit `860f3af4074fcca97466afe7963668ca0d9edc0f`; status update commit to follow.
