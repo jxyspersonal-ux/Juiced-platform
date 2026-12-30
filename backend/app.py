@@ -273,6 +273,79 @@ class Handler(BaseHTTPRequestHandler):
                     rows=[rowdict(r) for r in c.execute("""SELECT r.id rental_id,r.status,r.amount_minor,r.currency,r.duration_minutes,r.created_at,r.paid_at,r.returned_at,m.public_code machine_code
                         FROM rentals r JOIN machines m ON m.id=r.machine_id WHERE r.customer_ref=? ORDER BY r.created_at DESC LIMIT 200""",(cref,))]
                 return self.send_json(200,{"items":rows,"count":len(rows)})
+            if path.startswith("/api/v1/admin/customers/") and path.endswith("/privacy-preview"):
+                customer_ref = path[len("/api/v1/admin/customers/"):-len("/privacy-preview")].strip("/")
+                if not customer_ref or "/" in customer_ref:
+                    raise APIError(404, "Customer not found")
+                with db() as c:
+                    customer = c.execute(
+                        "SELECT id,customer_ref,status,created_at FROM customers WHERE customer_ref=?",
+                        (customer_ref,),
+                    ).fetchone()
+                    if not customer:
+                        raise APIError(404, "Customer not found")
+                    rental_rows = c.execute(
+                        "SELECT id,status FROM rentals WHERE customer_ref=? ORDER BY created_at",
+                        (customer_ref,),
+                    ).fetchall()
+                    rental_ids = [row["id"] for row in rental_rows]
+                    payment_rows = []
+                    if rental_ids:
+                        placeholders = ",".join("?" for _ in rental_ids)
+                        payment_rows = c.execute(
+                            f"SELECT status,COUNT(*) count FROM payments WHERE rental_id IN ({placeholders}) GROUP BY status",
+                            rental_ids,
+                        ).fetchall()
+                    support_rows = c.execute(
+                        """SELECT status,COUNT(*) count FROM support_cases
+                           WHERE contact_ref=? OR rental_id IN
+                           (SELECT id FROM rentals WHERE customer_ref=?)
+                           GROUP BY status""",
+                        (customer_ref, customer_ref),
+                    ).fetchall()
+                    audit_count = c.execute(
+                        """SELECT COUNT(*) FROM audit_logs
+                           WHERE (entity_type='customer' AND entity_id=?)
+                              OR (entity_type='customer' AND entity_id=?)""",
+                        (customer["id"], customer_ref),
+                    ).fetchone()[0]
+                rental_counts = {}
+                for row in rental_rows:
+                    rental_counts[row["status"]] = rental_counts.get(row["status"], 0) + 1
+                payment_counts = {row["status"]: row["count"] for row in payment_rows}
+                support_counts = {row["status"]: row["count"] for row in support_rows}
+                blockers = []
+                if rental_counts.get("active", 0):
+                    blockers.append({"code":"active_rentals","count":rental_counts["active"],"reason":"Active rentals must be resolved before anonymization."})
+                unresolved_payment_statuses = {"pending","processing","requires_action","awaiting_payment","requires_payment_method"}
+                unresolved_payments = sum(count for status, count in payment_counts.items() if status in unresolved_payment_statuses)
+                if unresolved_payments:
+                    blockers.append({"code":"unresolved_payments","count":unresolved_payments,"reason":"Unresolved payments must be reconciled before anonymization."})
+                open_support_statuses = {"open","in_progress"}
+                open_support = sum(count for status, count in support_counts.items() if status in open_support_statuses)
+                if open_support:
+                    blockers.append({"code":"open_support_cases","count":open_support,"reason":"Open support cases must be resolved before anonymization."})
+                return self.send_json(200, {
+                    "customer_ref":customer["customer_ref"],
+                    "customer_status":customer["status"],
+                    "created_at":customer["created_at"],
+                    "linked_records":{
+                        "rentals":sum(rental_counts.values()),
+                        "rentals_by_status":rental_counts,
+                        "payments":sum(payment_counts.values()),
+                        "payments_by_status":payment_counts,
+                        "support_cases":sum(support_counts.values()),
+                        "support_cases_by_status":support_counts,
+                        "audit_entries":audit_count,
+                    },
+                    "anonymization":{
+                        "preview_only":True,
+                        "eligible":not blockers,
+                        "blockers":blockers,
+                        "hard_delete_enabled":False,
+                        "retention_policy_approved":False,
+                    },
+                })
             if path == "/api/v1/admin/campaigns":
                 with db() as c:
                     rows=[rowdict(r) for r in c.execute("""SELECT ca.*,
