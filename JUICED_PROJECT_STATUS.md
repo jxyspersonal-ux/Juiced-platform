@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 105  
-**Last updated:** 2026-12-30 22:23:12 UTC
+**Status revision:** 106  
+**Last updated:** 2026-12-30 22:38:50 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 105; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 106; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -2057,5 +2057,19 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Not verifiable in CI (by design):** the real card collection calls the Stripe Terminal SDK, which needs the station's Stripe test key, a Terminal Location and a connected reader (M2 or Stripe's simulated reader). None are configured, so the default `launchReaderPayment` returns false in CI and on an unprovisioned station. This is isolated behind the seam and cannot run end to end until the owner supplies the Stripe test configuration and connects a reader.
 - **CI:** Android run `52849795098` on `f9b1790d`: 62 emulator tests, 0 failed. After merge, integration head `113a7f6bc943b75a4350ffee26faa13a1d00323c`: backend and Android runs both green.
 - **Remaining to make a customer payment actually complete:** owner Stripe test key + Terminal Location + connected reader; then Terminal initialization needs to happen on the customer path (today it is initialized from the operator screen). Battery release stays NO-GO behind the supplier protocol.
+- **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
+- **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — refund/dispute/reversal adjustment ledger wired to the webhook (#95, revision 106)
+
+- **Task:** Record refunds, disputes and reversals in the immutable adjustment ledger before reporting net proceeds (B8, Issue #95).
+- **Responsible area:** Payments & Stripe; Backend & API; QA.
+- **Status:** Merged into `integration/pricing-webhook-safe` (PR #128), NOT into `main`. Not COMPLETE under this file's rules.
+- **Gap found:** PR #97 added the ledger tables and ORM models but nothing populated them; the Stripe webhook handled only `payment_intent.*`.
+- **Change:** The webhook now records `charge.refunded`, `charge.dispute.created/closed/funds_withdrawn/funds_reinstated` into `stripe_financial_adjustments` with signed minor-unit gross (negative = funds out), idempotent per Stripe event (existing `StripeEvent` dedupe) and per source object (unique `(source_type, source_object_id)`), correlated to the rental by PaymentIntent. Fees, net and venue/JUICED deltas are left NULL until authoritative BalanceTransaction data is retrieved; they are never guessed. A dispute close advances `financial_state` to `dispute_won`/`dispute_lost` on the same row. A refund does not rewrite the rental's payment history. Events for unknown PaymentIntents are acknowledged (200) and recorded as `unmatched` receipts so Stripe does not retry forever. Added admin-only `GET /api/v1/admin/rentals/<built-in function id>/adjustments` and an `adjustments` summary (recorded gross only) in `/api/v1/admin/settlements`.
+- **Tests:** Exact-head backend run `52853566814`: 167 passed (8 new). Covers signed refund recording, per-event and per-object idempotency, second partial refund, dispute created-then-closed state advance, dispute won, unmatched-PI acked-without-recording, settlements reflection, and admin-only access. Stripe fully mocked.
+- **CI after merge:** integration head `7a63359cbf6c1a7fc92018483eb10b61cdb0968f`: backend and Android both green.
+- **Remaining for #95 to be fully done:** retrieve actual Stripe fees for each adjustment (BalanceTransaction) and compute venue/JUICED deltas; subtract settled adjustments from reported net proceeds. That step needs the owner's Stripe test configuration, like the existing per-rental fee reconciliation.
 - **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
 - **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
