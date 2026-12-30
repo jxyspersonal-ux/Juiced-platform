@@ -323,6 +323,34 @@ paths:
       responses:
         '201': { description: Ad event recorded }
         '403': { description: Machine is not targeted }
+  /api/v1/admin/inventory/reconciliations:
+    get:
+      security: [{ AdminBearer: [] }]
+      summary: List recent operator-entered inventory reconciliations
+      responses:
+        '200': { description: Reconciliation sessions and discrepancy snapshots; actor_ref is self-reported, actor_ref_verified is false }
+    post:
+      security: [{ AdminBearer: [] }]
+      summary: Record a caller-asserted operator reference and physical inventory count without changing inventory or telemetry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [machine_code, actor_ref, reason, observed_serials]
+              properties:
+                machine_code: { type: string, minLength: 1 }
+                actor_ref: { type: string, minLength: 1, maxLength: 120, description: Self-reported operator reference from the request body; it is not an authenticated individual identity. }
+                reason: { type: string, minLength: 1, maxLength: 1000 }
+                observed_serials:
+                  type: array
+                  maxItems: 500
+                  items: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        '201': { description: Reconciliation snapshot recorded; actor_ref_source is request_body_self_reported and actor_ref_verified is false; inventory and device telemetry unchanged }
+        '400': { description: Invalid operator, reason, or observed serial list }
+        '404': { description: Machine not found }
   /api/v1/admin/inventory/status:
     post:
       security: [{ AdminBearer: [] }]

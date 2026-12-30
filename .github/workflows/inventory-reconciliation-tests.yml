@@ -1,0 +1,20 @@
+name: Inventory reconciliation tests
+
+on:
+  push:
+    branches: [main, inventory/reconciliation-sessions]
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/inventory-reconciliation-tests.yml"
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run backend regression tests
+        run: python -m unittest backend.tests.test_flow -v
