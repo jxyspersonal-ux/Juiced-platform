@@ -159,6 +159,20 @@ def reconcile_rental(r):
     return r
 
 
+def payment_intent_matches_rental(intent, rental: Rental, station_did: str) -> bool:
+    """Validate all server-owned correlation fields before reusing a stored intent."""
+    metadata = getattr(intent, "metadata", None) or {}
+    return (
+        getattr(intent, "amount", None) == rental.amount_minor
+        and str(getattr(intent, "currency", "")).lower() == rental.currency.lower()
+        and metadata.get("rental_id") == rental.id
+        and metadata.get("machine_id") == rental.machine_id
+        and bool(rental.station_did)
+        and rental.station_did == station_did
+        and metadata.get("station_did") == station_did
+    )
+
+
 @app.get("/api/v1/rental-plans")
 def get_rental_plans():
     """Public customer-facing catalog; only plans with approved fixed terms are exposed."""
@@ -721,10 +735,16 @@ def terminal_connection_token(device: Machine=Depends(require_station_device)):
 def create_payment_intent(rental_id: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
     if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
     rental=db.get(Rental,rental_id)
-    if not rental or (device and rental.machine_id != device.id): raise HTTPException(404,"Rental not found")
+    # A PaymentIntent is scoped to the authenticated station, not merely a
+    # caller-supplied rental ID or a matching machine identifier.
+    if (not rental or rental.machine_id != device.id
+            or not device.station_did or rental.station_did != device.station_did):
+        raise HTTPException(404,"Rental not found")
     if rental.payment_intent_id:
         try:
             pi=stripe.PaymentIntent.retrieve(rental.payment_intent_id)
+            if not payment_intent_matches_rental(pi, rental, device.station_did):
+                raise HTTPException(409, "Existing Stripe PaymentIntent does not match this rental")
             if pi.status in {"requires_payment_method","requires_confirmation","requires_action","processing"}:
                 return {"client_secret":pi.client_secret,"amount_minor":rental.amount_minor,"currency":rental.currency,"payment_intent_id":pi.id}
             if pi.status=="succeeded":
@@ -741,7 +761,8 @@ def create_payment_intent(rental_id: str, device: Machine=Depends(require_statio
     try:
         pi=stripe.PaymentIntent.create(amount=rental.amount_minor,currency=rental.currency,
             payment_method_types=["card_present"],capture_method="automatic",
-            metadata={"rental_id":rental.id,"machine_id":rental.machine_id},
+            metadata={"rental_id":rental.id,"machine_id":rental.machine_id,
+                      "station_did":device.station_did},
             idempotency_key="juiced-rental-"+rental.id)
     except Exception as exc:
         raise HTTPException(502,"Stripe PaymentIntent creation failed") from exc
@@ -773,7 +794,9 @@ async def stripe_webhook(request: Request, background_tasks: BackgroundTasks, db
             raise HTTPException(400, "Stripe PaymentIntent does not match a JUICED rental")
         if (getattr(obj, "amount", None) != rental.amount_minor
                 or str(getattr(obj, "currency", "")).lower() != rental.currency.lower()
-                or metadata.get("machine_id") != rental.machine_id):
+                or metadata.get("machine_id") != rental.machine_id
+                or not rental.station_did
+                or metadata.get("station_did") != rental.station_did):
             raise HTTPException(400, "Stripe PaymentIntent amount, currency, or machine metadata does not match the rental")
         incoming_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
         # Stripe can deliver distinct events out of order. Once funds are
