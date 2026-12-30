@@ -29,6 +29,7 @@ components:
         duration_minutes: { type: integer, minimum: 1, maximum: 10080 }
     Quote:
       type: object
+      required: [quote_id, machine_id, amount_minor, currency, duration_minutes, expires_at]
       properties:
         quote_id: { type: string, format: uuid }
         machine_id: { type: string }
@@ -44,6 +45,7 @@ components:
         customer_ref: { type: string, minLength: 1 }
     Rental:
       type: object
+      required: [rental_id, status, amount_minor, currency, machine_id, duration_minutes, created_at]
       properties:
         rental_id: { type: string }
         status: { type: string }
@@ -52,6 +54,261 @@ components:
         machine_id: { type: string }
         duration_minutes: { type: integer }
         created_at: { type: string, format: date-time }
+    PaymentPlaceholder:
+      type: object
+      required: [error, rental_id, required_next]
+      properties:
+        error: { type: string }
+        rental_id: { type: string }
+        required_next: { type: string }
+    MachinePricing:
+      type: object
+      required: [machine, pricing]
+      properties:
+        machine:
+          type: object
+          required: [id, public_code, display_name, status]
+          properties:
+            id: { type: string }
+            public_code: { type: string }
+            display_name: { type: string }
+            status: { type: string }
+        pricing:
+          type: array
+          items:
+            type: object
+            required: [id, duration_minutes, amount_minor, currency, active]
+            properties:
+              id: { type: string }
+              duration_minutes: { type: integer }
+              amount_minor: { type: integer }
+              currency: { type: string }
+              active: { type: boolean }
+    KioskAds:
+      type: object
+      required: [items, count]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, name, creative_url, creative_type, duration_seconds]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              creative_url: { type: string }
+              creative_type: { type: string }
+              target_url: { type: [string, 'null'] }
+              duration_seconds: { type: integer }
+        count: { type: integer }
+    AdminOverview:
+      type: object
+      required: [rental_counts, machines, paid_rentals, gross_minor, currency, hardware_enabled]
+      properties:
+        rental_counts: { type: object, additionalProperties: { type: integer } }
+        machines: { type: array, items: { type: object } }
+        paid_rentals: { type: integer }
+        gross_minor: { type: integer }
+        currency: { type: string }
+        hardware_enabled: { type: boolean, const: false }
+    InventoryList:
+      type: object
+      required: [items, count, hardware_control_enabled]
+      properties:
+        items: { type: array, items: { type: object } }
+        count: { type: integer }
+        hardware_control_enabled: { type: boolean, const: false }
+    DevPaymentEvent:
+      type: object
+      required: [event_type, rental_id, payment_ref, event_ref, amount_minor, currency]
+      properties:
+        event_type: { type: string, const: payment.succeeded }
+        rental_id: { type: string }
+        payment_ref: { type: string, minLength: 1 }
+        event_ref: { type: string, minLength: 1 }
+        amount_minor: { type: integer, minimum: 0 }
+        currency: { type: string }
+    LocationCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        timezone: { type: string, minLength: 1, maxLength: 80, default: America/Chicago }
+    LocationCreated:
+      type: object
+      required: [location_id, name, timezone, status]
+      properties:
+        location_id: { type: string, format: uuid }
+        name: { type: string }
+        timezone: { type: string }
+        status: { type: string, const: active }
+    MachineRegisterRequest:
+      type: object
+      required: [public_code, display_name]
+      properties:
+        public_code:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: Letters, numbers, hyphens, and underscores only; normalized to uppercase.
+        display_name: { type: string, minLength: 1, maxLength: 120 }
+        location_id: { type: string }
+    MachineRegistered:
+      type: object
+      required: [machine_id, public_code, display_name, status, adapter_type, hardware_control_enabled]
+      properties:
+        machine_id: { type: string, format: uuid }
+        public_code: { type: string }
+        display_name: { type: string }
+        location_id: { type: [string, 'null'] }
+        status: { type: string, const: offline }
+        adapter_type: { type: string, const: disabled }
+        hardware_control_enabled: { type: boolean, const: false }
+    PricingUpsertRequest:
+      type: object
+      required: [machine_code, duration_minutes, amount_minor]
+      properties:
+        machine_code: { type: string, minLength: 1 }
+        duration_minutes: { type: integer, minimum: 1 }
+        amount_minor: { type: integer, minimum: 0 }
+        currency: { type: string, minLength: 3, maxLength: 3, default: USD }
+        active: { type: boolean, default: true }
+    PricingRule:
+      type: object
+      required: [pricing_rule_id, machine_code, duration_minutes, amount_minor, currency, active]
+      properties:
+        pricing_rule_id: { type: string, format: uuid }
+        machine_code: { type: string }
+        duration_minutes: { type: integer }
+        amount_minor: { type: integer }
+        currency: { type: string }
+        active: { type: boolean }
+    CustomerCreateRequest:
+      type: object
+      required: [customer_ref]
+      properties:
+        customer_ref: { type: string, minLength: 1, maxLength: 120 }
+        display_name: { type: string, maxLength: 120 }
+        email: { type: string, maxLength: 254 }
+        phone: { type: string, maxLength: 40 }
+    CustomerCreated:
+      type: object
+      required: [customer_id, customer_ref, status, created_at]
+      properties:
+        customer_id: { type: string, format: uuid }
+        customer_ref: { type: string }
+        status: { type: string, const: active }
+        created_at: { type: string, format: date-time }
+    CampaignCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        creative_url:
+          type: [string, 'null']
+          maxLength: 2048
+          pattern: '^(https://|/uploads/ads/)'
+        creative_type: { type: string, enum: [image, video, file, html], default: image }
+        target_url:
+          type: [string, 'null']
+          maxLength: 2048
+          pattern: '^https://'
+        duration_seconds: { type: integer, minimum: 1, maximum: 3600, default: 10 }
+        starts_at: { type: [string, 'null'] }
+        ends_at: { type: [string, 'null'] }
+        machine_codes:
+          type: array
+          maxItems: 500
+          items: { type: string }
+        status: { type: string, enum: [draft, scheduled, active, paused, completed], default: draft }
+    CampaignCreated:
+      type: object
+      required: [campaign_id, name, status, duration_seconds, machine_count]
+      properties:
+        campaign_id: { type: string, format: uuid }
+        name: { type: string }
+        status: { type: string, enum: [draft, scheduled, active, paused, completed] }
+        duration_seconds: { type: integer }
+        machine_count: { type: integer, minimum: 0 }
+    InventoryStatusRequest:
+      type: object
+      required: [serial_number, status]
+      properties:
+        serial_number: { type: string }
+        status: { type: string, enum: [available, rented, maintenance, retired, missing] }
+    InventoryStatusResult:
+      type: object
+      required: [serial_number, status, hardware_control_enabled]
+      properties:
+        serial_number: { type: string }
+        status: { type: string, enum: [available, rented, maintenance, retired, missing] }
+        hardware_control_enabled: { type: boolean, const: false }
+    LocationUpdateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        timezone: { type: string, minLength: 1, maxLength: 80, default: America/Chicago }
+        status: { type: string, enum: [active, inactive], default: active }
+    LocationUpdated:
+      type: object
+      required: [location_id, name, timezone, status]
+      properties:
+        location_id: { type: string }
+        name: { type: string }
+        timezone: { type: string }
+        status: { type: string, enum: [active, inactive] }
+    MachineAssignRequest:
+      type: object
+      properties:
+        location_id: { type: [string, 'null'] }
+    MachineAssigned:
+      type: object
+      required: [machine_id, location_id]
+      properties:
+        machine_id: { type: string }
+        location_id: { type: [string, 'null'] }
+    BankAssignRequest:
+      type: object
+      required: [serial_number]
+      properties:
+        serial_number: { type: string, minLength: 1 }
+        machine_code: { type: string }
+        slot_number: { type: [integer, 'null'], minimum: 1 }
+    BankAssigned:
+      type: object
+      required: [serial_number, machine_code, slot_number, hardware_control_enabled]
+      properties:
+        serial_number: { type: string }
+        machine_code: { type: [string, 'null'] }
+        slot_number: { type: [integer, 'null'] }
+        hardware_control_enabled: { type: boolean, const: false }
+    CampaignStatusUpdateRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [draft, scheduled, active, paused, completed] }
+    CampaignStatusUpdated:
+      type: object
+      required: [campaign_id, status]
+      properties:
+        campaign_id: { type: string }
+        status: { type: string, enum: [draft, scheduled, active, paused, completed] }
+    AdEventCreateRequest:
+      type: object
+      required: [campaign_id, machine_code, event_type]
+      properties:
+        campaign_id: { type: string }
+        machine_code: { type: string }
+        event_type: { type: string, enum: [impression, click] }
+        session_ref: { type: string, maxLength: 120 }
+    AdEventCreated:
+      type: object
+      required: [event_id, event_type, occurred_at]
+      properties:
+        event_id: { type: string }
+        event_type: { type: string, enum: [impression, click] }
+        occurred_at: { type: string, format: date-time }
 paths:
   /health:
     get:
@@ -68,8 +325,16 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200': { description: Machine and active prices }
-        '404': { description: Machine not found or disabled }
+        '200':
+          description: Machine and active prices
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MachinePricing' }
+        '404':
+          description: Machine not found or disabled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/rentals/quote:
     post:
       summary: Create a five-minute rental quote
@@ -79,9 +344,21 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/QuoteRequest' }
       responses:
-        '201': { description: Quote created }
-        '400': { description: Invalid machine or duration }
-        '404': { description: Machine or price not found }
+        '201':
+          description: Quote created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        '400':
+          description: Invalid machine or duration
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Machine or price not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/rentals:
     post:
       summary: Create a rental awaiting payment
@@ -96,11 +373,31 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/RentalCreate' }
       responses:
-        '201': { description: Rental created }
-        '200': { description: Matching idempotent retry returned }
-        '400': { description: Missing idempotency key or customer reference }
-        '404': { description: Quote not found }
-        '409': { description: Quote expired, consumed, or key reused for different request }
+        '201':
+          description: Rental created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rental' }
+        '200':
+          description: Matching idempotent retry returned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rental' }
+        '400':
+          description: Missing idempotency key or customer reference
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Quote not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Quote expired, consumed, or key reused for different request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/rentals/{rental_id}:
     get:
       summary: Read limited rental status
@@ -110,8 +407,16 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200': { description: Rental status }
-        '404': { description: Rental not found }
+        '200':
+          description: Rental status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rental' }
+        '404':
+          description: Rental not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/rentals/{rental_id}/payment-intent:
     post:
       summary: Payment integration placeholder
@@ -122,7 +427,11 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '501': { description: Payment provider adapter not configured }
+        '501':
+          description: Payment provider adapter not configured
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentPlaceholder' }
   /api/v1/rentals/{rental_id}/return:
     post:
       summary: Return placeholder
@@ -133,7 +442,11 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '409': { description: Hardware return confirmation unavailable }
+        '409':
+          description: Hardware return confirmation unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/payments/webhooks/dev:
     post:
       summary: Local-only simulated payment event
@@ -143,16 +456,33 @@ paths:
           name: X-JUICED-Signature
           required: true
           schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DevPaymentEvent' }
       responses:
         '200': { description: Development event accepted }
-        '401': { description: Invalid signature }
+        '401':
+          description: Invalid signature
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/admin/overview:
     get:
       security: [{ AdminBearer: [] }]
       summary: Network overview
       responses:
-        '200': { description: Rental counts, machines, and gross totals }
-        '401': { description: Administrator authentication required }
+        '200':
+          description: Rental counts, machines, and gross totals
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminOverview' }
+        '401':
+          description: Administrator authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/admin/locations:
     get:
       security: [{ AdminBearer: [] }]
@@ -162,9 +492,27 @@ paths:
     post:
       security: [{ AdminBearer: [] }]
       summary: Create a location
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LocationCreateRequest' }
       responses:
-        '201': { description: Location created }
-        '409': { description: Duplicate location name }
+        '201':
+          description: Location created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LocationCreated' }
+        '400':
+          description: Invalid location name or time zone
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Duplicate location name
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/admin/machines:
     get:
       security: [{ AdminBearer: [] }]
@@ -175,15 +523,42 @@ paths:
     post:
       security: [{ AdminBearer: [] }]
       summary: Register a machine record
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MachineRegisterRequest' }
       responses:
-        '201': { description: Machine registered offline with disabled adapter }
-        '409': { description: Duplicate machine code }
+        '201':
+          description: Machine registered offline with disabled adapter
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MachineRegistered' }
+        '400':
+          description: Invalid machine code or display name
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Active location not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Duplicate machine code
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/admin/banks:
     get:
       security: [{ AdminBearer: [] }]
       summary: List power-bank inventory records
       responses:
-        '200': { description: Software inventory; not verified physical telemetry }
+        '200':
+          description: Software inventory; not verified physical telemetry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InventoryList' }
   /api/v1/admin/banks/register:
     post:
       security: [{ AdminBearer: [] }]
@@ -200,8 +575,27 @@ paths:
     post:
       security: [{ AdminBearer: [] }]
       summary: Create or update a rental price
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PricingUpsertRequest' }
       responses:
-        '200': { description: Pricing rule saved }
+        '200':
+          description: Pricing rule saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PricingRule' }
+        '400':
+          description: Invalid pricing fields
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Machine not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/admin/rentals:
     get:
       security: [{ AdminBearer: [] }]
@@ -280,8 +674,18 @@ paths:
     post:
       security: [{ AdminBearer: [] }]
       summary: Register a customer reference
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerCreateRequest' }
       responses:
-        '201': { description: Customer created }
+        '201':
+          description: Customer created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerCreated' }
+        '400': { description: Invalid customer reference or optional field lengths }
         '409': { description: Customer already exists }
   /api/v1/admin/customers/{customer_ref}/rentals:
     get:
@@ -303,8 +707,19 @@ paths:
     post:
       security: [{ AdminBearer: [] }]
       summary: Create campaign and machine targeting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CampaignCreateRequest' }
       responses:
-        '201': { description: Campaign created }
+        '201':
+          description: Campaign created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CampaignCreated' }
+        '400': { description: Invalid campaign fields, duration, or URL }
+        '404': { description: A selected target machine was not found }
   /api/v1/admin/campaigns/{id}/status:
     post:
       security: [{ AdminBearer: [] }]
@@ -314,21 +729,55 @@ paths:
           name: id
           required: true
           schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CampaignStatusUpdateRequest' }
       responses:
-        '200': { description: Campaign updated }
+        '200':
+          description: Campaign updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CampaignStatusUpdated' }
+        '400': { description: Invalid campaign status }
+        '404': { description: Campaign not found }
   /api/v1/admin/ad-events:
     post:
       security: [{ AdminBearer: [] }]
       summary: Record a targeted campaign impression or click
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdEventCreateRequest' }
       responses:
-        '201': { description: Ad event recorded }
+        '201':
+          description: Ad event recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdEventCreated' }
+        '400': { description: Invalid event type }
         '403': { description: Machine is not targeted }
+        '404': { description: Campaign or machine not found }
+        '409': { description: Campaign is not active or outside its schedule }
   /api/v1/admin/inventory/status:
     post:
       security: [{ AdminBearer: [] }]
       summary: Update power-bank inventory status
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InventoryStatusRequest' }
       responses:
-        '200': { description: Inventory status updated; no hardware command is sent }
+        '200':
+          description: Inventory status updated; no hardware command is sent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InventoryStatusResult' }
+        '400': { description: Invalid inventory status }
+        '404': { description: Power bank not found }
   /api/v1/admin/rentals/{id}/extension-quote:
     post:
       security: [{ AdminBearer: [] }]
@@ -361,8 +810,20 @@ paths:
           name: id
           required: true
           schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LocationUpdateRequest' }
       responses:
-        '200': { description: Venue updated }
+        '200':
+          description: Venue updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LocationUpdated' }
+        '400': { description: Invalid name, timezone, or status }
+        '404': { description: Location not found }
+        '409': { description: Duplicate location name }
   /api/v1/admin/machines/{id}/assign:
     post:
       security: [{ AdminBearer: [] }]
@@ -372,15 +833,134 @@ paths:
           name: id
           required: true
           schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MachineAssignRequest' }
       responses:
-        '200': { description: Machine assignment updated }
+        '200':
+          description: Machine assignment updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MachineAssigned' }
+        '404': { description: Machine or active location not found }
   /api/v1/admin/banks/assign:
     post:
       security: [{ AdminBearer: [] }]
       summary: Assign a power bank to a machine and physical slot in inventory records
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BankAssignRequest' }
       responses:
-        '200': { description: Inventory assignment saved; no hardware command is sent }
+        '200':
+          description: Inventory assignment saved; no hardware command is sent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BankAssigned' }
+        '400': { description: Invalid serial number or slot number }
+        '404': { description: Power bank or machine not found }
         '409': { description: Slot already assigned }
+  /api/v1/admin/battery-health:
+    get:
+      security: [{ AdminBearer: [] }]
+      summary: Read battery-health aggregates from unverified development telemetry
+      responses:
+        '200':
+          description: Aggregate battery health and telemetry freshness; values are not verified physical readings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total_banks, low_battery, low_health, stale_telemetry, unknown_battery, in_use, charging, hardware_control_enabled, telemetry_trust, stale_after_minutes]
+                properties:
+                  total_banks: { type: integer }
+                  low_battery: { type: integer }
+                  low_health: { type: integer }
+                  stale_telemetry: { type: integer }
+                  unknown_battery: { type: integer }
+                  in_use: { type: integer }
+                  charging: { type: integer }
+                  hardware_control_enabled: { type: boolean, const: false }
+                  telemetry_trust: { type: string, const: unverified_development_data }
+                  stale_after_minutes: { type: integer, const: 10 }
+  /api/v1/admin/ads/upload:
+    post:
+      security: [{ AdminBearer: [] }]
+      summary: Upload a campaign creative asset
+      description: Raw request body upload; the Content-Type header selects the accepted media format. Maximum size is 50 MiB.
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+          image/gif:
+            schema: { type: string, format: binary }
+          video/mp4:
+            schema: { type: string, format: binary }
+          video/webm:
+            schema: { type: string, format: binary }
+          application/pdf:
+            schema: { type: string, format: binary }
+      responses:
+        '201':
+          description: Creative stored and public asset URL returned
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, media_type, content_type, size_bytes]
+                properties:
+                  url: { type: string }
+                  media_type: { type: string, enum: [image, video, file] }
+                  content_type: { type: string }
+                  size_bytes: { type: integer }
+        '400': { description: Empty or incomplete upload }
+        '413': { description: Upload exceeds 50 MiB }
+        '415': { description: Unsupported media type or invalid file signature }
+  /api/v1/admin/pricing/{id}/update:
+    post:
+      security: [{ AdminBearer: [] }]
+      summary: Update an existing pricing option
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [duration_minutes, amount_minor]
+              properties:
+                duration_minutes: { type: integer, minimum: 1 }
+                amount_minor: { type: integer, minimum: 0 }
+                active: { type: boolean, default: true }
+      responses:
+        '200': { description: Pricing option updated }
+        '400': { description: Invalid duration or amount }
+        '404': { description: Pricing option not found }
+        '409': { description: Duplicate duration for this machine }
+  /api/v1/admin/pricing/{id}/delete:
+    post:
+      security: [{ AdminBearer: [] }]
+      summary: Delete or archive an existing pricing option
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Pricing option deleted or archived when referenced by a quote }
+        '404': { description: Pricing option not found }
   /api/v1/kiosk/ads:
     get:
       summary: Retrieve active HTTPS advertising creatives targeted to a kiosk
@@ -390,4 +970,8 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200': { description: Targeted, currently active creatives }
+        '200':
+          description: Targeted, currently active creatives
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KioskAds' }

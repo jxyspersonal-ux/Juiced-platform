@@ -61,6 +61,44 @@ class FlowTests(unittest.TestCase):
         s,_=req("/api/v1/admin/audit?limit=abc")
         self.assertEqual(s,400)
 
+    def test_bank_assignment_rejects_invalid_slot_and_unknown_references(self):
+        status,created=req(
+            "/api/v1/admin/banks/register",
+            {"serial_number":"BANK-ASSIGN-ERRORS","model":"TP6000"}
+        )
+        self.assertEqual(status,200)
+        status,_=req(
+            "/api/v1/admin/banks/assign",
+            {"serial_number":"BANK-ASSIGN-ERRORS","machine_code":"","slot_number":0}
+        )
+        self.assertEqual(status,400)
+        status,_=req(
+            "/api/v1/admin/banks/assign",
+            {"serial_number":"BANK-ASSIGN-MISSING","machine_code":"","slot_number":1}
+        )
+        self.assertEqual(status,404)
+        status,_=req(
+            "/api/v1/admin/banks/assign",
+            {"serial_number":"BANK-ASSIGN-ERRORS","machine_code":"NO-SUCH-MACHINE","slot_number":1}
+        )
+        self.assertEqual(status,404)
+
+    def test_location_update_rejects_invalid_and_duplicate_values(self):
+        status,first=req("/api/v1/admin/locations",{"name":"Update Validation A"})
+        self.assertEqual(status,201)
+        status,second=req("/api/v1/admin/locations",{"name":"Update Validation B"})
+        self.assertEqual(status,201)
+        status,_=req(
+            "/api/v1/admin/locations/"+first["location_id"]+"/update",
+            {"name":"","timezone":"America/New_York","status":"active"}
+        )
+        self.assertEqual(status,400)
+        status,_=req(
+            "/api/v1/admin/locations/"+first["location_id"]+"/update",
+            {"name":"Update Validation B","timezone":"America/New_York","status":"active"}
+        )
+        self.assertEqual(status,409)
+
     def test_bank_assignment_prevents_slot_collision(self):
         req("/api/v1/admin/machines/register",{"public_code":"SLOT-2","display_name":"Slot Test"})
         req("/api/v1/admin/banks/register",{"serial_number":"BANK-A","model":"TP6000","machine_code":"TEST-01","slot_number":1})
@@ -353,6 +391,41 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(s,409)
         s,_=req('/api/v1/admin/customers',{'customer_ref':'bad-email','email':'not-an-email'})
         self.assertEqual(s,400)
+
+    def test_campaign_status_and_ad_events_reject_invalid_or_missing_references(self):
+        status,campaign=req(
+            "/api/v1/admin/campaigns",
+            {"name":"Status Validation Campaign","machine_codes":[]}
+        )
+        self.assertEqual(status,201)
+        campaign_id=campaign["campaign_id"]
+
+        status,_=req(
+            "/api/v1/admin/campaigns/"+campaign_id+"/status",
+            {"status":"launched"}
+        )
+        self.assertEqual(status,400)
+        status,_=req(
+            "/api/v1/admin/campaigns/00000000-0000-4000-8000-000000000000/status",
+            {"status":"active"}
+        )
+        self.assertEqual(status,404)
+
+        status,_=req(
+            "/api/v1/admin/ad-events",
+            {"campaign_id":campaign_id,"machine_code":"TEST-01","event_type":"play"}
+        )
+        self.assertEqual(status,400)
+        status,_=req(
+            "/api/v1/admin/ad-events",
+            {"campaign_id":"missing-campaign","machine_code":"TEST-01","event_type":"impression"}
+        )
+        self.assertEqual(status,404)
+        status,_=req(
+            "/api/v1/admin/ad-events",
+            {"campaign_id":campaign_id,"machine_code":"MISSING-MACHINE","event_type":"impression"}
+        )
+        self.assertEqual(status,404)
 
     def test_campaign_create_target_validation_and_status(self):
         s,c=req('/api/v1/admin/campaigns',{'name':'Venue launch','machine_codes':['TEST-01'],'status':'active','creative_type':'image'})
