@@ -1180,3 +1180,224 @@ def test_request_id_is_validated_returned_and_logs_exclude_secrets(client, caplo
     assert record["status_code"] == 200
     assert all("private_query" not in item.message for item in caplog.records if item.name == "juiced.request")
     assert all("test-admin-token" not in item.message for item in caplog.records if item.name == "juiced.request")
+
+
+def test_terminal_connection_token_requires_station_identity_and_test_location(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    created = c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-terminal-token", "name": "Terminal Token Station",
+        "station_did": "DID-TERMINAL-TOKEN",
+    })
+    assert created.status_code == 200
+    station = station_device_headers(c, admin, "machine-terminal-token")
+
+    # The compatibility shared token must not be accepted for a station API.
+    legacy = {"Authorization": "Bearer test-device-token-0123456789-abcdefghijklmnop"}
+    assert c.post("/api/v1/terminal/connection-token", headers=legacy).status_code == 401
+
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    monkeypatch.setenv("STRIPE_TERMINAL_LOCATION_ID", "tml_test_juiced")
+    calls = []
+    monkeypatch.setattr(
+        main_module.stripe.terminal.ConnectionToken,
+        "create",
+        lambda **kwargs: (calls.append(kwargs) or SimpleNamespace(secret="ct_test_secret")),
+    )
+    response = c.post("/api/v1/terminal/connection-token", headers=station)
+    assert response.status_code == 200
+    assert response.json() == {"secret": "ct_test_secret"}
+    assert calls == [{"location": "tml_test_juiced"}]
+
+    # A live key is rejected before any Stripe SDK call.
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_live_not_allowed")
+    calls.clear()
+    blocked = c.post("/api/v1/terminal/connection-token", headers=station)
+    assert blocked.status_code == 503
+    assert calls == []
+
+
+def test_payment_intent_endpoint_is_station_scoped_before_stripe_call(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    for machine_id, station_did in (
+        ("machine-terminal-owner", "DID-TERMINAL-OWNER"),
+        ("machine-terminal-other", "DID-TERMINAL-OTHER"),
+    ):
+        created = c.post("/api/v1/admin/machines", headers=admin, json={
+            "id": machine_id, "name": machine_id, "station_did": station_did,
+        })
+        assert created.status_code == 200
+    rental = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-terminal-other", "machine_id": "machine-terminal-other",
+        "station_did": "DID-TERMINAL-OTHER", "amount_minor": 600,
+        "duration_minutes": 30,
+    })
+    assert rental.status_code == 200
+    owner = station_device_headers(c, admin, "machine-terminal-owner")
+
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    calls = []
+    monkeypatch.setattr(
+        main_module.stripe.PaymentIntent,
+        "create",
+        lambda **kwargs: (calls.append(kwargs) or SimpleNamespace(
+            id="pi_should_not_be_created", client_secret="pi_should_not_be_created_secret"
+        )),
+    )
+    response = c.post(
+        "/api/v1/rentals/rental-terminal-other/payment-intent",
+        headers=owner,
+    )
+    assert response.status_code == 404
+    assert calls == []
+
+
+def test_payment_intent_creation_uses_server_rental_amount_and_idempotency(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    created = c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-terminal-create", "name": "Terminal Create Station",
+        "station_did": "DID-TERMINAL-CREATE",
+    })
+    assert created.status_code == 200
+    rental = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-terminal-create", "machine_id": "machine-terminal-create",
+        "station_did": "DID-TERMINAL-CREATE", "amount_minor": 900,
+        "duration_minutes": 60,
+    })
+    assert rental.status_code == 200
+    station = station_device_headers(c, admin, "machine-terminal-create")
+
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    calls = []
+    monkeypatch.setattr(
+        main_module.stripe.PaymentIntent,
+        "create",
+        lambda **kwargs: (calls.append(kwargs) or SimpleNamespace(
+            id="pi_terminal_create", client_secret="pi_terminal_create_secret"
+        )),
+    )
+    response = c.post(
+        "/api/v1/rentals/rental-terminal-create/payment-intent",
+        headers=station,
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "client_secret": "pi_terminal_create_secret",
+        "amount_minor": 900,
+        "currency": "usd",
+        "payment_intent_id": "pi_terminal_create",
+    }
+    assert calls == [{
+        "amount": 900,
+        "currency": "usd",
+        "payment_method_types": ["card_present"],
+        "capture_method": "automatic",
+        "metadata": {
+            "rental_id": "rental-terminal-create",
+            "machine_id": "machine-terminal-create",
+            "station_did": "DID-TERMINAL-CREATE",
+        },
+        "idempotency_key": "juiced-rental-rental-terminal-create",
+    }]
+
+
+def test_successful_test_webhook_cannot_queue_hardware_while_release_gate_is_off(client, monkeypatch):
+    c, sessions = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    created = c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-terminal-gate", "name": "Terminal Gate Station",
+        "station_did": "DID-TERMINAL-GATE",
+    })
+    assert created.status_code == 200
+    rental = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-terminal-gate", "machine_id": "machine-terminal-gate",
+        "station_did": "DID-TERMINAL-GATE", "amount_minor": 600,
+        "duration_minutes": 30,
+    })
+    assert rental.status_code == 200
+    db = sessions()
+    saved = db.get(Rental, "rental-terminal-gate")
+    saved.payment_intent_id = "pi_terminal_gate"
+    db.commit()
+    db.close()
+
+    monkeypatch.setenv("JUICED_HARDWARE_RELEASE_ENABLED", "false")
+    monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "false")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    event = SimpleNamespace(
+        id="evt_terminal_gate",
+        type="payment_intent.succeeded",
+        livemode=False,
+        data=SimpleNamespace(object=SimpleNamespace(
+            id="pi_terminal_gate",
+            amount=600,
+            currency="usd",
+            metadata={
+                "rental_id": "rental-terminal-gate",
+                "machine_id": "machine-terminal-gate",
+                "station_did": "DID-TERMINAL-GATE",
+            },
+        )),
+    )
+    monkeypatch.setattr(
+        main_module.stripe.Webhook,
+        "construct_event",
+        lambda payload, signature, secret: event,
+    )
+    response = c.post(
+        "/api/v1/stripe/webhook",
+        content=b"{}",
+        headers={"Stripe-Signature": "test-signature"},
+    )
+    assert response.status_code == 200
+    assert response.json()["device_dispatch_queued"] is False
+
+    db = sessions()
+    saved = db.get(Rental, "rental-terminal-gate")
+    assert saved.payment_status == "succeeded"
+    assert saved.status == "paid_waiting_for_dispense"
+    assert saved.dispense_requested_at is None
+    assert db.query(DeviceCommand).filter_by(rental_id=saved.id).count() == 0
+    db.close()
+
+
+@pytest.mark.parametrize("station_metadata", [{"station_did": "DID-SOMEONE-ELSE"}, {}])
+def test_webhook_with_wrong_station_metadata_is_rejected_without_side_effects(
+        client, monkeypatch, station_metadata):
+    c, sessions = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    assert c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-webhook-station", "name": "Webhook Station",
+        "station_did": "DID-WEBHOOK-STATION",
+    }).status_code == 200
+    assert c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-webhook-station", "machine_id": "machine-webhook-station",
+        "station_did": "DID-WEBHOOK-STATION", "amount_minor": 600, "duration_minutes": 30,
+    }).status_code == 200
+    db = sessions()
+    db.get(Rental, "rental-webhook-station").payment_intent_id = "pi_webhook_station"
+    db.commit()
+    db.close()
+
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    event = SimpleNamespace(
+        id="evt_webhook_station", type="payment_intent.succeeded", livemode=False,
+        data=SimpleNamespace(object=SimpleNamespace(
+            id="pi_webhook_station", amount=600, currency="usd",
+            metadata={"rental_id": "rental-webhook-station",
+                      "machine_id": "machine-webhook-station", **station_metadata},
+        )),
+    )
+    monkeypatch.setattr(main_module.stripe.Webhook, "construct_event",
+                        lambda payload, signature, secret: event)
+    response = c.post("/api/v1/stripe/webhook", content=b"{}",
+                      headers={"Stripe-Signature": "test-signature"})
+    assert response.status_code == 400
+
+    db = sessions()
+    saved = db.get(Rental, "rental-webhook-station")
+    assert saved.payment_status == "unpaid"
+    assert db.query(DeviceCommand).filter_by(rental_id=saved.id).count() == 0
+    db.close()
