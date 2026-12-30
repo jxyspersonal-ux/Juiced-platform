@@ -1,5 +1,5 @@
-import os, json, hmac, hashlib, secrets
-from datetime import timedelta, timezone
+import os, json, hmac, hashlib, secrets, logging, time, uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, BackgroundTasks
 from fastapi.responses import HTMLResponse, PlainTextResponse
@@ -14,13 +14,51 @@ from .security import require_admin, require_station_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
 from .dispatch import queue_dispense_command, process_device_command
-from .pricing import list_rental_plans, RENTAL_PLANS
+from .pricing import list_rental_plans, RENTAL_PLANS, calculate_net_distribution
+from .settlement import retrieve_stripe_fee_details
 
 app = FastAPI(title="JUICED API", version="0.2.0")
 
+request_logger = logging.getLogger("juiced.request")
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    response = await call_next(request)
+    # Accept only UUID-shaped caller IDs; never reflect arbitrary header text into logs.
+    supplied_id = request.headers.get("X-Request-ID", "")
+    try:
+        request_id = str(uuid.UUID(supplied_id))
+    except (ValueError, AttributeError):
+        request_id = str(uuid.uuid4())
+    request.state.request_id = request_id
+    started = time.monotonic()
+    status_code = 500
+    unhandled_exception = False
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+    except Exception:
+        unhandled_exception = True
+        # Do not log exception messages, request bodies, query strings, or headers.
+        request_logger.exception(json.dumps({
+            "event": "http_request", "request_id": request_id,
+            "method": request.method, "path": request.url.path,
+            "status_code": status_code, "error_class": "unhandled_exception",
+        }, separators=(",", ":")))
+        raise
+    finally:
+        if not unhandled_exception:
+            record = {
+                "event": "http_request", "request_id": request_id,
+                "method": request.method, "path": request.url.path,
+                "status_code": status_code,
+                "duration_ms": round((time.monotonic() - started) * 1000, 2),
+                "error_class": "http_error" if status_code >= 400 else None,
+            }
+            request_logger.log(
+                logging.ERROR if status_code >= 500 else logging.INFO,
+                json.dumps(record, separators=(",", ":")),
+            )
+    response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
@@ -93,6 +131,16 @@ def serialize_rental(r):
             "returned_at":r.returned_at.isoformat() if r.returned_at else None,
             "created_at":r.created_at.isoformat() if r.created_at else None}
 
+def serialize_admin_rental(r):
+    """Owner view. Settlement data must never reach station-authenticated responses."""
+    return {**serialize_rental(r),
+            "stripe_charge_id":r.stripe_charge_id,"stripe_balance_transaction_id":r.stripe_balance_transaction_id,
+            "stripe_fee_currency":r.stripe_fee_currency,"stripe_fee_minor":r.stripe_fee_minor,
+            "net_after_stripe_minor":r.net_after_stripe_minor,
+            "location_commission_minor":r.location_commission_minor,"juiced_net_minor":r.juiced_net_minor,
+            "fee_reconciliation_status":r.fee_reconciliation_status,
+            "fee_reconciled_at":r.fee_reconciled_at.isoformat() if r.fee_reconciled_at else None}
+
 def reconcile_rental(r):
     # Payment provider confirmation and correlated physical dispense are both required.
     if r.payment_status == "succeeded" and r.dispense_confirmed and r.status not in {"active","returned","expired"}:
@@ -104,6 +152,20 @@ def reconcile_rental(r):
     elif r.dispense_confirmed and r.payment_status != "succeeded":
         r.status="dispensed_waiting_for_payment"
     return r
+
+
+def payment_intent_matches_rental(intent, rental: Rental, station_did: str) -> bool:
+    """Validate all server-owned correlation fields before reusing a stored intent."""
+    metadata = getattr(intent, "metadata", None) or {}
+    return (
+        getattr(intent, "amount", None) == rental.amount_minor
+        and str(getattr(intent, "currency", "")).lower() == rental.currency.lower()
+        and metadata.get("rental_id") == rental.id
+        and metadata.get("machine_id") == rental.machine_id
+        and bool(rental.station_did)
+        and rental.station_did == station_did
+        and metadata.get("station_did") == station_did
+    )
 
 
 @app.get("/api/v1/rental-plans")
@@ -275,7 +337,7 @@ def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
 @app.get("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
 def list_rentals(limit: int=100, db: Session=Depends(get_db)):
     rows=db.scalars(select(Rental).order_by(Rental.created_at.desc()).limit(min(max(limit,1),500))).all()
-    return [serialize_rental(r) for r in rows]
+    return [serialize_admin_rental(r) for r in rows]
 
 @app.get("/api/v1/admin/batteries", dependencies=[Depends(require_admin)])
 def list_batteries(db: Session=Depends(get_db)):
@@ -505,6 +567,43 @@ def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine=Depen
     return {"received":True,"duplicate":False,"event_type":body.event_type,
             "rental":serialize_rental(rental) if rental else None}
 
+@app.get("/api/v1/admin/inventory", dependencies=[Depends(require_admin)])
+def list_admin_inventory(
+    station_did: str | None = None,
+    machine_id: str | None = None,
+    status: str | None = None,
+    limit: int = 200,
+    db: Session = Depends(get_db),
+):
+    """Read-only inventory register. Recorded status is not proof of physical presence."""
+    query = select(Battery)
+    if station_did:
+        query = query.where(Battery.station_did == station_did)
+    if machine_id:
+        query = query.where(Battery.machine_id == machine_id)
+    if status:
+        query = query.where(Battery.status == status)
+    rows = db.scalars(
+        query.order_by(Battery.station_did, Battery.machine_id, Battery.slot_number, Battery.id)
+        .limit(min(max(limit, 1), 500))
+    ).all()
+    items = [{
+        "battery_id": battery.id,
+        "station_did": battery.station_did,
+        "machine_id": battery.machine_id,
+        "slot_number": battery.slot_number,
+        "recorded_status": battery.status,
+        "last_rental_id": battery.last_rental_id,
+        "last_seen_at": battery.last_seen_at.isoformat() if battery.last_seen_at else None,
+        "physical_presence_confirmed": False,
+    } for battery in rows]
+    counts = {}
+    for item in items:
+        counts[item["recorded_status"]] = counts.get(item["recorded_status"], 0) + 1
+    return {"items": items, "returned": len(items), "counts_in_result": counts,
+            "limit": min(max(limit, 1), 500), "physical_presence_confirmed": False}
+
+
 @app.get("/api/v1/admin/hardware/reconciliation-queue", dependencies=[Depends(require_admin)])
 def list_hardware_reconciliation_queue(limit: int=100, db: Session=Depends(get_db)):
     rows=db.scalars(
@@ -611,10 +710,16 @@ def terminal_connection_token(device: Machine=Depends(require_station_device)):
 def create_payment_intent(rental_id: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
     if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
     rental=db.get(Rental,rental_id)
-    if not rental or (device and rental.machine_id != device.id): raise HTTPException(404,"Rental not found")
+    # A PaymentIntent is scoped to the authenticated station, not merely a
+    # caller-supplied rental ID or a matching machine identifier.
+    if (not rental or rental.machine_id != device.id
+            or not device.station_did or rental.station_did != device.station_did):
+        raise HTTPException(404,"Rental not found")
     if rental.payment_intent_id:
         try:
             pi=stripe.PaymentIntent.retrieve(rental.payment_intent_id)
+            if not payment_intent_matches_rental(pi, rental, device.station_did):
+                raise HTTPException(409, "Existing Stripe PaymentIntent does not match this rental")
             if pi.status in {"requires_payment_method","requires_confirmation","requires_action","processing"}:
                 return {"client_secret":pi.client_secret,"amount_minor":rental.amount_minor,"currency":rental.currency,"payment_intent_id":pi.id}
             if pi.status=="succeeded":
@@ -631,7 +736,8 @@ def create_payment_intent(rental_id: str, device: Machine=Depends(require_statio
     try:
         pi=stripe.PaymentIntent.create(amount=rental.amount_minor,currency=rental.currency,
             payment_method_types=["card_present"],capture_method="automatic",
-            metadata={"rental_id":rental.id,"machine_id":rental.machine_id},
+            metadata={"rental_id":rental.id,"machine_id":rental.machine_id,
+                      "station_did":device.station_did},
             idempotency_key="juiced-rental-"+rental.id)
     except Exception as exc:
         raise HTTPException(502,"Stripe PaymentIntent creation failed") from exc
@@ -663,7 +769,9 @@ async def stripe_webhook(request: Request, background_tasks: BackgroundTasks, db
             raise HTTPException(400, "Stripe PaymentIntent does not match a JUICED rental")
         if (getattr(obj, "amount", None) != rental.amount_minor
                 or str(getattr(obj, "currency", "")).lower() != rental.currency.lower()
-                or metadata.get("machine_id") != rental.machine_id):
+                or metadata.get("machine_id") != rental.machine_id
+                or not rental.station_did
+                or metadata.get("station_did") != rental.station_did):
             raise HTTPException(400, "Stripe PaymentIntent amount, currency, or machine metadata does not match the rental")
         incoming_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
         # Stripe can deliver distinct events out of order. Once funds are
@@ -777,8 +885,129 @@ def admin_summary(db: Session=Depends(get_db)):
     counts=dict(db.query(Rental.status,func.count(Rental.id)).group_by(Rental.status).all())
     machines=db.scalar(select(func.count(Machine.id))) or 0
     revenue=db.scalar(select(func.coalesce(func.sum(Rental.amount_minor),0)).where(Rental.payment_status=="succeeded")) or 0
-    return {"machines":machines,"rentals_total":sum(counts.values()),"rentals_by_status":counts,"revenue_minor":revenue,"currency":"usd","vendor":vendor.readiness(),
+    reconciled=Rental.payment_status=="succeeded"
+    settled=Rental.fee_reconciliation_status=="reconciled"
+    fee=db.scalar(select(func.coalesce(func.sum(Rental.stripe_fee_minor),0)).where(reconciled,settled)) or 0
+    settled_net=db.scalar(select(func.coalesce(func.sum(Rental.net_after_stripe_minor),0)).where(reconciled,settled)) or 0
+    location_share=db.scalar(select(func.coalesce(func.sum(Rental.location_commission_minor),0)).where(reconciled,settled)) or 0
+    juiced_net=db.scalar(select(func.coalesce(func.sum(Rental.juiced_net_minor),0)).where(reconciled,settled)) or 0
+    pending_fees=db.scalar(select(func.count(Rental.id)).where(reconciled,Rental.fee_reconciliation_status!="reconciled")) or 0
+    pending_gross=db.scalar(select(func.coalesce(func.sum(Rental.amount_minor),0)).where(reconciled,Rental.fee_reconciliation_status!="reconciled")) or 0
+    return {"machines":machines,"rentals_total":sum(counts.values()),"rentals_by_status":counts,
+            "revenue_minor":revenue,"stripe_fee_minor":fee,"net_after_stripe_minor":settled_net,
+            "location_commission_minor":location_share,"juiced_net_minor":juiced_net,
+            "fee_reconciliation_pending_count":pending_fees,"fee_reconciliation_pending_gross_minor":pending_gross,
+            "currency":"usd","vendor":vendor.readiness(),
             "hardware_release_enabled":os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() == "true"}
+
+@app.post("/api/v1/admin/rentals/{rental_id}/reconcile-fees", dependencies=[Depends(require_admin)])
+def reconcile_rental_fees(rental_id: str, db: Session=Depends(get_db)):
+    """Fetch the actual Stripe BalanceTransaction fee; leave unsettled charges pending."""
+    rental=db.get(Rental,rental_id)
+    if not rental:
+        raise HTTPException(404,"Rental not found")
+    if rental.payment_status != "succeeded" or not rental.payment_intent_id:
+        raise HTTPException(409,"Only paid rentals with a PaymentIntent can be reconciled")
+    if rental.fee_reconciliation_status == "reconciled":
+        return {"rental_id":rental.id,"status":"reconciled","stripe_fee_minor":rental.stripe_fee_minor,
+                "location_commission_minor":rental.location_commission_minor,"juiced_net_minor":rental.juiced_net_minor,
+                "duplicate":True}
+    if not stripe.api_key or not stripe.api_key.startswith("sk_test_"):
+        raise HTTPException(503,"JUICED sandbox fee reconciliation requires a Stripe test secret key")
+    try:
+        details=retrieve_stripe_fee_details(rental.payment_intent_id)
+    except Exception as exc:
+        raise HTTPException(502,"Stripe fee provenance could not be verified; reconciliation remains pending") from exc
+    if details is None:
+        rental.fee_reconciliation_status="pending"
+        db.commit()
+        return {"rental_id":rental.id,"status":"pending","message":"Stripe BalanceTransaction fee is not available yet"}
+    if details["currency"] != rental.currency.lower():
+        raise HTTPException(502,"Stripe BalanceTransaction currency does not match the rental")
+    if details.get("gross_minor") != rental.amount_minor:
+        raise HTTPException(502,"Stripe gross amount does not match the rental amount")
+    try:
+        amounts=calculate_net_distribution(rental.amount_minor,details["fee_minor"])
+    except ValueError as exc:
+        raise HTTPException(502,"Stripe returned a fee inconsistent with the rental amount") from exc
+    rental.stripe_charge_id=details["charge_id"]
+    rental.stripe_balance_transaction_id=details["balance_transaction_id"]
+    rental.stripe_fee_currency=details["currency"]
+    rental.stripe_fee_minor=amounts["stripe_fee_minor"]
+    rental.net_after_stripe_minor=amounts["net_after_stripe_minor"]
+    rental.location_commission_minor=amounts["location_commission_minor"]
+    rental.juiced_net_minor=amounts["juiced_net_minor"]
+    rental.fee_reconciliation_status="reconciled"
+    rental.fee_reconciled_at=utcnow()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409,"Stripe Charge or BalanceTransaction is already reconciled to another rental") from exc
+    return {"rental_id":rental.id,"status":"reconciled",**amounts,
+            "charge_id":details["charge_id"],"balance_transaction_id":details["balance_transaction_id"]}
+
+
+@app.get("/api/v1/admin/settlements", dependencies=[Depends(require_admin)])
+def admin_settlements(start: str | None = None, end: str | None = None,
+                      location_name: str | None = None, db: Session=Depends(get_db)):
+    """Auditable paid-rental settlement totals by venue and optional date range."""
+    def parse_bound(value: str | None, label: str):
+        if value is None:
+            return None
+        try:
+            parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
+        except ValueError as exc:
+            raise HTTPException(400,f"{label} must be an ISO-8601 timestamp") from exc
+        if parsed.tzinfo is None:
+            raise HTTPException(400,f"{label} must include a timezone")
+        return parsed
+    start_at=parse_bound(start,"start")
+    end_at=parse_bound(end,"end")
+    if (start_at is None) != (end_at is None):
+        raise HTTPException(400,"Provide both start and end timestamps, or neither")
+    if start_at and end_at and start_at >= end_at:
+        raise HTTPException(400,"start must be earlier than end")
+
+    base=select(Rental,Machine).join(Machine,Rental.machine_id==Machine.id)
+    base=base.where(Rental.payment_status=="succeeded")
+    if start_at:
+        base=base.where(Rental.created_at>=start_at,Rental.created_at<end_at)
+    if location_name:
+        base=base.where(Machine.location_name==location_name)
+    rows=db.execute(base.order_by(Rental.created_at)).all()
+    totals={}
+    details=[]
+    for rental,machine in rows:
+        if rental.fee_reconciliation_status!="reconciled":
+            continue
+        key=machine.location_name
+        item=totals.setdefault(key,{"location_name":key,"rental_count":0,"gross_minor":0,
+            "stripe_fee_minor":0,"net_after_stripe_minor":0,"location_commission_minor":0,"juiced_net_minor":0})
+        item["rental_count"]+=1
+        for field in ("amount_minor","stripe_fee_minor","net_after_stripe_minor","location_commission_minor","juiced_net_minor"):
+            target={"amount_minor":"gross_minor"}.get(field,field)
+            item[target]+=getattr(rental,field) or 0
+        details.append({"rental_id":rental.id,"machine_id":machine.id,"location_name":key,
+            "created_at":rental.created_at.isoformat() if rental.created_at else None,
+            "currency":rental.currency,"gross_minor":rental.amount_minor,
+            "stripe_fee_minor":rental.stripe_fee_minor,"net_after_stripe_minor":rental.net_after_stripe_minor,
+            "location_commission_minor":rental.location_commission_minor,"juiced_net_minor":rental.juiced_net_minor,
+            "stripe_charge_id":rental.stripe_charge_id,
+            "stripe_balance_transaction_id":rental.stripe_balance_transaction_id})
+    pending_stmt=select(func.count(Rental.id),func.coalesce(func.sum(Rental.amount_minor),0)).join(
+        Machine,Rental.machine_id==Machine.id).where(
+        Rental.payment_status=="succeeded",Rental.fee_reconciliation_status!="reconciled")
+    if start_at:
+        pending_stmt=pending_stmt.where(Rental.created_at>=start_at,Rental.created_at<end_at)
+    if location_name:
+        pending_stmt=pending_stmt.where(Machine.location_name==location_name)
+    pending_count,pending_gross=db.execute(pending_stmt).one()
+    return {"currency":"usd","start":start_at.isoformat() if start_at else None,
+        "end":end_at.isoformat() if end_at else None,"locations":list(totals.values()),
+        "rentals":details,"pending_fee_rental_count":pending_count,
+        "pending_fee_gross_minor":pending_gross}
+
 
 @app.get("/api/v1/admin/vendor-status", dependencies=[Depends(require_admin)])
 def vendor_status(): return vendor.readiness()
