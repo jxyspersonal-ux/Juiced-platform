@@ -24,7 +24,8 @@ class JuicedTerminalController(
     private val context: Context,
     private val api: JuicedApi,
     private val locationId: String,
-    private val listener: (String) -> Unit
+    private val listener: (String) -> Unit,
+    private val onRentalResolved: (String, String) -> Unit = { _, _ -> }
 ) {
     private var discoveryCancelable: com.stripe.stripeterminal.external.callable.Cancelable? = null
     private var paymentInProgress = false
@@ -202,14 +203,16 @@ class JuicedTerminalController(
                         paymentInProgress = false
                         val expiry = rental.optString("expires_at")
                         listener("JUICED verified payment and battery dispense. Rental is ACTIVE. Expires: $expiry")
+                        onRentalResolved(rentalId, "active")
                     }
                     "dispense_exception", "dispense_request_uncertain" -> {
                         paymentInProgress = false
                         listener("Payment is recorded, but the station dispense needs operator reconciliation. Do not retry payment.")
                     }
-                    "returned" -> {
+                    "returned", "expired", "cancelled" -> {
                         paymentInProgress = false
-                        listener("JUICED confirmed the battery return.")
+                        listener("JUICED confirmed the rental is closed (${rental.optString("status")}).")
+                        onRentalResolved(rentalId, rental.optString("status"))
                     }
                     else -> scheduleStatusPoll(rentalId, attempt + 1)
                 }
