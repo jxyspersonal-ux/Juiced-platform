@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -15,8 +16,18 @@ if (juicedApiEnvironment !in allowedApiEnvironments) {
 if (juicedApiEnvironment in setOf("STAGING", "PRODUCTION") && juicedApiBaseUrl.isBlank()) {
     throw GradleException("An explicit juicedApiBaseUrl is required for STAGING and PRODUCTION builds.")
 }
-if (juicedApiBaseUrl.isNotBlank() && !juicedApiBaseUrl.startsWith("https://")) {
-    throw GradleException("juicedApiBaseUrl must use HTTPS.")
+if (juicedApiBaseUrl.isNotBlank()) {
+    val target = runCatching { URI(juicedApiBaseUrl) }.getOrNull()
+    val isPlainHttpsOrigin = target != null &&
+        target.scheme == "https" &&
+        !target.host.isNullOrBlank() &&
+        target.userInfo == null &&
+        target.query == null &&
+        target.fragment == null &&
+        target.path.orEmpty() in setOf("", "/")
+    if (!isPlainHttpsOrigin) {
+        throw GradleException("juicedApiBaseUrl must be an absolute HTTPS origin such as https://api.example.com, with no credentials, path, query or fragment.")
+    }
 }
 val escapedApiBaseUrl = juicedApiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 

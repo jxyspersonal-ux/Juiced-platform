@@ -208,9 +208,6 @@ class JuicedApi(
         }
     }
 
-    companion object {
-    }
-
     /** Keep this client alive for the process lifetime: Terminal retains its token provider. */
     fun close() { executor.shutdownNow() }
 }

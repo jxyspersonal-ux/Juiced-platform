@@ -25,6 +25,9 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      # Every Gradle step, including the emulator run, builds the same CI-labelled app.
+      ORG_GRADLE_PROJECT_juicedApiEnvironment: ci
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -68,8 +71,11 @@ jobs:
           ls -l /dev/kvm
           echo "KVM is accessible to the emulator process."
 
+      - name: Verify API target configuration rules
+        run: bash android-kiosk/scripts/test-api-target-config.sh
+
       - name: Verify TS58 native ABI and build debug APK
-        run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon -PjuicedApiEnvironment=ci
+        run: gradle -p android-kiosk :app:verifyTs58Abi :app:assembleDebug --no-daemon
 
       - name: Run TS58 protocol unit tests
         run: gradle -p android-kiosk :app:testDebugUnitTest --no-daemon
