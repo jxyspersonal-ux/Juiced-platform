@@ -1297,6 +1297,7 @@ def test_payment_intent_creation_uses_server_rental_amount_and_idempotency(clien
         "metadata": {
             "rental_id": "rental-terminal-create",
             "machine_id": "machine-terminal-create",
+            "station_did": "DID-TERMINAL-CREATE",
         },
         "idempotency_key": "juiced-rental-rental-terminal-create",
     }]
@@ -1358,5 +1359,45 @@ def test_successful_test_webhook_cannot_queue_hardware_while_release_gate_is_off
     assert saved.payment_status == "succeeded"
     assert saved.status == "paid_waiting_for_dispense"
     assert saved.dispense_requested_at is None
+    assert db.query(DeviceCommand).filter_by(rental_id=saved.id).count() == 0
+    db.close()
+
+
+@pytest.mark.parametrize("station_metadata", [{"station_did": "DID-SOMEONE-ELSE"}, {}])
+def test_webhook_with_wrong_station_metadata_is_rejected_without_side_effects(
+        client, monkeypatch, station_metadata):
+    c, sessions = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    assert c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-webhook-station", "name": "Webhook Station",
+        "station_did": "DID-WEBHOOK-STATION",
+    }).status_code == 200
+    assert c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-webhook-station", "machine_id": "machine-webhook-station",
+        "station_did": "DID-WEBHOOK-STATION", "amount_minor": 600, "duration_minutes": 30,
+    }).status_code == 200
+    db = sessions()
+    db.get(Rental, "rental-webhook-station").payment_intent_id = "pi_webhook_station"
+    db.commit()
+    db.close()
+
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    event = SimpleNamespace(
+        id="evt_webhook_station", type="payment_intent.succeeded", livemode=False,
+        data=SimpleNamespace(object=SimpleNamespace(
+            id="pi_webhook_station", amount=600, currency="usd",
+            metadata={"rental_id": "rental-webhook-station",
+                      "machine_id": "machine-webhook-station", **station_metadata},
+        )),
+    )
+    monkeypatch.setattr(main_module.stripe.Webhook, "construct_event",
+                        lambda payload, signature, secret: event)
+    response = c.post("/api/v1/stripe/webhook", content=b"{}",
+                      headers={"Stripe-Signature": "test-signature"})
+    assert response.status_code == 400
+
+    db = sessions()
+    saved = db.get(Rental, "rental-webhook-station")
+    assert saved.payment_status == "unpaid"
     assert db.query(DeviceCommand).filter_by(rental_id=saved.id).count() == 0
     db.close()
