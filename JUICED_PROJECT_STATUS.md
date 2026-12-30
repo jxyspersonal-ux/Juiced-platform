@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 101  
-**Last updated:** 2026-12-30 05:41:53 UTC
+**Status revision:** 102  
+**Last updated:** 2026-12-30 07:05:23 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 101; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 102; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -1959,4 +1959,36 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Remaining dependencies:** Owner approval for the next merges. Suggested order: Stripe Terminal #99, #103, #100; checkout #77, #86; then #97, #120, #72, with CI after each. #72 needs `JUICED_RATE_LIMIT_HMAC_SECRET` before any staging deployment. PR #25 and PR #27 are superseded by integration and can be closed by the owner. The canonical staging service is still unselected.
 - **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, or environment change occurred. Physical battery testing remains NO-GO.
 - **Files changed:** Those in PRs #117 and #76; conflict and fixture updates on the #72, #97 and #120 branches; this file.
+- **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — eight PRs merged into integration: Terminal, checkout, ledger, rate limits (revision 102)
+
+- **Task:** Carry out the owner-approved merge of PRs #99, #103, #100, #77, #86, #97, #120 and #72 into `integration/pricing-webhook-safe`, with CI after each (A1-A3, B3, B5, B8, C3, C6).
+- **Responsible area:** Payments & Stripe; Android & kiosk; Backend & API; QA & security.
+- **Status:** Merged into the integration branch, NOT into `main`. These tasks are therefore not COMPLETE under this file's rules.
+- **Owner approval:** Given in the working chat on 2026-12-30 (America/Chicago). Draft PRs were marked ready and stacked PRs retargeted to integration in order to merge.
+
+| PR | Merged head | Integration commit | Backend / Android run | Tests on integration |
+|---|---|---|---|---|
+| #99 | `5da27413` | `b31cfa82` | `52692418195` / `52692418203` | 125 backend, 26 emulator |
+| #103 | `2c45c2b2` | `baef8c73` | `52693309860` / `52693309825` | 128 backend, 26 emulator |
+| #100 | `2663145f` | `d23aa112` | `52694093056` / `52694092621` | 134 backend, 26 emulator |
+| #77 | `85e5041b` | `0fd5ff11` | `52694862649` / `52694862655` | 134 backend, 30 emulator |
+| #86 | `f977edda` | `d9f92995` | `52695802458` / `52695802481` | 134 backend, 42 emulator |
+| #97 | `48f266a7` | `30b8e80f` | `52696634869` / `52696634929` | 138 backend, 42 emulator |
+| #120 | `3c994a57` | `9998919e` | `52697645261` / `52697645202` | 138 backend, 42 emulator |
+| #72 | `1cee4858` | `76c762aa` | `52698987153` / `52698987154` | 148 backend, 42 emulator |
+
+- **Current integration head:** `76c762aa023f2e68ae64a13f627880e98d1547e3`. Every run in the table succeeded with zero failures.
+- **Changes made while merging:** PR #100's PaymentIntent expectation now includes the station DID that #99 requires, plus two new cases proving a webhook with a wrong or missing station DID is rejected with no payment change and no hardware command.
+- **Error and repair:** Commit `3501f55be4f4942463b14889c8473891a4a41942` was pushed to the PR #72 branch with an emptied `backend/README.md` and unresolved conflict markers in `models.py`. CI run `52697653264` failed on it. It was repaired by `1cee48584dc6eae0017872ca44ce45a2c5070661` (run `52698789188`, 148 tests) before the merge. The bad commit remains in history; it was never the integration head.
+- **Superseded run:** Android run `52694864420` on #86 was cancelled by the workflow's concurrency rule; run `52694864634` on the same head passed 42/42.
+- **Migration ledger:** Integration now holds `0002`-`0010` with unique numbers and an automated collision check. The actual files were applied in order to a disposable local PostgreSQL 16 database and the existing synthetic rental was preserved. The pre-`0002` tables were hand-reconstructed, so this is not a rehearsal against a deployed schema. No deployed database was migrated.
+- **Still incomplete:** #97 supplies only the refund/dispute schema; webhook processing and reporting for Issue #95 remain. Issue #21 still needs true process-death and failed-payment-retry evidence. All Stripe tests are mocked.
+- **Superseded PRs:** #119 is now closed because its commits are contained in integration. #124's changes are also in integration. #25 and #27 are superseded. Closing #124, #25 and #27 is the owner's decision.
+- **Next unblocked work:** Android #116, #111, #107 (conflict expected in `MainActivity.kt`), #94 and #85.
+- **Route to `main`:** PR #13 targets `integration/ts58-stripe-staging-compat`, which leads to `work/ts58-independent-hardware-probe`. Revision 087 records that branch as the Render source for `juiced-api-5pii`, so check its auto-deploy setting before any merge there. The hardware branch's `0007_machine_hardware_identity.sql` must be renumbered to `0011` or later first.
+- **Blocked on owner:** Canonical staging service choice; `JUICED_RATE_LIMIT_HMAC_SECRET`, without which quotes and new rentals return 503; Stripe test-mode settings.
+- **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, or environment change occurred. Physical battery testing remains NO-GO.
 - **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
