@@ -113,6 +113,19 @@ def audit(c, actor, actor_ref, action, entity_type, entity_id, metadata=None):
     c.execute("INSERT INTO audit_logs VALUES(?,?,?,?,?,?,?,?)",
         (str(uuid.uuid4()), actor, actor_ref, action, entity_type, entity_id, json.dumps(metadata or {}), now()))
 
+def normalize_campaign_timestamp(value, field_name):
+    """Parse an ISO-8601 timestamp with an explicit offset and store it in UTC."""
+    if value is None or not str(value).strip():
+        return None
+    raw = str(value).strip()
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        raise APIError(400, field_name + " must be a valid ISO-8601 timestamp with a timezone offset")
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise APIError(400, field_name + " must include a timezone offset")
+    return parsed.astimezone(timezone.utc).isoformat()
+
 def rowdict(row):
     return dict(row) if row else None
 
@@ -373,13 +386,15 @@ class Handler(BaseHTTPRequestHandler):
                 name=str(data.get("name","")).strip(); creative_url=str(data.get("creative_url","")).strip() or None
                 creative_type=str(data.get("creative_type","image")).strip().lower(); target_url=str(data.get("target_url","")).strip() or None
                 duration_seconds=data.get("duration_seconds",10)
-                starts=str(data.get("starts_at","")).strip() or None; ends=str(data.get("ends_at","")).strip() or None
+                starts=normalize_campaign_timestamp(data.get("starts_at"), "starts_at")
+                ends=normalize_campaign_timestamp(data.get("ends_at"), "ends_at")
                 machine_codes=data.get("machine_codes",[]); status=str(data.get("status","draft")).strip().lower()
                 if not name or len(name)>120 or creative_type not in ("image","video","file","html") or status not in ("draft","scheduled","active","paused","completed") or not isinstance(machine_codes,list) or len(machine_codes)>500:
                     raise APIError(400,"Valid campaign name, creative type, status, and machine_codes list are required")
                 if isinstance(duration_seconds,bool) or not isinstance(duration_seconds,int) or not 1<=duration_seconds<=3600:
                     raise APIError(400,"duration_seconds must be a whole number from 1 to 3600")
-                if starts and ends and ends<=starts: raise APIError(400,"ends_at must be after starts_at")
+                if starts and ends and datetime.fromisoformat(ends) <= datetime.fromisoformat(starts):
+                    raise APIError(400,"ends_at must be after starts_at")
                 if creative_url and (len(creative_url)>2048 or not (creative_url.startswith("https://") or creative_url.startswith("/uploads/ads/"))):
                     raise APIError(400,"Creative must be an HTTPS URL or an uploaded JUICED media file")
                 if target_url and (len(target_url)>2048 or not target_url.startswith("https://")):
