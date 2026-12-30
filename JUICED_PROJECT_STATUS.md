@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 103  
-**Last updated:** 2026-12-30 15:11:31 UTC
+**Status revision:** 104  
+**Last updated:** 2026-12-30 21:52:17 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 103; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 104; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -2025,5 +2025,23 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Not touched:** Hardware-branch PRs #2, #3, #9, #90, #101, #102, #105, #108 and #114, because revision 087 records that branch as a Render deployment source.
 - **Superseded:** #25, #27 and #124 can be closed by the owner.
 - **Blocked on owner:** Canonical server and staging service; Render auto-deploy status; `JUICED_RATE_LIMIT_HMAC_SECRET`; Stripe test-mode settings.
+- **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
+- **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — supplier-parity test + customer tier checkout start (revision 104)
+
+- **Task:** Using the supplier ChargerPos APK as the behavioral spec, prove JUICED does not reproduce the field failures, and let a customer start a rental by choosing a tier (A1/A2, B1).
+- **Responsible area:** Payments & Stripe; Android & kiosk; QA.
+- **Status:** Merged into `integration/pricing-webhook-safe`, NOT into `main`. Not COMPLETE under this file's rules.
+- **Owner approval:** On 2026-12-30 the owner directed continuous work and confirmed the customer should choose between 30-minute and 1-hour (and 2-hour) tiers, with all-day withheld.
+
+- **Field-failure diagnosis (supplier APK + owner video):** The supplier app drives each rental through its cloud at `coolinktech.com` (acts: `charging_rules`, `connection_token`, `create_paymentIntent`, `order_information`). The video shows `charging_rules:Failed` and `create_paymentIntent:Failed` then "There are no Rentable Power Banks". `coolinktech.com` currently serves only an empty "loading" shell. Conclusion: the supplier's backend, not the TS58 hardware, is failing for that device. This is evidence only; no supplier code was copied, and the serial/battery-release protocol was deliberately not reproduced.
+
+- **PR #125 (merged, test-only):** `backend/tests/test_supplier_flow_compat.py` encodes the supplier flow as the spec and asserts JUICED answers each step with real data: a non-empty, correctly priced catalog (30_minutes=600, 1_hour=900, 2_hours=1500, usd), a Terminal connection token, a full create-rental to PaymentIntent path returning a client secret, and order status. Also asserts a live Stripe key is refused. Exact-head backend run `52809969828`: 159 passed. Stripe mocked.
+- **PR #126 (merged):** Customer screen (`CustomerKioskActivity`) now turns a tier tap into a real checkout start: a "Rent for $X" button creates a server-priced rental via `POST /api/v1/device/rentals` with a stable rental ID and idempotency key, then prompts the customer to pay at the reader. The kiosk never submits an amount. A double tap or retry resolves to one rental. All-day stays withheld (duration filter keeps only 30/60/120). Two pre-existing no-controls tests were scoped to visible buttons because a hidden Rent button is now in the tree.
+- **CI:** After both merges, integration head `b0940b3f135b6ac27db07a20e76bcab0988c682a`: backend and Android kiosk runs both green; Android reports 61 emulator tests, 0 failed, including `tappingRentStartsExactlyOneServerPricedRentalAndPromptsForTheReader`, `doubleTapRentCreatesOnlyOneRental`, and `verifiedStationShowsOnlyApprovedServerPricedPlansAndNeverCreatesARental`.
+
+- **Still incomplete (genuinely blocked on owner/hardware):** Card collection at the reader from the customer screen needs the owner's Stripe test config, Terminal Location and a reader (M2 or simulated); it is not wired into the customer Activity yet. Battery release stays NO-GO behind the supplier protocol. Refund/dispute webhook processing (#95) and failed-payment/process-death recovery evidence (#21) remain.
 - **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
 - **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
