@@ -189,3 +189,37 @@ def test_settlement_report_requires_complete_timezone_aware_range(fee_client):
     assert client.get("/api/v1/admin/settlements?start=2026-12-01T00:00:00Z", headers=ADMIN).status_code == 400
     assert client.get("/api/v1/admin/settlements?start=2026-12-02T00:00:00Z&end=2026-12-01T00:00:00Z", headers=ADMIN).status_code == 400
     assert client.get("/api/v1/admin/settlements?start=2026-12-01T00:00:00&end=2026-12-02T00:00:00", headers=ADMIN).status_code == 400
+
+
+SETTLEMENT_FIELDS = {
+    "stripe_charge_id", "stripe_balance_transaction_id", "stripe_fee_currency",
+    "stripe_fee_minor", "net_after_stripe_minor", "location_commission_minor",
+    "juiced_net_minor", "fee_reconciliation_status", "fee_reconciled_at",
+}
+
+
+def test_settlement_fields_are_admin_only(fee_client):
+    client, sessions = fee_client
+    make_paid_rental(client, sessions, "rental-fee-private", "machine-fee-private")
+    issued = client.post("/api/v1/admin/machines/machine-fee-private/device-credentials",
+                         headers=ADMIN, json={"label": "CI station"})
+    assert issued.status_code == 200, issued.text
+    station = {"Authorization": "Bearer " + issued.json()["token"]}
+    db = sessions()
+    db.get(Rental, "rental-fee-private").station_did = "DID-MACHINE-FEE-PRIVATE"
+    db.commit()
+    db.close()
+
+    status = client.get("/api/v1/rentals/rental-fee-private", headers=station)
+    assert status.status_code == 200, status.text
+    assert status.json()["amount_minor"] == 600
+    assert not SETTLEMENT_FIELDS & status.json().keys()
+
+    created = client.post("/api/v1/device/rentals",
+                          headers={**station, "Idempotency-Key": "settlement-privacy-key"},
+                          json={"id": "rental-fee-private-new", "plan_id": "30_minutes"})
+    assert created.status_code == 200, created.text
+    assert not SETTLEMENT_FIELDS & created.json().keys()
+
+    rows = client.get("/api/v1/admin/rentals", headers=ADMIN).json()
+    assert rows and all(SETTLEMENT_FIELDS <= row.keys() for row in rows)
