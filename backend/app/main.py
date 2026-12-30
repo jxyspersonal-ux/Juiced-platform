@@ -9,7 +9,7 @@ from sqlalchemy import select, func, text
 from sqlalchemy.exc import IntegrityError
 import stripe
 from .database import Base, engine, get_db
-from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, DeviceCredential, CustomerRentalRequest, utcnow
+from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, DeviceCredential, CustomerRentalRequest, StripeFinancialAdjustment, StripeAdjustmentEvent, utcnow
 from .security import require_admin, require_station_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
@@ -363,6 +363,15 @@ def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
     row=Rental(**data,device_order_id=str(int(secrets.token_hex(5),16)))
     db.add(row); db.commit(); db.refresh(row)
     return serialize_rental(row)
+
+@app.get("/api/v1/admin/rentals/{rental_id}/adjustments", dependencies=[Depends(require_admin)])
+def admin_rental_adjustments(rental_id: str, db: Session=Depends(get_db)):
+    if db.get(Rental, rental_id) is None:
+        raise HTTPException(404, "Rental not found")
+    rows=db.scalars(select(StripeFinancialAdjustment).where(
+        StripeFinancialAdjustment.rental_id==rental_id).order_by(
+        StripeFinancialAdjustment.created_at)).all()
+    return {"rental_id":rental_id,"adjustments":[serialize_adjustment(a) for a in rows]}
 
 @app.get("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
 def list_rentals(limit: int=100, db: Session=Depends(get_db)):
@@ -774,6 +783,71 @@ def create_payment_intent(rental_id: str, device: Machine=Depends(require_statio
     rental.payment_intent_id=pi.id; db.commit()
     return {"client_secret":pi.client_secret,"amount_minor":rental.amount_minor,"currency":rental.currency,"payment_intent_id":pi.id}
 
+def serialize_adjustment(a):
+    return {"id":a.id,"rental_id":a.rental_id,"payment_intent_id":a.payment_intent_id,
+        "charge_id":a.charge_id,"source_type":a.source_type,"source_object_id":a.source_object_id,
+        "currency":a.currency,"gross_amount_minor":a.gross_amount_minor,
+        "fee_amount_minor":a.fee_amount_minor,"net_amount_minor":a.net_amount_minor,
+        "venue_share_delta_minor":a.venue_share_delta_minor,"juiced_share_delta_minor":a.juiced_share_delta_minor,
+        "financial_state":a.financial_state,"processing_status":a.processing_status,
+        "fees_settled":a.fee_amount_minor is not None,
+        "source_created_at":a.source_created_at.isoformat() if a.source_created_at else None,
+        "created_at":a.created_at.isoformat() if a.created_at else None}
+
+
+def _parse_stripe_timestamp(value):
+    try:
+        if value in (None, ""):
+            return None
+        return datetime.fromtimestamp(int(value), tz=timezone.utc)
+    except (ValueError, TypeError, OSError, OverflowError):
+        return None
+
+
+# A dispute's lifecycle state. The closed state (won/lost) is resolved from the
+# dispute status at close time, not from this map.
+_DISPUTE_OPEN_STATES = {
+    "charge.dispute.created": "disputed",
+    "charge.dispute.funds_withdrawn": "disputed",
+    "charge.dispute.funds_reinstated": "dispute_funds_reinstated",
+}
+
+
+def _record_stripe_adjustment(db, *, rental, payment_intent_id, charge_id, source_type,
+                              source_object_id, signed_amount_minor, currency,
+                              financial_state, source_created_at):
+    """Record one immutable, idempotent refund/dispute/reversal fact.
+
+    Amounts are signed minor units (negative = funds leaving JUICED). Fee and net
+    are left NULL until authoritative Stripe BalanceTransaction data is retrieved;
+    NULL must never be read as zero. A repeated source object is not re-inserted;
+    only a dispute's lifecycle state may advance. Returns (adjustment_or_None, status).
+    """
+    if not source_object_id:
+        return None, "missing_source_object"
+    existing = db.scalar(select(StripeFinancialAdjustment).where(
+        StripeFinancialAdjustment.source_type == source_type,
+        StripeFinancialAdjustment.source_object_id == source_object_id))
+    if existing is not None:
+        if source_type == "dispute" and financial_state and existing.financial_state != financial_state:
+            existing.financial_state = financial_state
+        return existing, "duplicate_object"
+    if rental is None:
+        return None, "unmatched_payment_intent"
+    adjustment = StripeFinancialAdjustment(
+        id="adj_" + secrets.token_hex(10),
+        rental_id=rental.id, payment_intent_id=payment_intent_id or "",
+        charge_id=charge_id or "", source_type=source_type, source_object_id=source_object_id,
+        currency=(currency or rental.currency or "usd").lower(),
+        gross_amount_minor=signed_amount_minor,
+        fee_amount_minor=None, net_amount_minor=None,
+        venue_share_delta_minor=None, juiced_share_delta_minor=None,
+        financial_state=financial_state or "recorded", processing_status="recorded",
+        source_created_at=source_created_at)
+    db.add(adjustment)
+    return adjustment, "recorded"
+
+
 @app.post("/api/v1/payments/webhooks/stripe")
 @app.post("/api/v1/stripe/webhook")
 async def stripe_webhook(request: Request, background_tasks: BackgroundTasks, db: Session=Depends(get_db), stripe_signature: str | None=Header(default=None)):
@@ -812,6 +886,47 @@ async def stripe_webhook(request: Request, background_tasks: BackgroundTasks, db
         reconcile_rental(rental)
         if event.type=="payment_intent.succeeded":
             command,dispatch_message=queue_dispense_command(rental,db)
+    elif event.type=="charge.refunded":
+        charge=event.data.object
+        payment_intent_id=str(getattr(charge,"payment_intent","") or "")
+        rental=db.scalar(select(Rental).where(Rental.payment_intent_id==payment_intent_id)) if payment_intent_id else None
+        refunds=getattr(getattr(charge,"refunds",None),"data",None) or []
+        last_adjustment=None; recorded_any=False
+        for refund in refunds:
+            adjustment,status=_record_stripe_adjustment(db,rental=rental,
+                payment_intent_id=payment_intent_id,charge_id=str(getattr(charge,"id","") or ""),
+                source_type="refund",source_object_id=str(getattr(refund,"id","") or ""),
+                signed_amount_minor=-int(getattr(refund,"amount",0) or 0),
+                currency=str(getattr(refund,"currency","") or ""),financial_state="refunded",
+                source_created_at=_parse_stripe_timestamp(getattr(refund,"created",None)))
+            if adjustment is not None: last_adjustment=adjustment
+            if status=="recorded": recorded_any=True
+        receipt_status=("recorded" if recorded_any else
+            "unmatched_payment_intent" if rental is None else
+            "duplicate_object" if refunds else "no_refund_objects")
+        db.add(StripeAdjustmentEvent(stripe_event_id=event.id,
+            adjustment_id=last_adjustment.id if last_adjustment else None,
+            event_type=event.type,processing_status=receipt_status,
+            error_code=None if last_adjustment else "unmatched",processed_at=utcnow()))
+    elif event.type in {"charge.dispute.created","charge.dispute.closed",
+                        "charge.dispute.funds_withdrawn","charge.dispute.funds_reinstated"}:
+        dispute=event.data.object
+        payment_intent_id=str(getattr(dispute,"payment_intent","") or "")
+        rental=db.scalar(select(Rental).where(Rental.payment_intent_id==payment_intent_id)) if payment_intent_id else None
+        if event.type=="charge.dispute.closed":
+            financial_state="dispute_lost" if str(getattr(dispute,"status","")).lower()=="lost" else "dispute_won"
+        else:
+            financial_state=_DISPUTE_OPEN_STATES.get(event.type,"disputed")
+        adjustment,status=_record_stripe_adjustment(db,rental=rental,
+            payment_intent_id=payment_intent_id,charge_id=str(getattr(dispute,"charge","") or ""),
+            source_type="dispute",source_object_id=str(getattr(dispute,"id","") or ""),
+            signed_amount_minor=-int(getattr(dispute,"amount",0) or 0),
+            currency=str(getattr(dispute,"currency","") or ""),financial_state=financial_state,
+            source_created_at=_parse_stripe_timestamp(getattr(dispute,"created",None)))
+        db.add(StripeAdjustmentEvent(stripe_event_id=event.id,
+            adjustment_id=adjustment.id if adjustment else None,
+            event_type=event.type,processing_status=status,
+            error_code=None if adjustment else "unmatched",processed_at=utcnow()))
     db.add(StripeEvent(id=event.id,event_type=event.type))
     db.commit()
     if command:
@@ -1109,10 +1224,23 @@ def admin_settlements(start: str | None = None, end: str | None = None,
     if location_name:
         pending_stmt=pending_stmt.where(Machine.location_name==location_name)
     pending_count,pending_gross=db.execute(pending_stmt).one()
+    def adj_scope(stmt):
+        stmt=stmt.join(Rental,StripeFinancialAdjustment.rental_id==Rental.id).join(
+            Machine,Rental.machine_id==Machine.id)
+        if start_at: stmt=stmt.where(Rental.created_at>=start_at,Rental.created_at<end_at)
+        if location_name: stmt=stmt.where(Machine.location_name==location_name)
+        return stmt
+    adj_count,adj_gross=db.execute(adj_scope(select(func.count(StripeFinancialAdjustment.id),
+        func.coalesce(func.sum(StripeFinancialAdjustment.gross_amount_minor),0)))).one()
+    adj_unsettled=db.execute(adj_scope(select(func.count(StripeFinancialAdjustment.id))).where(
+        StripeFinancialAdjustment.fee_amount_minor.is_(None))).scalar()
     return {"currency":"usd","start":start_at.isoformat() if start_at else None,
         "end":end_at.isoformat() if end_at else None,"locations":list(totals.values()),
         "rentals":details,"pending_fee_rental_count":pending_count,
-        "pending_fee_gross_minor":pending_gross}
+        "pending_fee_gross_minor":pending_gross,
+        "adjustments":{"count":adj_count,"recorded_gross_minor":adj_gross,
+            "fees_unsettled_count":adj_unsettled,
+            "note":"Signed gross of recorded refund/dispute/reversal facts; fees and net are excluded until settled."}}
 
 
 @app.get("/api/v1/admin/vendor-status", dependencies=[Depends(require_admin)])
