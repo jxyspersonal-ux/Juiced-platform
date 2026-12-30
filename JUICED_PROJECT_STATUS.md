@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 102  
-**Last updated:** 2026-12-30 07:05:23 UTC
+**Status revision:** 103  
+**Last updated:** 2026-12-30 15:11:31 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 102; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 103; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -1991,4 +1991,39 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Route to `main`:** PR #13 targets `integration/ts58-stripe-staging-compat`, which leads to `work/ts58-independent-hardware-probe`. Revision 087 records that branch as the Render source for `juiced-api-5pii`, so check its auto-deploy setting before any merge there. The hardware branch's `0007_machine_hardware_identity.sql` must be renumbered to `0011` or later first.
 - **Blocked on owner:** Canonical staging service choice; `JUICED_RATE_LIMIT_HMAC_SECRET`, without which quotes and new rentals return 503; Stripe test-mode settings.
 - **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, or environment change occurred. Physical battery testing remains NO-GO.
+- **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — remaining integration PRs merged; legacy-server PRs identified (revision 103)
+
+- **Task:** Merge the remaining applicable PRs into `integration/pricing-webhook-safe` (A4-A6, A8 first slice, B2, E4, E5, G8).
+- **Responsible area:** Android & kiosk; Backend & API; QA & security.
+- **Status:** Merged into the integration branch, NOT into `main`. These tasks are therefore not COMPLETE under this file's rules.
+- **Owner approval:** On 2026-12-30 (America/Chicago) the owner approved merging #116, #111, #107, #94 and #85 and asked for everything to be completed. #92, #14 and #89 were merged under that broader instruction.
+
+| PR | Integration commit | Backend / Android run | Result |
+|---|---|---|---|
+| #116 | `9561b991` | `52766988896` / `52766988940` | 148 backend, 48 emulator |
+| #111 | `5a7a74fd` | `52768066598` / `52768066655` | 148 backend, 48 emulator |
+| #107 | `dabb17fd` | `52769472124` / `52769472136` | 148 backend, 51 emulator |
+| #94 | `d0e71509` | `52770828951` / `52770829094` | 148 backend, 53 emulator |
+| #85 | `8eced92f` | `52772396303` / `52772396318` | 148 backend, 59 emulator |
+| #92 | `c2b48023` | `52774142420` / `52774142396` | 149 backend, 59 emulator |
+| #14 | `e307a7be` | `52775364071` / `52775364049` | 149 backend; Android cancelled (superseded) |
+| #89 (includes #81) | `8655a5e0` | `52776272504` / `52776272674` | 155 backend, 59 emulator |
+
+- **Current integration head:** `8655a5e093d4562824dc0b3470af67ed793e6932`; both workflows succeeded.
+- **CI sequencing note:** #89 was merged before the Android run for #14 had finished, which cancelled that run. #14 changes only one documentation file, and the later run on `8655a5e0` covers both.
+- **Fixes made before merging:**
+  - #85 hard-coded `juiced-stripe-staging.onrender.com` and would have sent the station credential there. The customer screen now uses only the build-time host and sends nothing if none is set.
+  - #85 crashed on a short administrator token, and with no server configured gave no way to provision a station. Both are fixed. With no server, diagnostics opens without an administrator check in developer and CI builds only; STAGING and PRODUCTION builds cannot be built without a host.
+  - #94 accepted malformed addresses. Builds now require a plain HTTPS origin, checked by 13 accept/reject cases in CI, plus an on-screen host-label test.
+  - #89: integration's existing request logging was kept instead of #81's. Request logs now record the route template rather than the concrete path, which could contain rental IDs, and no longer attach exception text or tracebacks.
+- **Finding — PRs that target the old server:** `main` still holds the original standalone server (`backend/app.py`, SQLite, `backend/dashboard.html`, `backend/kiosk.html`). Integration uses the FastAPI service (`backend/app/`). These open PRs change the old server or its pages, tests or API document: #38, #39, #41, #42, #47, #52, #53, #58, #59, #64, #65, #70, #74, #75, #78, #80, #82, #84, #88, #121, #122. Merging them would not add those features to the FastAPI service. If FastAPI is canonical, each needs a check of whether FastAPI already covers it, then a port or closure. They were left unchanged.
+- **Issue #22:** The code part is now in integration. Choosing the canonical staging host remains open.
+- **Still incomplete:** The customer screen shows plans but its checkout is deliberately disabled; the working checkout flow is on the operator diagnostic screen. Refund/dispute webhook processing (#95), failed-payment retry and process-death evidence (#21), and all real Stripe test-mode evidence remain.
+- **Not touched:** Hardware-branch PRs #2, #3, #9, #90, #101, #102, #105, #108 and #114, because revision 087 records that branch as a Render deployment source.
+- **Superseded:** #25, #27 and #124 can be closed by the owner.
+- **Blocked on owner:** Canonical server and staging service; Render auto-deploy status; `JUICED_RATE_LIMIT_HMAC_SECRET`; Stripe test-mode settings.
+- **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
 - **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
