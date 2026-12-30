@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 104  
-**Last updated:** 2026-12-30 21:52:17 UTC
+**Status revision:** 105  
+**Last updated:** 2026-12-30 22:23:12 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 104; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 105; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -2043,5 +2043,19 @@ This is the task-level execution board requested by the project owner. Each majo
 - **CI:** After both merges, integration head `b0940b3f135b6ac27db07a20e76bcab0988c682a`: backend and Android kiosk runs both green; Android reports 61 emulator tests, 0 failed, including `tappingRentStartsExactlyOneServerPricedRentalAndPromptsForTheReader`, `doubleTapRentCreatesOnlyOneRental`, and `verifiedStationShowsOnlyApprovedServerPricedPlansAndNeverCreatesARental`.
 
 - **Still incomplete (genuinely blocked on owner/hardware):** Card collection at the reader from the customer screen needs the owner's Stripe test config, Terminal Location and a reader (M2 or simulated); it is not wired into the customer Activity yet. Battery release stays NO-GO behind the supplier protocol. Refund/dispute webhook processing (#95) and failed-payment/process-death recovery evidence (#21) remain.
+- **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
+- **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — customer screen hands rental to the reader, or fails closed (revision 105)
+
+- **Task:** After the tier checkout start, connect the customer screen to the Stripe Terminal reader so a customer can pay, with a safe fallback (A1, B3, B5).
+- **Responsible area:** Android & kiosk; Payments & Stripe; QA.
+- **Status:** Merged into `integration/pricing-webhook-safe` (PR #127), NOT into `main`. Not COMPLETE under this file's rules.
+- **Change:** On a successful rental start, `CustomerKioskActivity` hands the rental id to the connected reader via `JuicedTerminalController.payRental`. When no reader is initialized/connected it fails closed: the rental still starts (an attendant can finish it from the operator screen) but the customer is never told to tap a card that cannot be read. The reader hand-off is isolated behind an internal `readerPaymentLauncher` seam, mirroring the existing `commitCheckoutIdentity` pattern.
+- **Verifiable now (tested):** the hand-off receives the same rental id that was sent to the server; the reader-ready path shows the reader prompt; the no-reader path shows the attendant fallback and never claims payment; a double tap still creates one rental.
+- **Not verifiable in CI (by design):** the real card collection calls the Stripe Terminal SDK, which needs the station's Stripe test key, a Terminal Location and a connected reader (M2 or Stripe's simulated reader). None are configured, so the default `launchReaderPayment` returns false in CI and on an unprovisioned station. This is isolated behind the seam and cannot run end to end until the owner supplies the Stripe test configuration and connects a reader.
+- **CI:** Android run `52849795098` on `f9b1790d`: 62 emulator tests, 0 failed. After merge, integration head `113a7f6bc943b75a4350ffee26faa13a1d00323c`: backend and Android runs both green.
+- **Remaining to make a customer payment actually complete:** owner Stripe test key + Terminal Location + connected reader; then Terminal initialization needs to happen on the customer path (today it is initialized from the operator screen). Battery release stays NO-GO behind the supplier protocol.
 - **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
 - **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
