@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 100  
-**Last updated:** 2026-12-30 05:04:58 UTC
+**Status revision:** 101  
+**Last updated:** 2026-12-30 05:41:53 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 100; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 101; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -1940,3 +1940,23 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed (PR #76 branch):** `backend/app/main.py`, `backend/dashboard/index.html`, `backend/README.md`, `backend/tests/test_fee_reconciliation_api.py`, plus the integration merge.
 - **Git commit / PR:** `11e7a4e6b9e19f9a7edc6f69ce691e16db9cd839` and `6d36d4022110f2457ffa533559337cec241b7eb2`, PR #76.
 - **Progress impact:** No weighted area or overall change. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — PRs #117 and #76 merged into integration; dependents refreshed (revision 101)
+
+- **Task:** Carry out the owner-approved merge of PR #117, then PR #76, into `integration/pricing-webhook-safe`, and refresh the PRs that depend on them (B6/B7/C6).
+- **Responsible area:** Backend & API; Payments & Stripe; QA & security.
+- **Status:** Merged into the integration branch, NOT into `main`. Under this file's rules these tasks are therefore not COMPLETE.
+- **Owner approval:** Given in the working chat on 2026-12-29 (America/Chicago) for these two merges and any fixes needed.
+- **Merges:** PR #117 head `2f1f001b` merged as `b638cf774b182429881caad835d66790dca52852`. PR #76 took that base, had its README conflict resolved at `76a74392ef5190fa258b3eb32afdccc5c19cce8e`, and merged as `f1f6825ca5c3761f384abeb70caa254a39f8fbd9`. Both PRs were moved from draft to ready in order to merge.
+- **CI after #117:** On `b638cf77`, backend run `52687101471` and Android run `52687101435` passed.
+- **CI for #76 before merge:** On `76a74392`, backend run `52687701268` passed with 121 tests.
+- **CI after #76:** On `f1f6825c`, backend run `52687866899` passed with 121 tests and Android run `52687866879` passed with 26 emulator tests.
+- **PR #72 refreshed, not merged:** Head `7a9d00eada8c1c6fcc193293a1db143471deafdb`; run `52688539425` passed with 131 tests. The newly merged rental tests lacked the limiter secret and a valid client IP, so their fixtures were updated. Limiter behavior is unchanged.
+- **PR #97 refreshed, not merged:** Head `7f636bbe978ed2fb33f6edab74c9ab161f3b7891`; run `52688528680` passed with 125 tests. Its base was changed from #76's merged branch to `integration/pricing-webhook-safe`.
+- **PR #120 refreshed, not merged:** Head `9fd739c6f8390eac2e568b6c67d7409fe904d367`; run `52688532021` passed with 125 tests. Still stacked on #97.
+- **Migration ledger:** Integration now holds `0002`-`0008`. `0009` is PR #97 and `0010` is PR #72. No migration was applied to a deployed database.
+- **Remaining dependencies:** Owner approval for the next merges. Suggested order: Stripe Terminal #99, #103, #100; checkout #77, #86; then #97, #120, #72, with CI after each. #72 needs `JUICED_RATE_LIMIT_HMAC_SECRET` before any staging deployment. PR #25 and PR #27 are superseded by integration and can be closed by the owner. The canonical staging service is still unselected.
+- **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, or environment change occurred. Physical battery testing remains NO-GO.
+- **Files changed:** Those in PRs #117 and #76; conflict and fixture updates on the #72, #97 and #120 branches; this file.
+- **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
