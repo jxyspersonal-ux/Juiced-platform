@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -6,12 +7,39 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val juicedApiEnvironment = providers.gradleProperty("juicedApiEnvironment").orElse("UNCONFIGURED").get().trim().uppercase()
+val juicedApiBaseUrl = providers.gradleProperty("juicedApiBaseUrl").orElse("").get().trim()
+val allowedApiEnvironments = setOf("UNCONFIGURED", "LOCAL", "CI", "STAGING", "PRODUCTION")
+if (juicedApiEnvironment !in allowedApiEnvironments) {
+    throw GradleException("juicedApiEnvironment must be one of: ${allowedApiEnvironments.joinToString()}")
+}
+if (juicedApiEnvironment in setOf("STAGING", "PRODUCTION") && juicedApiBaseUrl.isBlank()) {
+    throw GradleException("An explicit juicedApiBaseUrl is required for STAGING and PRODUCTION builds.")
+}
+if (juicedApiBaseUrl.isNotBlank()) {
+    val target = runCatching { URI(juicedApiBaseUrl) }.getOrNull()
+    val isPlainHttpsOrigin = target != null &&
+        target.scheme == "https" &&
+        !target.host.isNullOrBlank() &&
+        target.userInfo == null &&
+        target.query == null &&
+        target.fragment == null &&
+        target.path.orEmpty() in setOf("", "/")
+    if (!isPlainHttpsOrigin) {
+        throw GradleException("juicedApiBaseUrl must be an absolute HTTPS origin such as https://api.example.com, with no credentials, path, query or fragment.")
+    }
+}
+val escapedApiBaseUrl = juicedApiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+
 android {
     namespace = "com.juiced.payments"
+    buildFeatures { buildConfig = true }
     compileSdk = 35
 
     defaultConfig {
         applicationId = "com.juiced.payments"
+        buildConfigField("String", "JUICED_API_ENVIRONMENT", "\"$juicedApiEnvironment\"")
+        buildConfigField("String", "JUICED_API_BASE_URL", "\"$escapedApiBaseUrl\"")
         minSdk = 26
         targetSdk = 29
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

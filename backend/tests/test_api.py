@@ -19,6 +19,7 @@ def client(monkeypatch):
     monkeypatch.setenv("JUICED_DEVICE_TOKEN", "test-device-token-0123456789-abcdefghijklmnop")
     monkeypatch.setenv("JUICED_ALLOW_LEGACY_DEVICE_TOKEN", "true")
     monkeypatch.setenv("JUICED_VENDOR_CALLBACK_TOKEN", "test-vendor-callback")
+    monkeypatch.setenv("JUICED_RATE_LIMIT_HMAC_SECRET", "test-rate-limit-hmac-secret-at-least-32-chars")
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     Base.metadata.create_all(bind=engine)
@@ -29,7 +30,7 @@ def client(monkeypatch):
         finally:
             db.close()
     app.dependency_overrides[get_db] = override_db
-    with TestClient(app) as test_client:
+    with TestClient(app, client=("127.0.0.1", 12345)) as test_client:
         yield test_client, TestingSession
     app.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)
@@ -266,7 +267,9 @@ def test_retry_reuses_existing_payment_method_intent(client, monkeypatch):
 
     monkeypatch.setattr(main_module.stripe,"api_key","sk_test_juiced")
     existing=SimpleNamespace(id="pi_retryable",status="requires_payment_method",
-        client_secret="pi_retryable_secret")
+        client_secret="pi_retryable_secret",amount=600,currency="usd",
+        metadata={"rental_id":"rental-payment-reuse","machine_id":"machine-payment-reuse",
+                  "station_did":"DID-PAYMENT-REUSE"})
     monkeypatch.setattr(main_module.stripe.PaymentIntent,"retrieve",lambda payment_intent_id: existing)
     create_calls=[]
     monkeypatch.setattr(main_module.stripe.PaymentIntent,"create",
@@ -301,7 +304,10 @@ def test_terminal_or_unexpected_payment_intent_cannot_be_recreated(client, monke
 
     monkeypatch.setattr(main_module.stripe,"api_key","sk_test_juiced")
     monkeypatch.setattr(main_module.stripe.PaymentIntent,"retrieve",
-        lambda payment_intent_id: SimpleNamespace(id=payment_intent_id,status=intent_status))
+        lambda payment_intent_id: SimpleNamespace(id=payment_intent_id,status=intent_status,
+            amount=600,currency="usd",
+            metadata={"rental_id":"rental-payment-retry","machine_id":"machine-payment-retry",
+                      "station_did":"DID-PAYMENT-RETRY"}))
     create_calls=[]
     monkeypatch.setattr(main_module.stripe.PaymentIntent,"create",
         lambda **kwargs: create_calls.append(kwargs))
@@ -343,7 +349,7 @@ def test_rental_activates_only_after_payment_and_matching_dispense(client, monke
     assert admin_state["status"] == "dispensed_waiting_for_payment"
 
     event=SimpleNamespace(id="evt_test_1",type="payment_intent.succeeded",
-        livemode=False,data=SimpleNamespace(object=SimpleNamespace(id="pi_test_123",amount=600,currency="usd",metadata={"rental_id":"rental-0001","machine_id":"machine-1"})))
+        livemode=False,data=SimpleNamespace(object=SimpleNamespace(id="pi_test_123",amount=600,currency="usd",metadata={"rental_id":"rental-0001","machine_id":"machine-1","station_did":"DID-1"})))
     monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
     response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
@@ -420,7 +426,7 @@ def test_payment_first_waits_for_correlated_dispense_callback(client, monkeypatc
     monkeypatch.setattr(dispatch_module,"vendor",FakeVendor())
     monkeypatch.setattr(dispatch_module,"SessionLocal",sessions)
     event=SimpleNamespace(id="evt_test_2",type="payment_intent.succeeded",
-        livemode=False,data=SimpleNamespace(object=SimpleNamespace(id="pi_test_456",amount=900,currency="usd",metadata={"rental_id":"rental-0002","machine_id":"machine-2"})))
+        livemode=False,data=SimpleNamespace(object=SimpleNamespace(id="pi_test_456",amount=900,currency="usd",metadata={"rental_id":"rental-0002","machine_id":"machine-2","station_did":"DID-2"})))
     monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
     response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
@@ -464,14 +470,14 @@ def test_customer_rental_uses_server_price_and_station_identity(client):
         "id":"machine-customer-pricing","name":"Customer Pricing","station_did":"DID-CUSTOMER-PRICING"
     })
     device=station_device_headers(c,admin,"machine-customer-pricing")
-    response=c.post("/api/v1/device/rentals",headers=device,json={
+    response=c.post("/api/v1/device/rentals",headers={**device,"Idempotency-Key":"checkout-customer-pricing-01"},json={
         "id":"rental-customer-pricing-01","plan_id":"1_hour","slot_number":2,"cable_type":3
     })
     assert response.status_code == 200, response.text
     assert response.json()["amount_minor"] == 900
     assert response.json()["duration_minutes"] == 60
     assert response.json()["machine_id"] == "machine-customer-pricing"
-    bad=c.post("/api/v1/device/rentals",headers=device,json={
+    bad=c.post("/api/v1/device/rentals",headers={**device,"Idempotency-Key":"checkout-customer-pricing-02"},json={
         "id":"rental-customer-pricing-02","plan_id":"all_day"
     })
     assert bad.status_code == 422
@@ -480,7 +486,7 @@ def test_late_payment_failure_webhook_cannot_downgrade_success(client, monkeypat
     c, sessions = client
     admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
     c.post("/api/v1/admin/machines",headers=admin,json={
-        "id":"machine-webhook-order","name":"Webhook Order Test"
+        "id":"machine-webhook-order","name":"Webhook Order Test","station_did":"DID-WEBHOOK-ORDER"
     })
     c.post("/api/v1/admin/rentals",headers=admin,json={
         "id":"rental-webhook-order","machine_id":"machine-webhook-order",
@@ -495,7 +501,7 @@ def test_late_payment_failure_webhook_cannot_downgrade_success(client, monkeypat
 
     event=SimpleNamespace(id="evt_payment_succeeded",type="payment_intent.succeeded",
         livemode=False,data=SimpleNamespace(object=SimpleNamespace(id="pi_webhook_order",amount=600,currency="usd",
-            metadata={"rental_id":"rental-webhook-order","machine_id":"machine-webhook-order"})))
+            metadata={"rental_id":"rental-webhook-order","machine_id":"machine-webhook-order","station_did":"DID-WEBHOOK-ORDER"})))
     monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",
         lambda payload,signature,secret:event)
     succeeded=c.post("/api/v1/stripe/webhook",content=b"{}",
@@ -608,7 +614,7 @@ def test_local_hardware_events_reconcile_stripe_dispense_and_return(client, monk
 
     stripe_event=SimpleNamespace(id="evt_local_01",type="payment_intent.succeeded",livemode=False,
         data=SimpleNamespace(object=SimpleNamespace(id="pi_local_01",amount=600,currency="usd",
-            metadata={"rental_id":"rental-local-01","machine_id":"machine-local"})))
+            metadata={"rental_id":"rental-local-01","machine_id":"machine-local","station_did":"DID-LOCAL"})))
     monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:stripe_event)
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
     response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
@@ -900,8 +906,9 @@ def test_vendor_callback_event_id_is_deduplicated(client):
     ("id", "pi_wrong_intent"),
     ("amount", 1),
     ("currency", "eur"),
-    ("metadata", {"rental_id":"rental-other-rental","machine_id":"machine-webhook-guard"}),
-    ("metadata", {"rental_id":"rental-webhook-guard","machine_id":"machine-other"}),
+    ("metadata", {"rental_id":"rental-other-rental","machine_id":"machine-webhook-guard","station_did":"DID-WEBHOOK-GUARD"}),
+    ("metadata", {"rental_id":"rental-webhook-guard","machine_id":"machine-other","station_did":"DID-WEBHOOK-GUARD"}),
+    ("metadata", {"rental_id":"rental-webhook-guard","machine_id":"machine-webhook-guard","station_did":"DID-OTHER"}),
 ])
 def test_stripe_webhook_rejects_payment_intent_mismatch_without_dispatch(client, monkeypatch, field, value):
     c, sessions = client
@@ -920,7 +927,8 @@ def test_stripe_webhook_rejects_payment_intent_mismatch_without_dispatch(client,
     db.close()
 
     intent={"id":"pi_webhook_guard","amount":600,"currency":"usd",
-            "metadata":{"rental_id":"rental-webhook-guard","machine_id":"machine-webhook-guard"}}
+            "metadata":{"rental_id":"rental-webhook-guard","machine_id":"machine-webhook-guard",
+                       "station_did":"DID-WEBHOOK-GUARD"}}
     intent[field]=value
     event=SimpleNamespace(id="evt_webhook_guard_"+field,type="payment_intent.succeeded",
         livemode=False,data=SimpleNamespace(object=SimpleNamespace(**intent)))
@@ -952,7 +960,7 @@ def test_stripe_webhook_rejects_live_mode_event_without_mutation(client, monkeyp
     db.close()
     event=SimpleNamespace(id="evt_live_mode",type="payment_intent.succeeded",livemode=True,
         data=SimpleNamespace(object=SimpleNamespace(id="pi_live_event",amount=600,currency="usd",
-            metadata={"rental_id":"rental-live-event","machine_id":"machine-live-event"})))
+            metadata={"rental_id":"rental-live-event","machine_id":"machine-live-event","station_did":"DID-LIVE-EVENT"})))
     monkeypatch.setattr(main_module.stripe.Webhook,"construct_event",lambda payload,signature,secret:event)
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET","whsec_test")
     response=c.post("/api/v1/stripe/webhook",content=b"{}",headers={"Stripe-Signature":"test-signature"})
@@ -961,4 +969,482 @@ def test_stripe_webhook_rejects_live_mode_event_without_mutation(client, monkeyp
     saved=db.get(Rental,"rental-live-event")
     assert saved.payment_status == "unpaid"
     assert db.query(DeviceCommand).filter_by(rental_id="rental-live-event").count() == 0
+    db.close()
+
+
+
+def test_customer_rental_idempotency_returns_original_on_retry_and_rejects_changed_request(client):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-rental-idem","name":"Rental Idempotency","station_did":"DID-RENTAL-IDEM"
+    })
+    device=station_device_headers(c,admin,"machine-rental-idem")
+    headers={**device,"Idempotency-Key":"checkout-idempotency-0001"}
+    first=c.post("/api/v1/device/rentals",headers=headers,json={
+        "id":"rental-idempotency-first","plan_id":"1_hour","slot_number":2,"cable_type":3
+    })
+    assert first.status_code == 200, first.text
+    retry=c.post("/api/v1/device/rentals",headers=headers,json={
+        "id":"rental-idempotency-new-id","plan_id":"1_hour","slot_number":2,"cable_type":3
+    })
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == first.json()["id"]
+    assert retry.json()["amount_minor"] == 900
+    db=sessions()
+    assert db.query(Rental).filter_by(machine_id="machine-rental-idem").count() == 1
+    db.close()
+
+    changed=c.post("/api/v1/device/rentals",headers=headers,json={
+        "id":"rental-idempotency-changed","plan_id":"2_hours","slot_number":2,"cable_type":3
+    })
+    assert changed.status_code == 409
+    db=sessions()
+    assert db.query(Rental).filter_by(machine_id="machine-rental-idem").count() == 1
+    db.close()
+
+
+def test_customer_rental_requires_idempotency_key(client):
+    c, _ = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-rental-idem-required","name":"Rental Idempotency Required","station_did":"DID-RENTAL-IDEM-REQ"
+    })
+    device=station_device_headers(c,admin,"machine-rental-idem-required")
+    response=c.post("/api/v1/device/rentals",headers=device,json={
+        "id":"rental-idempotency-required","plan_id":"30_minutes"
+    })
+    assert response.status_code == 422
+
+
+def test_readiness_checks_database_without_mutating_it(client):
+    c, _ = client
+    response = c.get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {"ready": True, "service": "juiced-api"}
+
+
+def test_readiness_fails_closed_without_leaking_database_errors(client, monkeypatch):
+    c, _ = client
+    def unavailable():
+        raise OSError("sensitive database path and connection details")
+    monkeypatch.setattr(main_module.engine, "connect", unavailable)
+    response = c.get("/ready")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Service not ready"}
+    assert "sensitive" not in response.text
+    # Liveness is deliberately independent of database readiness.
+    live = c.get("/health")
+    assert live.status_code == 200
+    assert live.json()["ok"] is True
+
+
+def test_rental_status_is_station_scoped_and_hides_existence(client):
+    c, _ = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    for machine_id, station_did in (
+        ("machine-rental-owner", "DID-RENTAL-OWNER"),
+        ("machine-rental-other", "DID-RENTAL-OTHER"),
+    ):
+        created=c.post("/api/v1/admin/machines",headers=admin,json={
+            "id":machine_id,"name":machine_id,"station_did":station_did
+        })
+        assert created.status_code == 200
+    created_rental=c.post("/api/v1/admin/rentals",headers=admin,json={
+        "id":"rental-private-scope","machine_id":"machine-rental-owner",
+        "station_did":"DID-RENTAL-OWNER","amount_minor":600,"duration_minutes":30
+    })
+    assert created_rental.status_code == 200
+    owner=station_device_headers(c,admin,"machine-rental-owner")
+    other=station_device_headers(c,admin,"machine-rental-other")
+    assert c.get("/api/v1/rentals/rental-private-scope").status_code == 401
+    assert c.get("/api/v1/rentals/rental-private-scope",headers=owner).status_code == 200
+    inaccessible=c.get("/api/v1/rentals/rental-private-scope",headers=other)
+    nonexistent=c.get("/api/v1/rentals/rental-does-not-exist",headers=other)
+    assert inaccessible.status_code == nonexistent.status_code == 404
+    assert inaccessible.json() == nonexistent.json() == {"detail":"Rental not found"}
+
+
+@pytest.mark.parametrize("path,expected_status", [
+    ("/api/v1/rental-plans", 200),
+    ("/route-that-does-not-exist", 404),
+])
+def test_security_headers_apply_to_success_and_error_responses(client, path, expected_status):
+    c, _ = client
+    response = c.get(path)
+    assert response.status_code == expected_status
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Permissions-Policy"] == "camera=(), microphone=(), geolocation=()"
+    csp = response.headers["Content-Security-Policy"]
+    assert "frame-ancestors 'none'" in csp
+    assert "base-uri 'none'" in csp
+    assert "default-src 'self'" in csp
+    assert "https:" not in csp
+    # TLS termination is deployment-specific; local HTTP must not advertise HSTS.
+    assert "Strict-Transport-Security" not in response.headers
+
+
+def test_openapi_documents_every_registered_http_route():
+    """Keep FastAPI's published contract in sync with registered API routes."""
+    schema = app.openapi()
+    documented = schema["paths"]
+    methods = {"get", "post", "put", "patch", "delete", "options", "head"}
+
+    missing = []
+    for route in app.routes:
+        path = getattr(route, "path", None)
+        route_methods = getattr(route, "methods", None) or set()
+        if not path or getattr(route, "include_in_schema", True) is False:
+            continue
+        for method in route_methods:
+            if method.lower() in methods and method.lower() not in documented.get(path, {}):
+                missing.append(f"{method.upper()} {path}")
+
+    assert not missing, "Registered routes missing from OpenAPI: " + ", ".join(sorted(missing))
+    assert "/api/v1/rental-plans" in documented
+    assert "get" in documented["/api/v1/rental-plans"]
+    assert "/api/v1/device/rentals" in documented
+    assert "post" in documented["/api/v1/device/rentals"]
+
+
+def test_public_quote_and_rental_endpoints_have_independent_limits(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-rate-limit", "name": "Rate Limit", "station_did": "DID-RATE-LIMIT"
+    })
+    device = station_device_headers(c, admin, "machine-rate-limit")
+    monkeypatch.setenv("JUICED_QUOTE_CLIENT_LIMIT", "1")
+    monkeypatch.setenv("JUICED_QUOTE_MACHINE_LIMIT", "10")
+    quote = {"plan_id": "30_minutes"}
+    first = c.post("/api/v1/rentals/quote", headers=device, json=quote)
+    assert first.status_code == 200, first.text
+    blocked = c.post("/api/v1/rentals/quote", headers=device, json=quote)
+    assert blocked.status_code == 429
+    assert blocked.json()["detail"]["error"] == "rate_limit_exceeded"
+    assert int(blocked.headers["Retry-After"]) >= 1
+
+    monkeypatch.setenv("JUICED_RENTAL_CLIENT_LIMIT", "1")
+    monkeypatch.setenv("JUICED_RENTAL_MACHINE_LIMIT", "10")
+    rental = c.post("/api/v1/device/rentals", headers={**device, "Idempotency-Key": "rate-limit-rental-key-1"},
+                    json={"id": "rental-rate-limit-1", "plan_id": "30_minutes"})
+    assert rental.status_code == 200, rental.text
+    blocked_rental = c.post("/api/v1/device/rentals", headers={**device, "Idempotency-Key": "rate-limit-rental-key-2"},
+                            json={"id": "rental-rate-limit-2", "plan_id": "30_minutes"})
+    assert blocked_rental.status_code == 429
+
+
+def test_matching_idempotent_rental_retry_bypasses_rate_limit(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-idempotent-limit", "name": "Idempotent Limit", "station_did": "DID-IDEMPOTENT-LIMIT"
+    })
+    device = station_device_headers(c, admin, "machine-idempotent-limit")
+    monkeypatch.setenv("JUICED_RENTAL_CLIENT_LIMIT", "1")
+    monkeypatch.setenv("JUICED_RENTAL_MACHINE_LIMIT", "10")
+    headers = {**device, "Idempotency-Key": "same-idempotency-key-123"}
+    first = c.post("/api/v1/device/rentals", headers=headers,
+                   json={"id": "rental-idempotent-limit-1", "plan_id": "30_minutes"})
+    assert first.status_code == 200, first.text
+    replay = c.post("/api/v1/device/rentals", headers=headers,
+                    json={"id": "rental-idempotent-limit-2", "plan_id": "30_minutes"})
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["id"] == "rental-idempotent-limit-1"
+
+
+def test_admin_inventory_register_is_read_only_filtered_and_does_not_claim_presence(client):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-inventory-a","name":"Inventory A","station_did":"DID-INVENTORY-A"
+    })
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-inventory-b","name":"Inventory B","station_did":"DID-INVENTORY-B"
+    })
+    db=sessions()
+    db.add_all([
+        main_module.Battery(id="BAT-INV-1",station_did="DID-INVENTORY-A",
+            machine_id="machine-inventory-a",slot_number=1,status="available"),
+        main_module.Battery(id="BAT-INV-2",station_did="DID-INVENTORY-A",
+            machine_id="machine-inventory-a",slot_number=2,status="rented"),
+        main_module.Battery(id="BAT-INV-3",station_did="DID-INVENTORY-B",
+            machine_id="machine-inventory-b",slot_number=1,status="damaged"),
+    ])
+    db.commit()
+    before=db.query(main_module.Battery).count()
+    db.close()
+
+    unauthorized=c.get("/api/v1/admin/inventory")
+    assert unauthorized.status_code == 401
+
+    response=c.get("/api/v1/admin/inventory?station_did=DID-INVENTORY-A",
+        headers=admin)
+    assert response.status_code == 200
+    body=response.json()
+    assert [item["battery_id"] for item in body["items"]] == ["BAT-INV-1","BAT-INV-2"]
+    assert body["counts_in_result"] == {"available":1,"rented":1}
+    assert all(item["physical_presence_confirmed"] is False for item in body["items"])
+    assert body["physical_presence_confirmed"] is False
+
+    filtered=c.get("/api/v1/admin/inventory?machine_id=machine-inventory-b&status=damaged",
+        headers=admin)
+    assert filtered.status_code == 200
+    assert [item["battery_id"] for item in filtered.json()["items"]] == ["BAT-INV-3"]
+
+    db=sessions()
+    assert db.query(main_module.Battery).count() == before
+    assert db.get(main_module.Battery,"BAT-INV-1").status == "available"
+    db.close()
+
+
+def test_request_id_is_validated_returned_and_logs_exclude_secrets(client, caplog):
+    import json
+    import logging
+
+    c, _ = client
+    caplog.set_level(logging.INFO, logger="juiced.request")
+    response = c.get(
+        "/api/v1/rental-plans?private_query=do-not-log",
+        headers={
+            "X-Request-ID": "not-a-valid-id",
+            "Authorization": "Bearer test-admin-token-should-never-appear",
+        },
+    )
+    assert response.status_code == 200
+    request_id = response.headers["X-Request-ID"]
+    assert len(request_id) == 36
+    record = next(
+        json.loads(item.message)
+        for item in caplog.records
+        if item.name == "juiced.request" and '"event":"http_request"' in item.message
+    )
+    assert record["request_id"] == request_id
+    assert record["method"] == "GET"
+    assert record["path"] == "/api/v1/rental-plans"
+    assert record["status_code"] == 200
+    assert all("private_query" not in item.message for item in caplog.records if item.name == "juiced.request")
+    assert all("test-admin-token" not in item.message for item in caplog.records if item.name == "juiced.request")
+
+
+def test_terminal_connection_token_requires_station_identity_and_test_location(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    created = c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-terminal-token", "name": "Terminal Token Station",
+        "station_did": "DID-TERMINAL-TOKEN",
+    })
+    assert created.status_code == 200
+    station = station_device_headers(c, admin, "machine-terminal-token")
+
+    # The compatibility shared token must not be accepted for a station API.
+    legacy = {"Authorization": "Bearer test-device-token-0123456789-abcdefghijklmnop"}
+    assert c.post("/api/v1/terminal/connection-token", headers=legacy).status_code == 401
+
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    monkeypatch.setenv("STRIPE_TERMINAL_LOCATION_ID", "tml_test_juiced")
+    calls = []
+    monkeypatch.setattr(
+        main_module.stripe.terminal.ConnectionToken,
+        "create",
+        lambda **kwargs: (calls.append(kwargs) or SimpleNamespace(secret="ct_test_secret")),
+    )
+    response = c.post("/api/v1/terminal/connection-token", headers=station)
+    assert response.status_code == 200
+    assert response.json() == {"secret": "ct_test_secret"}
+    assert calls == [{"location": "tml_test_juiced"}]
+
+    # A live key is rejected before any Stripe SDK call.
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_live_not_allowed")
+    calls.clear()
+    blocked = c.post("/api/v1/terminal/connection-token", headers=station)
+    assert blocked.status_code == 503
+    assert calls == []
+
+
+def test_payment_intent_endpoint_is_station_scoped_before_stripe_call(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    for machine_id, station_did in (
+        ("machine-terminal-owner", "DID-TERMINAL-OWNER"),
+        ("machine-terminal-other", "DID-TERMINAL-OTHER"),
+    ):
+        created = c.post("/api/v1/admin/machines", headers=admin, json={
+            "id": machine_id, "name": machine_id, "station_did": station_did,
+        })
+        assert created.status_code == 200
+    rental = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-terminal-other", "machine_id": "machine-terminal-other",
+        "station_did": "DID-TERMINAL-OTHER", "amount_minor": 600,
+        "duration_minutes": 30,
+    })
+    assert rental.status_code == 200
+    owner = station_device_headers(c, admin, "machine-terminal-owner")
+
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    calls = []
+    monkeypatch.setattr(
+        main_module.stripe.PaymentIntent,
+        "create",
+        lambda **kwargs: (calls.append(kwargs) or SimpleNamespace(
+            id="pi_should_not_be_created", client_secret="pi_should_not_be_created_secret"
+        )),
+    )
+    response = c.post(
+        "/api/v1/rentals/rental-terminal-other/payment-intent",
+        headers=owner,
+    )
+    assert response.status_code == 404
+    assert calls == []
+
+
+def test_payment_intent_creation_uses_server_rental_amount_and_idempotency(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    created = c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-terminal-create", "name": "Terminal Create Station",
+        "station_did": "DID-TERMINAL-CREATE",
+    })
+    assert created.status_code == 200
+    rental = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-terminal-create", "machine_id": "machine-terminal-create",
+        "station_did": "DID-TERMINAL-CREATE", "amount_minor": 900,
+        "duration_minutes": 60,
+    })
+    assert rental.status_code == 200
+    station = station_device_headers(c, admin, "machine-terminal-create")
+
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    calls = []
+    monkeypatch.setattr(
+        main_module.stripe.PaymentIntent,
+        "create",
+        lambda **kwargs: (calls.append(kwargs) or SimpleNamespace(
+            id="pi_terminal_create", client_secret="pi_terminal_create_secret"
+        )),
+    )
+    response = c.post(
+        "/api/v1/rentals/rental-terminal-create/payment-intent",
+        headers=station,
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "client_secret": "pi_terminal_create_secret",
+        "amount_minor": 900,
+        "currency": "usd",
+        "payment_intent_id": "pi_terminal_create",
+    }
+    assert calls == [{
+        "amount": 900,
+        "currency": "usd",
+        "payment_method_types": ["card_present"],
+        "capture_method": "automatic",
+        "metadata": {
+            "rental_id": "rental-terminal-create",
+            "machine_id": "machine-terminal-create",
+            "station_did": "DID-TERMINAL-CREATE",
+        },
+        "idempotency_key": "juiced-rental-rental-terminal-create",
+    }]
+
+
+def test_successful_test_webhook_cannot_queue_hardware_while_release_gate_is_off(client, monkeypatch):
+    c, sessions = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    created = c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-terminal-gate", "name": "Terminal Gate Station",
+        "station_did": "DID-TERMINAL-GATE",
+    })
+    assert created.status_code == 200
+    rental = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-terminal-gate", "machine_id": "machine-terminal-gate",
+        "station_did": "DID-TERMINAL-GATE", "amount_minor": 600,
+        "duration_minutes": 30,
+    })
+    assert rental.status_code == 200
+    db = sessions()
+    saved = db.get(Rental, "rental-terminal-gate")
+    saved.payment_intent_id = "pi_terminal_gate"
+    db.commit()
+    db.close()
+
+    monkeypatch.setenv("JUICED_HARDWARE_RELEASE_ENABLED", "false")
+    monkeypatch.setenv("JUICED_LOCAL_HARDWARE_ENABLED", "false")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    event = SimpleNamespace(
+        id="evt_terminal_gate",
+        type="payment_intent.succeeded",
+        livemode=False,
+        data=SimpleNamespace(object=SimpleNamespace(
+            id="pi_terminal_gate",
+            amount=600,
+            currency="usd",
+            metadata={
+                "rental_id": "rental-terminal-gate",
+                "machine_id": "machine-terminal-gate",
+                "station_did": "DID-TERMINAL-GATE",
+            },
+        )),
+    )
+    monkeypatch.setattr(
+        main_module.stripe.Webhook,
+        "construct_event",
+        lambda payload, signature, secret: event,
+    )
+    response = c.post(
+        "/api/v1/stripe/webhook",
+        content=b"{}",
+        headers={"Stripe-Signature": "test-signature"},
+    )
+    assert response.status_code == 200
+    assert response.json()["device_dispatch_queued"] is False
+
+    db = sessions()
+    saved = db.get(Rental, "rental-terminal-gate")
+    assert saved.payment_status == "succeeded"
+    assert saved.status == "paid_waiting_for_dispense"
+    assert saved.dispense_requested_at is None
+    assert db.query(DeviceCommand).filter_by(rental_id=saved.id).count() == 0
+    db.close()
+
+
+@pytest.mark.parametrize("station_metadata", [{"station_did": "DID-SOMEONE-ELSE"}, {}])
+def test_webhook_with_wrong_station_metadata_is_rejected_without_side_effects(
+        client, monkeypatch, station_metadata):
+    c, sessions = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    assert c.post("/api/v1/admin/machines", headers=admin, json={
+        "id": "machine-webhook-station", "name": "Webhook Station",
+        "station_did": "DID-WEBHOOK-STATION",
+    }).status_code == 200
+    assert c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-webhook-station", "machine_id": "machine-webhook-station",
+        "station_did": "DID-WEBHOOK-STATION", "amount_minor": 600, "duration_minutes": 30,
+    }).status_code == 200
+    db = sessions()
+    db.get(Rental, "rental-webhook-station").payment_intent_id = "pi_webhook_station"
+    db.commit()
+    db.close()
+
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    event = SimpleNamespace(
+        id="evt_webhook_station", type="payment_intent.succeeded", livemode=False,
+        data=SimpleNamespace(object=SimpleNamespace(
+            id="pi_webhook_station", amount=600, currency="usd",
+            metadata={"rental_id": "rental-webhook-station",
+                      "machine_id": "machine-webhook-station", **station_metadata},
+        )),
+    )
+    monkeypatch.setattr(main_module.stripe.Webhook, "construct_event",
+                        lambda payload, signature, secret: event)
+    response = c.post("/api/v1/stripe/webhook", content=b"{}",
+                      headers={"Stripe-Signature": "test-signature"})
+    assert response.status_code == 400
+
+    db = sessions()
+    saved = db.get(Rental, "rental-webhook-station")
+    assert saved.payment_status == "unpaid"
+    assert db.query(DeviceCommand).filter_by(rental_id=saved.id).count() == 0
     db.close()
