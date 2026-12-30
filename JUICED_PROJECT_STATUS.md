@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 099  
-**Last updated:** 2026-12-30 05:01:31 UTC
+**Status revision:** 100  
+**Last updated:** 2026-12-30 05:04:58 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 099; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 100; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -1922,4 +1922,21 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
 - **Files changed (PR #86 branch):** `MainActivity.kt`, `CheckoutPersistenceTest.kt`, `CustomerRentalUiTest.kt`, plus the merge.
 - **Git commit / PR:** `584a8947d54e7d4facad58adf61fe0c272c4c5bb`, PR #86.
+- **Progress impact:** No weighted area or overall change. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — PR #76 conflict resolution and settlement-data exposure fix (revision 100)
+
+- **Task:** Make the Stripe fee-reconciliation PR #76 (owner of migration `0008`) mergeable and validated on its exact head (B7/D3/C6).
+- **Responsible area:** Payments & Stripe; Backend & API; Dashboard; QA & security.
+- **Status:** VERIFIED IN OPEN PR. Not merged.
+- **Change:** Merged current integration into PR #76, keeping integration's request logging and read-only inventory register alongside #76's settlement report. Added `0008` to the README upgrade order.
+- **Security finding and fix:** #76 added Stripe charge/BalanceTransaction IDs, fee, venue commission and JUICED net to the shared rental serializer, so station-authenticated rental creation and status responses would also have returned them. These fields are now returned only by the admin rental list. A regression test covers the station status, station create and admin list responses.
+- **Commit-history correction:** Merge commit `11e7a4e6b9e19f9a7edc6f69ce691e16db9cd839` describes the serializer fix in its message but does not contain it. The fix and its test are in `6d36d4022110f2457ffa533559337cec241b7eb2`. History was not rewritten.
+- **Test results:** Exact-head backend run `52683640528` passed on `6d36d4022110f2457ffa533559337cec241b7eb2`: 112 tests plus HTTP smoke, container build and Compose checks. Stripe responses are mocked. GitHub reports the PR mergeable and clean.
+- **Stack merge simulation (read-only, no branch merged):** Starting from integration and merging in order, #117, #103, #100, #77, #86, #116, #111, #94 and #85 had no text conflicts. #76 and #72 each conflict with #117 only in the single README upgrade paragraph. #97 and #120 still carry the older #76 code and must take the new #76 head. #107 conflicts in `MainActivity.kt` once the checkout stack is in. A clean text merge is not a combined test pass.
+- **Remaining dependencies:** An owner-approved merge order, then combined exact-head CI after each step. After #117 and #76, refresh #97/#120, then #72. PR #76 still needs a sandbox Stripe reconciliation on the selected staging service.
+- **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
+- **Files changed (PR #76 branch):** `backend/app/main.py`, `backend/dashboard/index.html`, `backend/README.md`, `backend/tests/test_fee_reconciliation_api.py`, plus the integration merge.
+- **Git commit / PR:** `11e7a4e6b9e19f9a7edc6f69ce691e16db9cd839` and `6d36d4022110f2457ffa533559337cec241b7eb2`, PR #76.
 - **Progress impact:** No weighted area or overall change. Official overall remains 60.1% provisional; physical acceptance remains 0%.
