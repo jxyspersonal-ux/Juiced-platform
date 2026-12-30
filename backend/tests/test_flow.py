@@ -97,6 +97,31 @@ class FlowTests(unittest.TestCase):
 
     def test_health_hardware_off(self):
         s,b=req("/health"); self.assertEqual(s,200); self.assertFalse(b["hardware_enabled"])
+
+    def test_readiness_reports_database_available(self):
+        s,b=req("/ready")
+        self.assertEqual(s,200)
+        self.assertEqual(b["status"],"ready")
+        self.assertEqual(b["dependencies"],{"database":"ok"})
+
+    def test_readiness_fails_closed_without_database_and_liveness_stays_healthy(self):
+        original_db_path = app.DB_PATH
+        missing_db_path = Path(str(original_db_path) + ".readiness-missing")
+        try:
+            missing_db_path.unlink(missing_ok=True)
+            app.DB_PATH = missing_db_path
+            s,b=req("/ready")
+            self.assertEqual(s,503)
+            self.assertEqual(b["status"],"not_ready")
+            self.assertEqual(b["dependencies"],{"database":"unavailable"})
+            self.assertNotIn(str(missing_db_path),json.dumps(b))
+            self.assertFalse(missing_db_path.exists())
+            s,live=req("/health")
+            self.assertEqual(s,200)
+            self.assertEqual(live["status"],"ok")
+        finally:
+            app.DB_PATH = original_db_path
+            missing_db_path.unlink(missing_ok=True)
     def test_quote_rental_payment_and_dedupe(self):
         s,q=req("/api/v1/rentals/quote",{"machine_id":mid,"duration_minutes":30})
         self.assertEqual(s,201); self.assertEqual(q["amount_minor"],600)

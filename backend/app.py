@@ -120,6 +120,21 @@ class APIError(Exception):
     def __init__(self, status, message):
         self.status, self.message = status, message
 
+def database_ready():
+    """Perform a bounded, read-only SQLite probe without creating or migrating a database."""
+    connection = None
+    try:
+        database_uri = DB_PATH.resolve().as_uri() + "?mode=ro"
+        connection = sqlite3.connect(database_uri, uri=True, timeout=0.5)
+        connection.execute("PRAGMA query_only=ON")
+        connection.execute("SELECT 1").fetchone()
+        return True
+    except (sqlite3.Error, OSError, ValueError):
+        return False
+    finally:
+        if connection is not None:
+            connection.close()
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "JUICED/0.1"
     def log_message(self, fmt, *args):
@@ -172,6 +187,14 @@ class Handler(BaseHTTPRequestHandler):
             self.require_admin(path)
             if path == "/health":
                 return self.send_json(200, {"service":"juiced-api","status":"ok","hardware_enabled":HARDWARE_ENABLED})
+            if path == "/ready":
+                ready = database_ready()
+                status = 200 if ready else 503
+                return self.send_json(status, {
+                    "service": "juiced-api",
+                    "status": "ready" if ready else "not_ready",
+                    "dependencies": {"database": "ok" if ready else "unavailable"},
+                })
             if path.startswith("/api/v1/rentals/"):
                 rid = path.rsplit("/",1)[-1]
                 with db() as c: r = c.execute("SELECT id rental_id,status,amount_minor,currency,machine_id,duration_minutes,created_at,paid_at,returned_at FROM rentals WHERE id=?", (rid,)).fetchone()
