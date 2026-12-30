@@ -1223,7 +1223,7 @@ def test_request_id_is_validated_returned_and_logs_exclude_secrets(client, caplo
     )
     assert record["request_id"] == request_id
     assert record["method"] == "GET"
-    assert record["path"] == "/api/v1/rental-plans"
+    assert record["route"] == "/api/v1/rental-plans"
     assert record["status_code"] == 200
     assert all("private_query" not in item.message for item in caplog.records if item.name == "juiced.request")
     assert all("test-admin-token" not in item.message for item in caplog.records if item.name == "juiced.request")
@@ -1448,3 +1448,154 @@ def test_webhook_with_wrong_station_metadata_is_rejected_without_side_effects(
     assert saved.payment_status == "unpaid"
     assert db.query(DeviceCommand).filter_by(rental_id=saved.id).count() == 0
     db.close()
+
+
+def test_request_logs_name_the_route_and_never_the_resource_id(client, caplog):
+    import logging
+
+    c, _ = client
+    caplog.set_level(logging.INFO, logger="juiced.request")
+    c.get("/api/v1/rentals/rental-private-identifier")
+    c.get("/no-such-page/private-path-segment")
+    lines = [item.message for item in caplog.records if item.name == "juiced.request"]
+    assert len(lines) == 2
+    assert '"route":"/api/v1/rentals/{rental_id}"' in lines[0]
+    assert '"route":"unmatched"' in lines[1]
+    assert not any("private" in line for line in lines)
+
+
+def test_unhandled_error_log_omits_exception_text(client, caplog, monkeypatch):
+    import logging
+    from fastapi.testclient import TestClient
+
+    def explode():
+        raise RuntimeError("private-exception-detail")
+
+    monkeypatch.setattr(main_module, "list_rental_plans", explode)
+    caplog.set_level(logging.INFO, logger="juiced.request")
+    response = TestClient(main_module.app, raise_server_exceptions=False).get("/api/v1/rental-plans")
+    assert response.status_code == 500
+    assert "private-exception-detail" not in response.text
+    records = [item for item in caplog.records if item.name == "juiced.request"]
+    assert len(records) == 1
+    assert '"error_class":"unhandled_exception"' in records[0].message
+    assert records[0].exc_info is None
+    assert "private-exception-detail" not in records[0].getMessage()
+
+
+def test_admin_operations_status_reports_stale_stations_and_old_rental_mismatches_read_only(client, monkeypatch):
+    from datetime import timedelta
+
+    c, sessions = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    monkeypatch.setenv("JUICED_HEARTBEAT_TIMEOUT_SECONDS", "30")
+    monkeypatch.setenv("JUICED_STALE_HEARTBEAT_MULTIPLIER", "2")
+    monkeypatch.setenv("JUICED_UNRESOLVED_RENTAL_ALERT_SECONDS", "60")
+
+    now = main_module.utcnow()
+    db = sessions()
+    db.add_all([
+        main_module.Machine(id="ops-online", name="Online", station_did="DID-OPS-ONLINE", last_heartbeat_at=now - timedelta(seconds=5)),
+        main_module.Machine(id="ops-late", name="Late", station_did="DID-OPS-LATE", last_heartbeat_at=now - timedelta(seconds=45)),
+        main_module.Machine(id="ops-stale", name="Stale", station_did="DID-OPS-STALE", last_heartbeat_at=now - timedelta(seconds=90)),
+        main_module.Machine(id="ops-never", name="Never", station_did="DID-OPS-NEVER"),
+        main_module.Machine(id="ops-unassigned", name="Unassigned", station_did=None),
+    ])
+    db.add_all([
+        Rental(id="ops-old-mismatch", machine_id="ops-stale", station_did="DID-OPS-STALE",
+            amount_minor=600, duration_minutes=30, status="paid_waiting_for_dispense",
+            payment_status="succeeded", created_at=now - timedelta(minutes=10)),
+        Rental(id="ops-recent-mismatch", machine_id="ops-late", station_did="DID-OPS-LATE",
+            amount_minor=600, duration_minutes=30, status="dispensed_waiting_for_payment",
+            payment_status="unpaid", created_at=now - timedelta(seconds=20)),
+    ])
+    db.commit()
+    before_machines = db.query(main_module.Machine).count()
+    before_rentals = db.query(Rental).count()
+    db.close()
+
+    unauthorized = c.get("/api/v1/admin/operations/status")
+    assert unauthorized.status_code == 401
+
+    response = c.get("/api/v1/admin/operations/status", headers=admin)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["api"] == "responding"
+    assert body["database"] == "connected"
+    assert body["stations"] == {
+        "registered": 4, "online": 1, "late": 1, "stale": 1, "never_seen": 1
+    }
+    assert body["unresolved_rentals_over_threshold"] == 1
+    assert body["thresholds"] == {
+        "heartbeat_timeout_seconds": 30,
+        "stale_heartbeat_multiplier": 2,
+        "unresolved_rental_age_seconds": 60,
+    }
+    assert {item["code"]: item["severity"] for item in body["alerts"]} == {
+        "station_heartbeat_stale": "warning",
+        "rental_payment_dispense_mismatch": "critical",
+    }
+    assert body["physical_station_health_verified"] is False
+    assert body["hardware_release_enabled"] is False
+
+    db = sessions()
+    assert db.query(main_module.Machine).count() == before_machines
+    assert db.query(Rental).count() == before_rentals
+    assert db.get(main_module.Machine, "ops-stale").last_heartbeat_at is not None
+    assert db.get(Rental, "ops-old-mismatch").status == "paid_waiting_for_dispense"
+    db.close()
+
+
+def test_admin_operations_status_uses_configured_thresholds_and_omits_station_identifiers(client, monkeypatch):
+    c, sessions = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    monkeypatch.setenv("JUICED_HEARTBEAT_TIMEOUT_SECONDS", "120")
+    monkeypatch.setenv("JUICED_STALE_HEARTBEAT_MULTIPLIER", "3")
+    monkeypatch.setenv("JUICED_UNRESOLVED_RENTAL_ALERT_SECONDS", "900")
+    db = sessions()
+    db.add(main_module.Machine(
+        id="ops-private-machine", name="Private Venue", station_did="PRIVATE-STATION-DID"
+    ))
+    db.commit()
+    db.close()
+
+    response = c.get("/api/v1/admin/operations/status", headers=admin)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["thresholds"]["heartbeat_timeout_seconds"] == 120
+    assert body["thresholds"]["stale_heartbeat_multiplier"] == 3
+    assert body["thresholds"]["unresolved_rental_age_seconds"] == 900
+    serialized = response.text
+    assert "PRIVATE-STATION-DID" not in serialized
+    assert "Private Venue" not in serialized
+
+def test_admin_operations_status_falls_back_for_malformed_and_empty_thresholds(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    monkeypatch.setenv("JUICED_HEARTBEAT_TIMEOUT_SECONDS", "30s")
+    monkeypatch.setenv("JUICED_STALE_HEARTBEAT_MULTIPLIER", "")
+    monkeypatch.setenv("JUICED_UNRESOLVED_RENTAL_ALERT_SECONDS", "not-a-number")
+
+    response = c.get("/api/v1/admin/operations/status", headers=admin)
+    assert response.status_code == 200, response.text
+    assert response.json()["thresholds"] == {
+        "heartbeat_timeout_seconds": 90,
+        "stale_heartbeat_multiplier": 2,
+        "unresolved_rental_age_seconds": 300,
+    }
+
+
+def test_admin_operations_status_clamps_thresholds_to_safe_bounds(client, monkeypatch):
+    c, _ = client
+    admin = {"Authorization": "Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    monkeypatch.setenv("JUICED_HEARTBEAT_TIMEOUT_SECONDS", "-1")
+    monkeypatch.setenv("JUICED_STALE_HEARTBEAT_MULTIPLIER", "999999")
+    monkeypatch.setenv("JUICED_UNRESOLVED_RENTAL_ALERT_SECONDS", "999999999")
+
+    response = c.get("/api/v1/admin/operations/status", headers=admin)
+    assert response.status_code == 200, response.text
+    assert response.json()["thresholds"] == {
+        "heartbeat_timeout_seconds": 15,
+        "stale_heartbeat_multiplier": 10,
+        "unresolved_rental_age_seconds": 86400,
+    }

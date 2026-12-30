@@ -22,6 +22,10 @@ app = FastAPI(title="JUICED API", version="0.2.0")
 
 request_logger = logging.getLogger("juiced.request")
 
+def _route_template(request: Request) -> str:
+    """Name the matched route, never the concrete path, which can hold rental or station IDs."""
+    return getattr(request.scope.get("route"), "path", None) or "unmatched"
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     # Accept only UUID-shaped caller IDs; never reflect arbitrary header text into logs.
@@ -39,10 +43,11 @@ async def security_headers(request: Request, call_next):
         status_code = response.status_code
     except Exception:
         unhandled_exception = True
-        # Do not log exception messages, request bodies, query strings, or headers.
-        request_logger.exception(json.dumps({
+        # Do not log exception messages, tracebacks, request bodies, query strings,
+        # or headers. logger.exception() would append the message and traceback.
+        request_logger.error(json.dumps({
             "event": "http_request", "request_id": request_id,
-            "method": request.method, "path": request.url.path,
+            "method": request.method, "route": _route_template(request),
             "status_code": status_code, "error_class": "unhandled_exception",
         }, separators=(",", ":")))
         raise
@@ -50,7 +55,7 @@ async def security_headers(request: Request, call_next):
         if not unhandled_exception:
             record = {
                 "event": "http_request", "request_id": request_id,
-                "method": request.method, "path": request.url.path,
+                "method": request.method, "route": _route_template(request),
                 "status_code": status_code,
                 "duration_ms": round((time.monotonic() - started) * 1000, 2),
                 "error_class": "http_error" if status_code >= 400 else None,
@@ -904,6 +909,82 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
     db.commit()
     # TERMS requires this exact plain-text acknowledgement to complete the callback.
     return PlainTextResponse("success")
+
+def _bounded_env_int(name: str, *, default: int, minimum: int, maximum: int) -> int:
+    """Read an optional integer setting without allowing bad config to break health reporting."""
+    raw = os.getenv(name)
+    try:
+        value = int(raw) if raw is not None and raw.strip() else default
+    except (TypeError, ValueError):
+        value = default
+    return min(maximum, max(minimum, value))
+
+
+@app.get("/api/v1/admin/operations/status", dependencies=[Depends(require_admin)])
+def admin_operations_status(db: Session=Depends(get_db)):
+    """Read-only operational snapshot; never polls stations or dispatches work."""
+    now = utcnow()
+    heartbeat_timeout = _bounded_env_int("JUICED_HEARTBEAT_TIMEOUT_SECONDS", default=90, minimum=15, maximum=3600)
+    stale_multiplier = _bounded_env_int("JUICED_STALE_HEARTBEAT_MULTIPLIER", default=2, minimum=1, maximum=10)
+    unresolved_age = _bounded_env_int("JUICED_UNRESOLVED_RENTAL_ALERT_SECONDS", default=300, minimum=60, maximum=86400)
+
+    station_counts = {"registered": 0, "online": 0, "late": 0, "stale": 0, "never_seen": 0}
+    for machine in db.scalars(select(Machine)).all():
+        if not machine.station_did:
+            continue
+        station_counts["registered"] += 1
+        last = machine.last_heartbeat_at
+        if last is None:
+            station_counts["never_seen"] += 1
+            continue
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        age_seconds = max(0, (now - last).total_seconds())
+        if age_seconds <= heartbeat_timeout:
+            station_counts["online"] += 1
+        elif age_seconds > heartbeat_timeout * stale_multiplier:
+            station_counts["stale"] += 1
+        else:
+            station_counts["late"] += 1
+
+    unresolved_statuses = {
+        "paid_waiting_for_dispense",
+        "dispensed_waiting_for_payment",
+        "dispense_exception",
+    }
+    unresolved = 0
+    cutoff = now - timedelta(seconds=unresolved_age)
+    for rental in db.scalars(select(Rental).where(Rental.status.in_(unresolved_statuses))).all():
+        created_at = rental.created_at
+        if created_at is None:
+            continue
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        if created_at <= cutoff:
+            unresolved += 1
+
+    alerts = []
+    if station_counts["stale"]:
+        alerts.append({"code": "station_heartbeat_stale", "severity": "warning", "count": station_counts["stale"]})
+    if unresolved:
+        alerts.append({"code": "rental_payment_dispense_mismatch", "severity": "critical", "count": unresolved})
+
+    return {
+        "api": "responding",
+        "database": "connected",
+        "checked_at": now.isoformat(),
+        "stations": station_counts,
+        "unresolved_rentals_over_threshold": unresolved,
+        "thresholds": {
+            "heartbeat_timeout_seconds": heartbeat_timeout,
+            "stale_heartbeat_multiplier": stale_multiplier,
+            "unresolved_rental_age_seconds": unresolved_age,
+        },
+        "alerts": alerts,
+        "hardware_release_enabled": os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() == "true",
+        "physical_station_health_verified": False,
+    }
+
 
 @app.get("/api/v1/admin/summary", dependencies=[Depends(require_admin)])
 def admin_summary(db: Session=Depends(get_db)):
