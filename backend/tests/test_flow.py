@@ -466,4 +466,19 @@ class FlowTests(unittest.TestCase):
         bank=next(x for x in b['items'] if x['serial_number']=='BANK-HEALTH-01')
         self.assertEqual(bank['battery_percent'],78); self.assertEqual(bank['battery_health_percent'],93); self.assertEqual(bank['health_status'],'good')
 
+
+    def test_dashboard_exposes_maintenance_and_support_resolution_actions(self):
+        markup = (Path(sys_path) / "dashboard.html").read_text(encoding="utf-8")
+        self.assertIn("async function resolveMaintenance(id)", markup)
+        self.assertIn("/api/v1/admin/maintenance/'+encodeURIComponent(id)+'/resolve", markup)
+        self.assertIn("async function updateSupportStatus(id)", markup)
+        self.assertIn("/api/v1/admin/support-cases/'+encodeURIComponent(id)+'/status", markup)
+        for status in ("open", "in_progress", "resolved", "closed"):
+            self.assertIn('value="' + status + '"', markup)
+        self.assertIn("await loadOps()", markup)
+        self.assertIn("Could not resolve maintenance ticket:", markup)
+        self.assertIn("Could not update support case:", markup)
+        self.assertIn('colspan="5" class="empty">No maintenance tickets.', markup)
+        self.assertIn('colspan="5" class="empty">No support cases.', markup)
+
 if __name__=="__main__": unittest.main()
