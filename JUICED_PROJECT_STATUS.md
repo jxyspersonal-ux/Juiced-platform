@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 096  
-**Last updated:** 2026-12-28 07:11:00 UTC
+**Status revision:** 099  
+**Last updated:** 2026-12-30 05:01:31 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 096; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 099; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -1875,3 +1875,51 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Files changed:** `JUICED_PROJECT_STATUS.md` only in this checkpoint.
 - **Git commit / PR:** Status checkpoint on main; source fix remains commit `05fbb6a4e4b2cb63c99c37aab31f34e40e43b4b8` in PRs #2/#3.
 - **Progress impact:** No weighted completion increase. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — TS58 APK provenance check from CI logs (revision 097)
+
+- **Task:** Check provenance of the corrected PR #2/#3 APK (F5/A6).
+- **Responsible area:** Android & kiosk; hardware & serial communication; release safety.
+- **Status:** Partly verified. The CI log evidence is consistent; the APK digest was not independently recomputed.
+- **Synchronization:** Read revision 096, blob `21d196cc5a7069ab5910df88a3c3a85cba505518`, at `main` `f9e0f503a25efb8945d29284a0a180eae9c1d5d7`. Refreshed 69 open PRs, 27 open issues, all branch heads, and exact-head runs.
+- **Evidence:** Android run `52340357618` (job `161881812821`) and backend run `52340357629` succeeded on `05fbb6a4e4b2cb63c99c37aab31f34e40e43b4b8`. The checkout step reports HEAD `05fbb6a`. The provenance step reports `build_commit`, `source_commit` and `pull_request_head_commit` all equal to that SHA; application ID `com.juiced.payments`; version `0.1.1-diagnostic` (code 2); expected ABI `armeabi-v7a`; signature verification PASS; APK SHA-256 `9f0e412f1af52608937c865774d7edcf0e1a3589bce867cca201607b637a8840`; signer certificate SHA-256 `97c98b0ca87336b89c1d3033277c18adafd8d2c0015b2b4c4e6c179662690b87`. Artifacts: APK `18070160370`, provenance `18069082318`, instrumentation reports `18070020709`.
+- **Test results:** 28/28 emulator instrumentation tests completed with zero failures in that run.
+- **Finding:** The signer certificate differs from the predecessor build (`f59b9394...04c9`). This is consistent with a debug key generated per CI run. Android refuses an in-place update across different signers, so a stable managed signing key (PR #17) is needed before relying on field updates.
+- **Remaining dependencies:** Download artifact `18070160370` and recompute its SHA-256; this session's network policy blocked GitHub artifact storage. Do not install the APK on the strength of this record alone.
+- **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
+- **Files changed:** `JUICED_PROJECT_STATUS.md` only.
+- **Git commit / PR:** PRs #2/#3 unchanged, open/draft.
+- **Progress impact:** No weighted area or overall change. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — migration 0009 collision resolved on PR #72 (revision 098)
+
+- **Task:** Give the migrations claimed by PR #72 and PR #97 unique numbers, and clear PR #72's merge conflict (C3/C6).
+- **Responsible area:** Backend & API; QA & security.
+- **Status:** VERIFIED IN OPEN PR. Not merged.
+- **Change:** Merged `integration/pricing-webhook-safe` (`50af3b84`) into the PR #72 branch and kept both sides of the `test_api.py` conflict. Renamed `0009_public_rental_rate_limits.sql` to `0010_public_rental_rate_limits.sql`. PR #97 keeps `0009`, because it depends on PR #76's `0008` and PR #120's runbook names it; the rate-limit table is independent of both. Added `test_migration_sequence.py`, which rejects duplicate numbers and requires the README upgrade order to match the files present.
+- **Migration ledger on the integration line:** `0002`-`0007` present; `0008` PR #76; `0009` PR #97; `0010` PR #72. The hardware branch's `0007_machine_hardware_identity.sql` still collides with integration's `0007` and needs a new number when it is ported.
+- **Tests performed:** Applied `0002`-`0010` in order to a disposable local PostgreSQL 16 database holding one synthetic rental, and separately without `0008`/`0009`. The pre-`0002` base tables were reconstructed by hand from the ORM, so this is not a rehearsal against a real deployed schema. Ran 8 parallel sessions of 25 upserts using equivalent SQL.
+- **Test results:** Both chains applied without error, the existing rental was preserved, and the counter ended at exactly 200. Exact-head backend run `52682387946` passed on `9706955f2857b2c58c179056d262e82b6d8f9711`: 95 tests passed, plus HTTP smoke, container build and Compose checks. GitHub now reports the PR mergeable and clean.
+- **PR #25 / PR #27:** Rechecked. Integration already contains #27's effective DDL, and #117 already carries #25's isolation test. No work was duplicated; closing them is the owner's decision.
+- **Remaining dependencies:** PR #72's description still says `0009`. `render.yaml` does not define `JUICED_RATE_LIMIT_HMAC_SECRET`; without it the quote and new-rental endpoints return 503 by design, so the owner must approve that setting before any staging deployment of this branch.
+- **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
+- **Files changed (PR #72 branch):** `backend/migrations/0010_public_rental_rate_limits.sql` (renamed), `backend/README.md`, `backend/tests/test_api.py`, `backend/tests/test_migration_sequence.py`, plus the integration merge.
+- **Git commit / PR:** `9706955f2857b2c58c179056d262e82b6d8f9711`, PR #72.
+- **Progress impact:** No weighted area or overall change. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — customer checkout stack reconciled on PR #86 (revision 099)
+
+- **Task:** Reconcile PRs #119/#124 with #77/#86 and close the failed-durable-write test gap (A1/A2/A3, Issue #21).
+- **Responsible area:** Android & kiosk; Payments & Stripe; QA.
+- **Status:** VERIFIED IN OPEN PR. Not merged; Issue #21 remains open.
+- **Finding:** #124 and #86 were each green alone but contradicted each other. #124 expected the create button to re-enable after rental creation; #86 keeps it locked until the backend reports a terminal state. Merging both would have failed CI.
+- **Change:** Merged PR #124's head `34357dc3` (which contains #119 and current integration) into PR #86. Aligned that test with #86's locked behavior. Added an internal seam around the pre-request `commit()` and a test proving that a failed write sends no rental request and that a later successful write sends exactly one.
+- **Test results:** Exact-head Android run `52682631739` passed on `584a8947d54e7d4facad58adf61fe0c272c4c5bb`: 42/42 emulator tests, zero failures, including the selected-plan `9.00` confirmation. Exact-head backend run `52682631740` passed: 85 tests plus HTTP smoke. No local Android build was run.
+- **Remaining dependencies:** Real process-death/force-stop recovery, a failed-payment retry test proving the same rental and payment are reused, and physical TS58 acceptance. PR #86 still targets PR #77; until #77 merges, its diff also shows integration commits. After #86 is accepted, #119 and #124 are superseded; closing them is the owner's decision.
+- **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
+- **Files changed (PR #86 branch):** `MainActivity.kt`, `CheckoutPersistenceTest.kt`, `CustomerRentalUiTest.kt`, plus the merge.
+- **Git commit / PR:** `584a8947d54e7d4facad58adf61fe0c272c4c5bb`, PR #86.
+- **Progress impact:** No weighted area or overall change. Official overall remains 60.1% provisional; physical acceptance remains 0%.
