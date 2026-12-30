@@ -16,14 +16,14 @@ A recent heartbeat does not prove battery inventory or release capability. Payme
 
 ## Request correlation and access logs
 
-The API middleware generates a random request ID for each request and returns it as `X-Request-ID`. It deliberately does not trust a client-provided ID.
+The API middleware returns a request ID as `X-Request-ID`. It reuses a caller-supplied ID only when that value is a valid UUID, and otherwise generates a random one, so arbitrary header text never reaches the logs.
 
 Each request completion log is one JSON record containing only:
 - event name;
 - generated request ID;
 - HTTP method;
 - route template (not the raw URL);
-- response status and coarse outcome;
+- response status and a coarse error class;
 - elapsed milliseconds.
 
 Never log raw URLs or query strings, authorization/cookie headers, request or response bodies, webhook payloads, exception text, customer contact details, payment identifiers, or station credentials. Route templates must be used instead of concrete paths so resource IDs do not become log dimensions. Redaction must occur before the logging sink.
