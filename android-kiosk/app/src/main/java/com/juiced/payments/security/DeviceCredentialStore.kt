@@ -31,8 +31,14 @@ class DeviceCredentialStore(context: Context) {
     }
 
     fun load(): String? {
-        val ivText = preferences.getString(KEY_IV, null) ?: return null
-        val ciphertextText = preferences.getString(KEY_CIPHERTEXT, null) ?: return null
+        val ivText = preferences.getString(KEY_IV, null)
+        val ciphertextText = preferences.getString(KEY_CIPHERTEXT, null)
+        if (ivText == null || ciphertextText == null) {
+            // Missing either half means the encrypted record is incomplete.
+            // Clear both preferences and the alias so stale material cannot linger.
+            clear()
+            return null
+        }
         return runCatching {
             val iv = Base64.decode(ivText, Base64.NO_WRAP)
             val encrypted = Base64.decode(ciphertextText, Base64.NO_WRAP)
