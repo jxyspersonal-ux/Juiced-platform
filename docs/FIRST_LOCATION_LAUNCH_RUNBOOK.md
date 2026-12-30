@@ -9,11 +9,13 @@ A location is not ready to accept customers until every applicable gate below is
 - [ ] The release candidate is identified by Git commit SHA and APK SHA-256.
 - [ ] Backend and Android CI workflows pass on the exact release candidate.
 - [ ] The backend is deployed to a dedicated staging environment and dedicated staging database; do not reuse an existing database until its ownership and schema have been reviewed.
-- [ ] For an existing database, the upgrade path includes `0006_device_credentials.sql` after migrations 0002–0005; verify the `device_credentials` table, unique `token_hash`, and `machine_id` foreign key before deploying station-auth code (Issue #19). The current backend README omits 0006, so do not rely on that migration list until corrected.
+- [ ] For an existing database, back it up, then apply every migration in `backend/README.md` in numeric order (`0002` through `0010`), once each, after a rehearsal on a restored copy. Verify the `device_credentials` table, unique `token_hash`, and `machine_id` foreign key before deploying station-auth code (Issue #19).
+- [ ] `JUICED_RATE_LIMIT_HMAC_SECRET` is set to a unique random value of at least 32 characters. Without it, quotes and new rentals return 503.
 - [ ] HTTPS is active and the kiosk can reach the configured API without certificate or cleartext-traffic exceptions.
-- [ ] A unique station/payment-device credential is provisioned for this machine; no shared demo token is used.
+- [ ] A unique station credential is provisioned for this machine; no shared demo token is used, and the payment-device token is never used as a station credential.
+- [ ] The APK was built with an explicit `juicedApiEnvironment` and `juicedApiBaseUrl`, and the diagnostic screen shows the intended host.
 - [ ] Stripe Terminal test-mode location and Reader M2 registration are confirmed for the test.
-- [ ] Actual Stripe fee and venue commission reconciliation is implemented and tested before promising or reporting venue commission balances (Issue #18). Until then, treat venue commission as not reconciled.
+- [ ] Actual Stripe fee and venue commission reconciliation is proven against real Stripe test-mode balance transactions, not only mocked tests (Issue #18). Refund and dispute adjustments have a database ledger but no webhook processing yet (Issue #95). Until both are proven, treat venue commission as not reconciled.
 - [ ] A sandbox payment succeeds and the backend independently verifies the signed webhook and matching rental, machine, amount, currency, and PaymentIntent.
 - [ ] Duplicate webhook delivery and interrupted/retried requests do not create duplicate payments or rentals.
 - [ ] The customer kiosk displays only server-provided active rental plans and totals.
