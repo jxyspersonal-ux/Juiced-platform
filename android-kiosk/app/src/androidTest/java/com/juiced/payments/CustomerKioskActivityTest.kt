@@ -139,11 +139,13 @@ class CustomerKioskActivityTest {
             awaitText(scenario, "Select a rental plan below")
             assertEquals("/api/v1/device/identity", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
             assertEquals("/api/v1/rental-plans", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
+            val handedOff = java.util.concurrent.atomic.AtomicReference<String>()
             scenario.onActivity { activity ->
+                activity.readerPaymentLauncher = { id, _ -> handedOff.set(id); true }
                 planButtons(activity).single().performClick()
                 rentButton(activity)!!.performClick()
             }
-            awaitText(scenario, "Tap your card on the reader to pay $6.00")
+            awaitText(scenario, "Follow the prompt on the reader to pay $6.00")
 
             val create = server.takeRequest(5, TimeUnit.SECONDS)!!
             assertEquals("POST", create.method)
@@ -155,7 +157,8 @@ class CustomerKioskActivityTest {
             assertTrue("rental id must be client-generated", body.contains("\"id\":\"rental-"))
             assertFalse("kiosk must never submit an amount", body.contains("amount"))
 
-            // The Rent button is gone once the rental has started.
+            // The same rental was handed to the reader, and the Rent button is gone.
+            assertEquals(org.json.JSONObject(body).getString("id"), handedOff.get())
             scenario.onActivity { activity -> assertNull(rentButton(activity)) }
             assertNull("exactly one create request", server.takeRequest(500, TimeUnit.MILLISECONDS))
         }
@@ -173,15 +176,39 @@ class CustomerKioskActivityTest {
             server.takeRequest(5, TimeUnit.SECONDS)
             server.takeRequest(5, TimeUnit.SECONDS)
             scenario.onActivity { activity ->
+                activity.readerPaymentLauncher = { _, _ -> true }
                 planButtons(activity).single().performClick()
                 val rent = rentButton(activity)!!
                 rent.performClick()
                 rent.performClick()
             }
-            awaitText(scenario, "Tap your card on the reader to pay $6.00")
+            awaitText(scenario, "Follow the prompt on the reader to pay $6.00")
             assertEquals("/api/v1/device/rentals", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
             assertNull("a double tap must not create a second rental",
                 server.takeRequest(500, TimeUnit.MILLISECONDS))
+        }
+    }
+
+    @Test
+    fun rentWithNoReaderReadyFailsClosedAndDoesNotClaimPayment() {
+        DeviceCredentialStore(context).save(STATION_TOKEN)
+        enqueue(200, """{"machine_id":"kiosk-shell","station_did":"DID-KIOSK-SHELL"}""")
+        enqueue(200, """{"plans":[
+            {"plan_id":"30_minutes","label":"Quick","amount_minor":600,"duration_minutes":30}]}""")
+        enqueue(200, """{"id":"placeholder","amount_minor":600,"currency":"usd","status":"awaiting_payment"}""")
+        ActivityScenario.launch(CustomerKioskActivity::class.java).use { scenario ->
+            awaitText(scenario, "Select a rental plan below")
+            server.takeRequest(5, TimeUnit.SECONDS)
+            server.takeRequest(5, TimeUnit.SECONDS)
+            scenario.onActivity { activity ->
+                activity.readerPaymentLauncher = { _, _ -> false }
+                planButtons(activity).single().performClick()
+                rentButton(activity)!!.performClick()
+            }
+            // The rental still starts (an attendant can finish it), but the screen never
+            // tells the customer to tap a card when no reader can read it.
+            awaitText(scenario, "Please ask an attendant to finish paying $6.00")
+            assertEquals("/api/v1/device/rentals", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
         }
     }
 

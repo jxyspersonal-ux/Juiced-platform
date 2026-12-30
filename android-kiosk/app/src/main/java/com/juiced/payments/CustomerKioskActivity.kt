@@ -14,6 +14,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.juiced.payments.net.JuicedApi
 import com.juiced.payments.security.DeviceCredentialStore
+import com.juiced.payments.stripe.JuicedTerminalController
+import com.stripe.stripeterminal.Terminal
 import java.util.UUID
 
 /**
@@ -35,6 +37,10 @@ class CustomerKioskActivity : Activity() {
     // Stable per-selection checkout identity so a double-tap or retry is one rental.
     private var checkoutRentalId: String? = null
     private var checkoutIdempotencyKey: String? = null
+    private var terminalController: JuicedTerminalController? = null
+    // Hand a started rental to a connected reader. Returns false when none is ready,
+    // so the screen fails closed. Replaced in instrumentation to test the hand-off.
+    internal var readerPaymentLauncher: (String, Int) -> Boolean = { rentalId, _ -> launchReaderPayment(rentalId) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -245,6 +251,28 @@ class CustomerKioskActivity : Activity() {
         }
     }
 
+    /**
+     * Hand the started rental to the connected Stripe Terminal reader. Returns false
+     * when no reader is ready, so the customer screen fails closed instead of asking
+     * the customer to tap a card that cannot be read. The real card collection needs
+     * the station's Stripe test configuration and a connected reader; it is isolated
+     * here behind readerPaymentLauncher so the hand-off stays testable without them.
+     */
+    private fun launchReaderPayment(rentalId: String): Boolean = runCatching {
+        val client = api
+        if (client != null && Terminal.isInitialized() &&
+            Terminal.getInstance().connectedReader != null) {
+            val controller = terminalController ?: JuicedTerminalController(
+                applicationContext, client, "",
+                { message -> runOnUiThread { if (!isDestroyed) status.text = message } }
+            ).also { terminalController = it }
+            controller.payRental(rentalId)
+            true
+        } else {
+            false
+        }
+    }.getOrDefault(false)
+
     private fun formatPrice(amountMinor: Int): String =
         "$" + (amountMinor / 100) + "." + (amountMinor % 100).toString().padStart(2, '0')
 
@@ -277,8 +305,12 @@ class CustomerKioskActivity : Activity() {
                 onSuccess = { rental ->
                     val amount = rental.optInt("amount_minor", selectedAmountMinor)
                     rentButton.visibility = View.GONE
-                    status.text = "Rental started. Tap your card on the reader to pay " +
-                        formatPrice(amount) + "."
+                    status.text = if (readerPaymentLauncher(rentalId, amount)) {
+                        "Rental started. Follow the prompt on the reader to pay " + formatPrice(amount) + "."
+                    } else {
+                        "Rental started. Payment isn't available at this station yet. " +
+                            "Please ask an attendant to finish paying " + formatPrice(amount) + "."
+                    }
                 },
                 onFailure = {
                     setChoicesEnabled(true)
