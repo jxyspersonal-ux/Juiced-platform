@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 107  
-**Last updated:** 2026-12-30 22:42:05 UTC
+**Status revision:** 108  
+**Last updated:** 2026-12-30 22:54:08 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 107; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 108; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -2083,5 +2083,17 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Findings:** Already covered in FastAPI (recommend closing): #41, #47, #58, #42, #84, #38, #39, #80, #70. Not applicable to the FastAPI/Android architecture (recommend closing): #65 (legacy kiosk.html; Android a11y is Issue #48), #64, #121 (SQLite backups; staging is PostgreSQL, operational Issue #51). Genuinely missing and portable: #78/#88 (customer privacy), #52/#82 (station inventory reconciliation sessions), #74/#75 (maintenance/support tickets), #53 (campaign timestamps), #59/#122 (OpenAPI conformance tests).
 - **Security spot-check:** The FastAPI owner dashboard escapes every dynamic value with `esc()` (covers `& < > " '`), including inside single-quoted `data-*` attributes, before `innerHTML`; no unescaped sink remains, so the #42/#84 XSS concern is already addressed.
 - **Recommended port order for the missing set:** customer privacy, then inventory reconciliation sessions, then maintenance/support, then (only if pursued) campaign normalization and OpenAPI conformance.
+- **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
+- **Progress impact:** No weighted area or overall change. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — route auth conformance guard; privacy/support/campaign ports found non-applicable (revision 108)
+
+- **Task:** Port the remaining owner-independent legacy features from the triage.
+- **Responsible area:** QA & security; Backend & API.
+- **Status:** One guard merged into `integration/pricing-webhook-safe` (PR #129). The other "missing" legacy features were found not to be clean ports (below).
+- **Done — auth conformance guard (#59/#122 for FastAPI):** `backend/tests/test_auth_conformance.py` introspects every route and asserts admin and station routes keep an auth dependency, with an explicit public allowlist (`rental-plans`, `health`, `ready`, `admin/dashboard`, both Stripe webhooks, the vendor callback) that is itself checked for staleness, plus a behavioral 401 check. Any future route under `/api/v1/admin/` or `/api/v1/device/` added without its auth dependency now fails CI. Exact-head backend run `52855694390`: 172 passed.
+- **Finding — privacy (#78/#88), maintenance/support (#74/#75), campaigns (#53) do not port cleanly:** the legacy versions are built on `customers`, `payments`, `support_cases`, `audit_logs` and campaign tables that the FastAPI schema does not have. FastAPI kiosk rentals are anonymous card-present transactions with no stored customer PII (only Stripe references), so a customer privacy preview/anonymization keyed by `customer_ref` has nothing to act on, and support/campaign workflows need new data models. These require a product decision (does JUICED store any customer identifier? are kiosk ad campaigns in scope?) and were not built speculatively. Station inventory reconciliation sessions (#52/#82) are partly covered by `/api/v1/admin/inventory` and the hardware reconciliation queue; the session/audit workflow remains optional.
+- **CI after merge:** integration head `39d419c9e4f67a0ed432ff7366fa7e27679f66c3`; backend and Android both green.
 - **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
 - **Progress impact:** No weighted area or overall change. Official overall remains 60.1% provisional; physical acceptance remains 0%.
