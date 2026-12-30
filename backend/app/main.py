@@ -125,17 +125,21 @@ def serialize_rental(r):
     return {"id":r.id,"machine_id":r.machine_id,"station_did":r.station_did,"slot_number":r.slot_number,"battery_id":r.battery_id,"cable_type":r.cable_type,
             "amount_minor":r.amount_minor,"currency":r.currency,"duration_minutes":r.duration_minutes,
             "status":r.status,"payment_status":r.payment_status,"payment_intent_id":r.payment_intent_id,
-            "stripe_charge_id":r.stripe_charge_id,"stripe_balance_transaction_id":r.stripe_balance_transaction_id,
-            "stripe_fee_currency":r.stripe_fee_currency,"stripe_fee_minor":r.stripe_fee_minor,
-            "net_after_stripe_minor":r.net_after_stripe_minor,
-            "location_commission_minor":r.location_commission_minor,"juiced_net_minor":r.juiced_net_minor,
-            "fee_reconciliation_status":r.fee_reconciliation_status,
-            "fee_reconciled_at":r.fee_reconciled_at.isoformat() if r.fee_reconciled_at else None,
             "device_order_id":r.device_order_id,"dispense_confirmed":r.dispense_confirmed,"dispense_requested_at":r.dispense_requested_at.isoformat() if r.dispense_requested_at else None,
             "activated_at":r.activated_at.isoformat() if r.activated_at else None,
             "expires_at":r.expires_at.isoformat() if r.expires_at else None,
             "returned_at":r.returned_at.isoformat() if r.returned_at else None,
             "created_at":r.created_at.isoformat() if r.created_at else None}
+
+def serialize_admin_rental(r):
+    """Owner view. Settlement data must never reach station-authenticated responses."""
+    return {**serialize_rental(r),
+            "stripe_charge_id":r.stripe_charge_id,"stripe_balance_transaction_id":r.stripe_balance_transaction_id,
+            "stripe_fee_currency":r.stripe_fee_currency,"stripe_fee_minor":r.stripe_fee_minor,
+            "net_after_stripe_minor":r.net_after_stripe_minor,
+            "location_commission_minor":r.location_commission_minor,"juiced_net_minor":r.juiced_net_minor,
+            "fee_reconciliation_status":r.fee_reconciliation_status,
+            "fee_reconciled_at":r.fee_reconciled_at.isoformat() if r.fee_reconciled_at else None}
 
 def reconcile_rental(r):
     # Payment provider confirmation and correlated physical dispense are both required.
@@ -319,7 +323,7 @@ def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
 @app.get("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
 def list_rentals(limit: int=100, db: Session=Depends(get_db)):
     rows=db.scalars(select(Rental).order_by(Rental.created_at.desc()).limit(min(max(limit,1),500))).all()
-    return [serialize_rental(r) for r in rows]
+    return [serialize_admin_rental(r) for r in rows]
 
 @app.get("/api/v1/admin/batteries", dependencies=[Depends(require_admin)])
 def list_batteries(db: Session=Depends(get_db)):
