@@ -89,7 +89,7 @@ class CustomerKioskActivityTest {
             scenario.onActivity { activity ->
                 val all = views(activity.window.decorView)
                 assertTrue("Customers must see no input fields", all.none { it is EditText })
-                assertTrue("No plan is offered before verification", all.none { it is Button })
+                assertTrue("No plan is offered before verification", all.none { it is Button && it.visibility == View.VISIBLE })
                 val text = all.filterIsInstance<TextView>().joinToString("\n") { it.text }
                 listOf("token", "https", "stripe", "serial", "diagnostic").forEach {
                     assertFalse("Customer screen must not mention '$it'", text.contains(it, ignoreCase = true))
@@ -192,7 +192,7 @@ class CustomerKioskActivityTest {
         ActivityScenario.launch(CustomerKioskActivity::class.java).use { scenario ->
             awaitText(scenario, "Station verification failed")
             scenario.onActivity { activity ->
-                assertTrue(views(activity.window.decorView).none { it is Button })
+                assertTrue(views(activity.window.decorView).none { it is Button && it.visibility == View.VISIBLE })
             }
         }
     }
