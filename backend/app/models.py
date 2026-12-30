@@ -20,6 +20,15 @@ class Rental(Base):
     status: Mapped[str] = mapped_column(String(40), default="awaiting_payment", index=True)
     payment_intent_id: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
     payment_status: Mapped[str] = mapped_column(String(40), default="unpaid")
+    stripe_charge_id: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+    stripe_balance_transaction_id: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+    stripe_fee_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    stripe_fee_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    net_after_stripe_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    location_commission_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    juiced_net_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fee_reconciliation_status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    fee_reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     device_order_id: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)
     dispense_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
     dispense_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -103,3 +112,50 @@ class CustomerRentalRequest(Base):
     request_fingerprint: Mapped[str] = mapped_column(String(64))
     rental_id: Mapped[str] = mapped_column(String(80), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class StripeFinancialAdjustment(Base):
+    """Immutable source-object accounting fact; amounts are signed minor units."""
+    __tablename__ = "stripe_financial_adjustments"
+    __table_args__ = (
+        UniqueConstraint("source_type", "source_object_id", name="uq_stripe_adjustment_source_object"),
+    )
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    rental_id: Mapped[str] = mapped_column(String(80), ForeignKey("rentals.id"), index=True)
+    payment_intent_id: Mapped[str] = mapped_column(String(120), index=True)
+    charge_id: Mapped[str] = mapped_column(String(120), index=True)
+    source_type: Mapped[str] = mapped_column(String(32))
+    source_object_id: Mapped[str] = mapped_column(String(120))
+    currency: Mapped[str] = mapped_column(String(3))
+    gross_amount_minor: Mapped[int] = mapped_column(Integer)
+    fee_amount_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    net_amount_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    venue_share_delta_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    juiced_share_delta_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    financial_state: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    processing_status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    source_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class StripeAdjustmentEvent(Base):
+    """Idempotent webhook receipt history for refund/dispute/reversal object updates."""
+    __tablename__ = "stripe_adjustment_events"
+    stripe_event_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    adjustment_id: Mapped[str | None] = mapped_column(
+        String(80), ForeignKey("stripe_financial_adjustments.id"), nullable=True, index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(120))
+    processing_status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RateLimitBucket(Base):
+    __tablename__ = "rate_limit_buckets"
+    bucket_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    window_start_epoch: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hits: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
