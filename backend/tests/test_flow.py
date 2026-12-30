@@ -1,4 +1,4 @@
-import json, os, tempfile, unittest, threading, urllib.request, urllib.error, hmac, hashlib
+import json, os, tempfile, unittest, threading, urllib.request, urllib.error, hmac, hashlib, socket, time
 from pathlib import Path
 sys_path = str(Path(__file__).resolve().parents[1])
 import sys
@@ -26,7 +26,84 @@ def req(path, payload=None, headers=None):
     try:
         with urllib.request.urlopen(r) as x: return x.status,json.loads(x.read())
     except urllib.error.HTTPError as e: return e.code,json.loads(e.read())
+
+def raw_post(path="/api/v1/rentals/quote", headers=b"", body=b"", shutdown_write=False, delay_after_body=0):
+    sock=socket.create_connection(("127.0.0.1",server.server_port),timeout=2)
+    sock.settimeout(2)
+    request=(f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n").encode()+headers+b"\r\n"+body
+    sock.sendall(request)
+    if shutdown_write:
+        sock.shutdown(socket.SHUT_WR)
+    if delay_after_body:
+        time.sleep(delay_after_body)
+    chunks=[]
+    try:
+        while True:
+            part=sock.recv(4096)
+            if not part: break
+            chunks.append(part)
+    except socket.timeout:
+        pass
+    finally:
+        sock.close()
+    response=b"".join(chunks)
+    status=int(response.split(b" ",2)[1]) if response.startswith(b"HTTP/") else 0
+    return status,response
+
 class FlowTests(unittest.TestCase):
+
+    def test_request_framing_rejects_missing_malformed_signed_and_duplicate_lengths(self):
+        cases=[
+            (b"",411),
+            (b"Content-Length: -1\r\n",400),
+            (b"Content-Length: +1\r\n",400),
+            (b"Content-Length: nope\r\n",400),
+            (b"Content-Length: 0\r\nContent-Length: 0\r\n",400),
+        ]
+        for headers,expected in cases:
+            with self.subTest(headers=headers):
+                status,_=raw_post(headers=headers)
+                self.assertEqual(status,expected)
+
+    def test_transfer_encoding_and_conflicting_framing_are_rejected(self):
+        status,_=raw_post(headers=b"Content-Length: 2\r\nTransfer-Encoding: chunked\r\n",body=b"{}")
+        self.assertEqual(status,400)
+
+    def test_oversized_json_and_media_are_rejected_before_body_read(self):
+        status,_=raw_post(headers=b"Content-Length: 64001\r\n")
+        self.assertEqual(status,413)
+        status,_=raw_post(headers=b"Content-Length: "+b"9"*5000+b"\r\n")
+        self.assertEqual(status,413)
+        status,_=raw_post(path="/api/v1/admin/ads/upload",headers=b"Content-Length: 52428801\r\nContent-Type: image/png\r\n")
+        self.assertEqual(status,413)
+
+    def test_truncated_request_body_returns_400_and_closes_connection(self):
+        status,_=raw_post(headers=b"Content-Length: 12\r\n",body=b"{}",shutdown_write=True)
+        self.assertEqual(status,400)
+
+    def test_slow_incomplete_request_body_times_out(self):
+        old_idle=os.environ.get("JUICED_BODY_IDLE_TIMEOUT_SECONDS")
+        old_deadline=os.environ.get("JUICED_BODY_DEADLINE_SECONDS")
+        try:
+            os.environ["JUICED_BODY_IDLE_TIMEOUT_SECONDS"]="0.2"
+            os.environ["JUICED_BODY_DEADLINE_SECONDS"]="1"
+            status,_=raw_post(headers=b"Content-Length: 12\r\n",body=b"{",delay_after_body=0.35)
+            self.assertEqual(status,408)
+        finally:
+            if old_idle is None: os.environ.pop("JUICED_BODY_IDLE_TIMEOUT_SECONDS",None)
+            else: os.environ["JUICED_BODY_IDLE_TIMEOUT_SECONDS"]=old_idle
+            if old_deadline is None: os.environ.pop("JUICED_BODY_DEADLINE_SECONDS",None)
+            else: os.environ["JUICED_BODY_DEADLINE_SECONDS"]=old_deadline
+
+    def test_rejected_framing_does_not_create_a_rental_quote(self):
+        with app.db() as c:
+            before=c.execute("SELECT COUNT(*) FROM quotes").fetchone()[0]
+        status,_=raw_post(headers=b"")
+        with app.db() as c:
+            after=c.execute("SELECT COUNT(*) FROM quotes").fetchone()[0]
+        self.assertEqual(status,411)
+        self.assertEqual(after,before)
+
     def test_admin_api_requires_configured_bearer_token(self):
         old=os.environ.get("JUICED_ADMIN_TOKEN")
         try:
