@@ -9,6 +9,7 @@ from fastapi.routing import APIRoute
 
 import app.main as main_module
 from app.security import require_admin, require_station_device
+from test_api import client  # noqa: F401  (configures admin token + DB override)
 
 AUTH_DEPENDENCIES = {require_admin, require_station_device}
 
@@ -70,8 +71,9 @@ def test_device_namespace_is_always_station_authenticated():
             assert require_station_device in _auth_dependencies(route), f"{method} {path} is not station-authenticated"
 
 
-def test_unauthenticated_admin_read_is_rejected():
-    from fastapi.testclient import TestClient
-    with TestClient(main_module.app) as c:
-        assert c.get("/api/v1/admin/summary").status_code == 401
-        assert c.get("/api/v1/admin/rentals").status_code == 401
+def test_unauthenticated_admin_read_is_rejected(client):
+    # The fixture configures the admin token, so a missing bearer is 401
+    # (unauthorized), not 503 (admin auth not configured).
+    c, _ = client
+    assert c.get("/api/v1/admin/summary").status_code == 401
+    assert c.get("/api/v1/admin/rentals").status_code == 401
