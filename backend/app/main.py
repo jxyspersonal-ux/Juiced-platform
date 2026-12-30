@@ -1,4 +1,4 @@
-import os, json, hmac, hashlib, secrets
+import os, json, hmac, hashlib, secrets, logging, time, uuid
 from datetime import timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, BackgroundTasks
@@ -18,9 +18,46 @@ from .pricing import list_rental_plans, RENTAL_PLANS
 
 app = FastAPI(title="JUICED API", version="0.2.0")
 
+request_logger = logging.getLogger("juiced.request")
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    response = await call_next(request)
+    # Accept only UUID-shaped caller IDs; never reflect arbitrary header text into logs.
+    supplied_id = request.headers.get("X-Request-ID", "")
+    try:
+        request_id = str(uuid.UUID(supplied_id))
+    except (ValueError, AttributeError):
+        request_id = str(uuid.uuid4())
+    request.state.request_id = request_id
+    started = time.monotonic()
+    status_code = 500
+    unhandled_exception = False
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+    except Exception:
+        unhandled_exception = True
+        # Do not log exception messages, request bodies, query strings, or headers.
+        request_logger.exception(json.dumps({
+            "event": "http_request", "request_id": request_id,
+            "method": request.method, "path": request.url.path,
+            "status_code": status_code, "error_class": "unhandled_exception",
+        }, separators=(",", ":")))
+        raise
+    finally:
+        if not unhandled_exception:
+            record = {
+                "event": "http_request", "request_id": request_id,
+                "method": request.method, "path": request.url.path,
+                "status_code": status_code,
+                "duration_ms": round((time.monotonic() - started) * 1000, 2),
+                "error_class": "http_error" if status_code >= 400 else None,
+            }
+            request_logger.log(
+                logging.ERROR if status_code >= 500 else logging.INFO,
+                json.dumps(record, separators=(",", ":")),
+            )
+    response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
@@ -504,6 +541,43 @@ def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine=Depen
     db.commit()
     return {"received":True,"duplicate":False,"event_type":body.event_type,
             "rental":serialize_rental(rental) if rental else None}
+
+@app.get("/api/v1/admin/inventory", dependencies=[Depends(require_admin)])
+def list_admin_inventory(
+    station_did: str | None = None,
+    machine_id: str | None = None,
+    status: str | None = None,
+    limit: int = 200,
+    db: Session = Depends(get_db),
+):
+    """Read-only inventory register. Recorded status is not proof of physical presence."""
+    query = select(Battery)
+    if station_did:
+        query = query.where(Battery.station_did == station_did)
+    if machine_id:
+        query = query.where(Battery.machine_id == machine_id)
+    if status:
+        query = query.where(Battery.status == status)
+    rows = db.scalars(
+        query.order_by(Battery.station_did, Battery.machine_id, Battery.slot_number, Battery.id)
+        .limit(min(max(limit, 1), 500))
+    ).all()
+    items = [{
+        "battery_id": battery.id,
+        "station_did": battery.station_did,
+        "machine_id": battery.machine_id,
+        "slot_number": battery.slot_number,
+        "recorded_status": battery.status,
+        "last_rental_id": battery.last_rental_id,
+        "last_seen_at": battery.last_seen_at.isoformat() if battery.last_seen_at else None,
+        "physical_presence_confirmed": False,
+    } for battery in rows]
+    counts = {}
+    for item in items:
+        counts[item["recorded_status"]] = counts.get(item["recorded_status"], 0) + 1
+    return {"items": items, "returned": len(items), "counts_in_result": counts,
+            "limit": min(max(limit, 1), 500), "physical_presence_confirmed": False}
+
 
 @app.get("/api/v1/admin/hardware/reconciliation-queue", dependencies=[Depends(require_admin)])
 def list_hardware_reconciliation_queue(limit: int=100, db: Session=Depends(get_db)):

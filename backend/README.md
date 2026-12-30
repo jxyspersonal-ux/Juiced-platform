@@ -54,6 +54,9 @@ python -m pytest -q
 
 Docker Compose starts PostgreSQL and the API. For existing databases, apply the forward-only SQL migrations in numeric order, once each: `0002_vendor_dispense_fields.sql`, `0003_dispense_request_state.sql`, `0004_device_command_outbox.sql`, `0005_battery_inventory.sql`, `0006_device_credentials.sql`, then `0007_customer_rental_requests.sql`. Back up the database first, verify each migration completed before applying the next, and do not blindly rerun a migration after an interrupted attempt; inspect the resulting tables, indexes, and constraints and reconcile manually. Migration `0006` creates the station-bound credential table required by device authentication. Migration `0007` creates the durable station-scoped customer checkout idempotency table and unique `(station_did, idempotency_key)` constraint. Fresh databases initialized from the current SQLAlchemy metadata must be checked against the same schema before deployment. Admin and device bearer tokens must each be independently generated random values of at least 32 characters; do not reuse them. Production still requires TLS termination, managed secrets, proper admin identity/MFA/roles, monitoring, backup and restore drills, and physical station verification.
 
+## PostgreSQL backup and recovery
+
+The Compose deployment uses PostgreSQL 16 and the persistent `juiced-postgres` volume. A persistent volume is not a backup. Follow [the PostgreSQL backup and restore runbook](OPERATIONS_BACKUP_RESTORE.md) to create a custom-format logical backup, verify its checksum/archive, and rehearse restoration into a separate database. Do not run rehearsal commands against the live database. Backup cadence, retention, encrypted off-host storage, and recovery objectives require explicit operator decisions; no schedule or recovery guarantee is configured by this documentation.
 
 ## Runtime health checks
 

@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
@@ -41,6 +42,9 @@ class MainActivity : Activity() {
     private lateinit var customerRentalButton: Button
     private val customerPlanIds = mutableListOf<String>()
     private val checkoutPrefs by lazy { getSharedPreferences("juiced_customer_checkout", MODE_PRIVATE) }
+    // Durable-write boundary for the checkout identity. Instrumentation replaces this
+    // to prove that a failed disk write sends no rental request.
+    internal var commitCheckoutIdentity: (SharedPreferences.Editor) -> Boolean = { it.commit() }
     private lateinit var credentialStore: DeviceCredentialStore
     private lateinit var commandJournal: StationCommandJournal
     private lateinit var eventOutbox: StationEventOutbox
@@ -238,12 +242,13 @@ class MainActivity : Activity() {
                 // This identity is the idempotency boundary. It must be on
                 // durable storage before the first network byte is sent; an
                 // asynchronous apply() could be lost if Android kills the process.
-                val identitySaved = prefs.edit()
-                    .putString("plan_id", planId)
-                    .putString("idempotency_key", requestKey)
-                    .putString("request_rental_id", requestRentalId)
-                    .putString("checkout_state", "creating")
-                    .commit()
+                val identitySaved = commitCheckoutIdentity(
+                    prefs.edit()
+                        .putString("plan_id", planId)
+                        .putString("idempotency_key", requestKey)
+                        .putString("request_rental_id", requestRentalId)
+                        .putString("checkout_state", "creating")
+                )
                 if (!identitySaved) {
                     show("Checkout could not be saved safely on this device. No rental request was sent. Contact the operator before retrying.")
                     return@setOnClickListener

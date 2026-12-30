@@ -99,6 +99,36 @@ class CheckoutPersistenceTest {
     }
 
     @Test
+    fun failedDurableIdentityWriteSendsNoRentalRequest() {
+        val scenario = launchVerifiedActivity(clearPreferences = true)
+        try {
+            loadCatalog(scenario, expectPending = false)
+            onActivity(scenario) { activity ->
+                activity.commitCheckoutIdentity = { false }
+                button(activity, "CREATE CUSTOMER RENTAL").performClick()
+            }
+            waitForStatus(scenario, "No rental request was sent")
+            assertEquals("A failed durable write must send nothing", null, server.takeRequest(500, TimeUnit.MILLISECONDS))
+            assertFalse(preferences(scenario).contains("rental_id"))
+
+            // Once storage works again, the same screen sends exactly one request,
+            // and its identity is already on record.
+            server.enqueue(response(201, """{"rental_id":"rental-persist-write-001","status":"awaiting_payment","amount_minor":600,"currency":"USD"}"""))
+            onActivity(scenario) { activity ->
+                activity.commitCheckoutIdentity = { it.commit() }
+                button(activity, "CREATE CUSTOMER RENTAL").performClick()
+            }
+            waitForStatus(scenario, "Rental confirmed: rental-persist-write-001")
+            val request = server.takeRequest(5, TimeUnit.SECONDS)!!
+            assertEquals("/api/v1/device/rentals", request.path)
+            assertEquals(request.getHeader("Idempotency-Key"), preferences(scenario).getString("idempotency_key", null))
+            assertEquals("Exactly one create request is expected", null, server.takeRequest(300, TimeUnit.MILLISECONDS))
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
     fun incompleteCreatingCheckoutFailsClosedWhenRequestIdentityIsMissing() {
         InstrumentationRegistry.getInstrumentation().targetContext
             .getSharedPreferences("juiced_customer_checkout", Activity.MODE_PRIVATE)
