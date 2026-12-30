@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
@@ -40,6 +41,10 @@ class MainActivity : Activity() {
     private lateinit var customerPlanSelector: Spinner
     private lateinit var customerRentalButton: Button
     private val customerPlanIds = mutableListOf<String>()
+    private val checkoutPrefs by lazy { getSharedPreferences("juiced_customer_checkout", MODE_PRIVATE) }
+    // Durable-write boundary for the checkout identity. Instrumentation replaces this
+    // to prove that a failed disk write sends no rental request.
+    internal var commitCheckoutIdentity: (SharedPreferences.Editor) -> Boolean = { it.commit() }
     private lateinit var credentialStore: DeviceCredentialStore
     private lateinit var commandJournal: StationCommandJournal
     private lateinit var eventOutbox: StationEventOutbox
@@ -164,8 +169,28 @@ class MainActivity : Activity() {
                                 customerPlanSelector.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, labels).also {
                                     it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
                                 }
-                                customerRentalButton.isEnabled = labels.isNotEmpty()
+                                val savedPlanId = checkoutPrefs.getString("plan_id", null)
+                                val savedPlanIndex = customerPlanIds.indexOf(savedPlanId)
+                                if (savedPlanIndex >= 0) customerPlanSelector.setSelection(savedPlanIndex)
+                                val savedRentalId = checkoutPrefs.getString("rental_id", null)
+                                val checkoutState = checkoutPrefs.getString("checkout_state", null)
+                                val paymentPending = checkoutState == "payment_pending"
+                                val createRecoveryIncomplete = checkoutState == "creating" &&
+                                    (savedPlanId.isNullOrBlank() ||
+                                     checkoutPrefs.getString("request_rental_id", null).isNullOrBlank() ||
+                                     checkoutPrefs.getString("idempotency_key", null).isNullOrBlank())
+                                if (paymentPending || createRecoveryIncomplete) {
+                                    if (!savedRentalId.isNullOrBlank()) rentalId.setText(savedRentalId)
+                                    customerRentalButton.isEnabled = false
+                                    customerPlanSelector.isEnabled = false
+                                } else {
+                                    customerRentalButton.isEnabled = labels.isNotEmpty()
+                                    customerPlanSelector.isEnabled = true
+                                }
                                 if (labels.isEmpty()) "The server returned no usable rental plans."
+                                else if (paymentPending && !savedRentalId.isNullOrBlank()) "Existing rental $savedRentalId is awaiting payment or reconciliation. Use the payment and status controls; a second rental is blocked."
+                                else if (paymentPending) "A previous checkout is pending but its rental ID is unavailable. New rentals remain blocked; contact the operator for reconciliation."
+                                else if (createRecoveryIncomplete) "A previous create attempt has incomplete idempotency data. New rentals remain blocked; contact the operator for reconciliation."
                                 else "Loaded ${labels.size} server-priced plans. Select one and create a customer rental."
                             }
                         },
@@ -191,38 +216,64 @@ class MainActivity : Activity() {
                     show("Load the current rental catalog and select a plan first.")
                     return@setOnClickListener
                 }
-                val prefs = getSharedPreferences("juiced_customer_checkout", MODE_PRIVATE)
+                val prefs = checkoutPrefs
                 val savedPlan = prefs.getString("plan_id", null)
                 val savedKey = prefs.getString("idempotency_key", null)
-                val savedRentalId = prefs.getString("rental_id", null)
+                val savedRequestRentalId = prefs.getString("request_rental_id", null)
+                val checkoutState = prefs.getString("checkout_state", null)
+                if (checkoutState == "payment_pending") {
+                    show("An existing rental is awaiting payment or reconciliation. Check or retry that rental before starting another.")
+                    return@setOnClickListener
+                }
+                if (checkoutState == "creating" &&
+                    (savedPlan.isNullOrBlank() || savedKey.isNullOrBlank() || savedRequestRentalId.isNullOrBlank())) {
+                    show("Previous checkout recovery data is incomplete. New rental creation is blocked; contact the operator for reconciliation.")
+                    return@setOnClickListener
+                }
                 if (savedKey != null && savedPlan != planId) {
                     show("A previous checkout is awaiting confirmation. Select its original plan and retry it before starting another rental.")
                     return@setOnClickListener
                 }
                 val requestKey = savedKey ?: UUID.randomUUID().toString()
-                val requestRentalId = savedRentalId ?: UUID.randomUUID().toString().replace("-", "")
-                // Persist before the network call. If the response is lost or the app
-                // closes, the next attempt reuses this exact key and rental ID.
-                prefs.edit()
-                    .putString("plan_id", planId)
-                    .putString("idempotency_key", requestKey)
-                    .putString("rental_id", requestRentalId)
-                    .apply()
+                val requestRentalId = savedRequestRentalId ?: UUID.randomUUID().toString().replace("-", "")
+                // Keep the client request ID separate from the backend rental ID.
+                // Persist both idempotency inputs before the request so an ambiguous
+                // timeout or process restart can replay the exact same create operation.
+                // This identity is the idempotency boundary. It must be on
+                // durable storage before the first network byte is sent; an
+                // asynchronous apply() could be lost if Android kills the process.
+                val identitySaved = commitCheckoutIdentity(
+                    prefs.edit()
+                        .putString("plan_id", planId)
+                        .putString("idempotency_key", requestKey)
+                        .putString("request_rental_id", requestRentalId)
+                        .putString("checkout_state", "creating")
+                )
+                if (!identitySaved) {
+                    show("Checkout could not be saved safely on this device. No rental request was sent. Contact the operator before retrying.")
+                    return@setOnClickListener
+                }
                 customerRentalButton.isEnabled = false
                 customerPlanSelector.isEnabled = false
                 show("Creating or safely recovering the same customer rental…")
                 api.createCustomerRental(requestRentalId, planId, requestKey, null) { result ->
-                    customerRentalButton.isEnabled = true
-                    customerPlanSelector.isEnabled = true
                     result.fold(
                         onSuccess = { rental ->
-                            prefs.edit().clear().apply()
-                            val confirmedRentalId = rental.optString("rental_id").ifBlank { rental.optString("id") }
+                            val confirmedRentalId = rental.optString("rental_id").ifBlank { rental.optString("id").ifBlank { requestRentalId } }
+                            prefs.edit()
+                                .putString("rental_id", confirmedRentalId)
+                                .putString("checkout_state", "payment_pending")
+                                .apply()
                             rentalId.setText(confirmedRentalId)
+                            customerRentalButton.isEnabled = false
+                            customerPlanSelector.isEnabled = false
                             val amount = rental.optInt("amount_minor", -1)
-                            show("Rental confirmed: $confirmedRentalId · ${amount / 100}.${String.format("%02d", amount % 100)}. Initialize Stripe Terminal, find the reader, then run sandbox payment.")
+                            show("Rental confirmed: $confirmedRentalId · ${amount / 100}.${String.format("%02d", amount % 100)}. Payment is still pending. Complete payment or check status before starting another rental.")
                         },
                         onFailure = { error ->
+                            customerRentalButton.isEnabled = true
+                            customerPlanSelector.isEnabled = true
+                            prefs.edit().putString("checkout_state", "creating").apply()
                             show("Rental request not confirmed: ${error.message}. Retry the same plan; JUICED will reuse the saved idempotency key.")
                         }
                     )
@@ -309,6 +360,7 @@ class MainActivity : Activity() {
         })
         locationId = field("Stripe TEST Terminal Location ID (tml_…)")
         rentalId = field("Existing JUICED rental ID")
+        checkoutPrefs.getString("rental_id", null)?.let { rentalId.setText(it) }
         content.addView(Button(this).apply {
             text = "ENABLE LOCATION PERMISSION"
             setOnClickListener { requestReaderPermission() }
@@ -336,7 +388,7 @@ class MainActivity : Activity() {
             text = "CHECK EXISTING RENTAL STATUS"
             setOnClickListener {
                 val id = rentalId.text.toString().trim()
-                if (id.isBlank()) show("Enter the existing rental ID first.") else controller?.refreshRentalStatus(id) ?: show("Initialize Stripe Terminal first.")
+                if (id.isBlank()) show("Enter the existing rental ID first.") else checkExistingRentalStatus(id)
             }
         })
         content.addView(Button(this).apply {
@@ -344,6 +396,47 @@ class MainActivity : Activity() {
             setOnClickListener { controller?.disconnect() ?: show("No Terminal session initialized.") }
         })
         setContentView(ScrollView(this).apply { addView(content) })
+    }
+
+    private fun clearCheckoutIfResolved(resolvedRentalId: String, status: String) {
+        if (status !in setOf("active", "returned", "expired", "cancelled")) return
+        if (checkoutPrefs.getString("rental_id", null) != resolvedRentalId) return
+        checkoutPrefs.edit().clear().apply()
+        if (::customerRentalButton.isInitialized) customerRentalButton.isEnabled = customerPlanIds.isNotEmpty()
+        if (::customerPlanSelector.isInitialized) customerPlanSelector.isEnabled = true
+    }
+
+    private fun checkExistingRentalStatus(id: String) {
+        val api = juicedApi
+        if (api == null) {
+            show("Verify this station's HTTPS identity before checking rental status.")
+            return
+        }
+        show("Checking the authoritative JUICED rental status…")
+        api.getRentalStatus(id) { result ->
+            result.fold(
+                onSuccess = { rental ->
+                    val status = rental.optString("status")
+                    when (status) {
+                        "active" -> {
+                            clearCheckoutIfResolved(id, status)
+                            show("Rental is ACTIVE. JUICED confirmed payment and battery dispense.")
+                        }
+                        "returned", "expired", "cancelled" -> {
+                            clearCheckoutIfResolved(id, status)
+                            show("JUICED confirmed the rental is closed ($status).")
+                        }
+                        "awaiting_payment" -> show("Payment remains unresolved. Retry payment for this rental; new rental creation stays blocked.")
+                        "paid_waiting_for_dispense", "dispense_exception", "dispense_request_uncertain", "dispensed_waiting_for_payment" ->
+                            show("Payment or battery dispense requires reconciliation. Keep this checkout saved; do not create another rental.")
+                        else -> show("Rental status '$status' is not terminal. Checkout identity remains saved.")
+                    }
+                },
+                onFailure = { error ->
+                    show("Could not verify the existing rental status: ${error.message}. Checkout identity remains saved.")
+                }
+            )
+        }
     }
 
     private fun verifyStationConnection() {
@@ -413,7 +506,9 @@ class MainActivity : Activity() {
                         runCatching {
                             credentialStore.save(token)
                             juicedApi = api
-                            controller = JuicedTerminalController(applicationContext, api, location, ::show)
+                            controller = JuicedTerminalController(applicationContext, api, location, ::show) { resolvedRentalId, resolvedStatus ->
+                                clearCheckoutIfResolved(resolvedRentalId, resolvedStatus)
+                            }
                             controller?.initialize()
                             show("Station verified: ${identity.optString("machine_id")} · Stripe Terminal initializing.")
                         }.onFailure { error ->
