@@ -33,7 +33,7 @@
 <textarea id="issuedCredential" rows="3" readonly placeholder="A newly issued station token will appear here once."></textarea>
 <div class="row"><span id="credentialMeta" class="muted">No credential issued in this session.</span><button class="secondary" id="copyCredential" type="button">Copy token</button></div>
 </section>
-<section class="panel"><div class="row"><h2>Battery inventory</h2><span class="muted">Tracked from confirmed station events</span></div><table><thead><tr><th>Battery ID</th><th>Machine</th><th>Station</th><th>Slot</th><th>Status</th><th>Last rental</th><th>Last seen</th></tr></thead><tbody id="batteryRows"><tr><td colspan="7">Connect to load battery inventory.</td></tr></tbody></table></section>
+<section class="panel"><div class="row"><h2>Battery inventory</h2><span class="muted">Recorded inventory · physical presence not independently verified</span></div><table><thead><tr><th>Battery ID</th><th>Machine</th><th>Station</th><th>Slot</th><th>Status</th><th>Last rental</th><th>Last seen</th></tr></thead><tbody id="batteryRows"><tr><td colspan="7">Connect to load battery inventory.</td></tr></tbody></table></section>
 <section class="panel"><h2>Device integration</h2><p id="vendor" class="muted">Vendor readiness has not been checked.</p></section>
 </main>
 <script>
@@ -42,7 +42,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{Authorization:"Bearer "+token,...(options.headers||{})}});const data=await r.json();if(!r.ok)throw Error(data.detail||"API request failed");return data}
 async function post(path,body){return api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})}
 async function refresh(){if(!token){el("message").textContent="Enter admin token first.";return}try{
-const result=await Promise.all([api("/api/v1/admin/summary"),api("/api/v1/admin/rentals?limit=100"),api("/api/v1/admin/machines"),api("/api/v1/admin/batteries")]);
+const result=await Promise.all([api("/api/v1/admin/summary"),api("/api/v1/admin/rentals?limit=100"),api("/api/v1/admin/machines"),api("/api/v1/admin/inventory")]);
 const summary=result[0],rentals=result[1],machines=result[2],batteries=result[3];
 el("machines").textContent=summary.machines;el("rentals").textContent=summary.rentals_total;
 const money=minor=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format((minor||0)/100);
@@ -56,7 +56,7 @@ el("feePendingGross").textContent=money(summary.fee_reconciliation_pending_gross
 el("active").textContent=summary.rentals_by_status.active||0;
 el("rentalRows").innerHTML=rentals.map(r=>"<tr><td>"+esc(r.id)+"</td><td>"+esc(r.machine_id)+"</td><td>"+money(r.amount_minor)+"</td><td>"+(r.stripe_fee_minor==null?"—":money(r.stripe_fee_minor))+"</td><td>"+(r.location_commission_minor==null?"—":money(r.location_commission_minor))+"</td><td>"+esc(r.stripe_balance_transaction_id||"—")+"</td><td><span class='pill'>"+esc(r.fee_reconciliation_status||"pending")+"</span></td><td><span class='pill'>"+esc(r.payment_status)+"</span></td><td><span class='pill'>"+esc(r.status)+"</span></td><td>"+esc(r.created_at||"")+"</td><td>"+(r.payment_status==="succeeded"&&r.fee_reconciliation_status!=="reconciled"?"<button class='secondary' data-fee='"+esc(r.id)+"'>Reconcile fee</button> ":"")+(r.payment_status==="succeeded"&&!r.dispense_confirmed&&!r.dispense_requested_at?"<button class='secondary' data-dispense='"+esc(r.id)+"'>Request dispense</button>":"")+"</td></tr>").join("")||"<tr><td colspan='11'>No rentals yet.</td></tr>";
 el("machineRows").innerHTML=machines.map(m=>"<tr><td>"+esc(m.name)+" ("+esc(m.id)+")</td><td>"+esc(m.location_name)+"</td><td>"+esc(m.station_did||"Not mapped")+"</td><td>"+esc(m.status)+"</td><td>"+esc(m.last_heartbeat_at||"Never")+"</td><td>"+(m.station_did?"<button class='secondary' data-query='"+esc(m.id)+"'>Query station</button> <button class='secondary' data-credential='"+esc(m.id)+"'>Issue / rotate token</button>":"Map station DID first")+"</td></tr>").join("")||"<tr><td colspan='6'>No machines registered.</td></tr>";
-el("batteryRows").innerHTML=batteries.map(b=>"<tr><td>"+esc(b.id)+"</td><td>"+esc(b.machine_id)+"</td><td>"+esc(b.station_did)+"</td><td>"+esc(b.slot_number??"—")+"</td><td><span class='pill'>"+esc(b.status)+"</span></td><td>"+esc(b.last_rental_id||"—")+"</td><td>"+esc(b.last_seen_at||"—")+"</td></tr>").join("")||"<tr><td colspan='7'>No battery IDs have been reported by a station yet.</td></tr>";
+el("batteryRows").innerHTML=batteries.items.map(b=>"<tr><td>"+esc(b.battery_id)+"</td><td>"+esc(b.machine_id)+"</td><td>"+esc(b.station_did)+"</td><td>"+esc(b.slot_number??"—")+"</td><td><span class='pill'>"+esc(b.recorded_status)+"</span></td><td>"+esc(b.last_rental_id||"—")+"</td><td>"+esc(b.last_seen_at||"—")+"</td></tr>").join("")||"<tr><td colspan='7'>No battery IDs have been reported by a station yet.</td></tr>";
 el("settlementForm").onsubmit=async event=>{
  event.preventDefault();
  try{
