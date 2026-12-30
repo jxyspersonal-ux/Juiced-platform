@@ -17,6 +17,7 @@ ADMIN_TOKEN = "test-admin-token-0123456789-abcdefghijklmnop"
 @pytest.fixture
 def runtime(tmp_path, monkeypatch):
     monkeypatch.setenv("JUICED_ADMIN_TOKEN", ADMIN_TOKEN)
+    monkeypatch.setenv("JUICED_RATE_LIMIT_HMAC_SECRET", "test-rate-limit-hmac-secret-at-least-32-chars")
     monkeypatch.setenv(
         "JUICED_DEVICE_TOKEN",
         "test-device-token-0123456789-abcdefghijklmnop",
@@ -44,7 +45,7 @@ def runtime(tmp_path, monkeypatch):
 
     app.dependency_overrides[get_db] = override_db
     try:
-        with TestClient(app) as client:
+        with TestClient(app, client=("127.0.0.1", 12345)) as client:
             yield client, current, database_path
     finally:
         app.dependency_overrides.clear()

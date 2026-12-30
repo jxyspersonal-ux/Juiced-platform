@@ -17,6 +17,7 @@ ADMIN = {"Authorization": "Bearer " + ADMIN_TOKEN}
 @pytest.fixture()
 def fee_client(monkeypatch):
     monkeypatch.setenv("JUICED_ADMIN_TOKEN", ADMIN_TOKEN)
+    monkeypatch.setenv("JUICED_RATE_LIMIT_HMAC_SECRET", "test-rate-limit-hmac-secret-at-least-32-chars")
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     sessions = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     Base.metadata.create_all(bind=engine)
@@ -29,7 +30,7 @@ def fee_client(monkeypatch):
             db.close()
 
     app.dependency_overrides[get_db] = override_db
-    with TestClient(app) as client:
+    with TestClient(app, client=("127.0.0.1", 12345)) as client:
         yield client, sessions
     app.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)
