@@ -466,4 +466,65 @@ class FlowTests(unittest.TestCase):
         bank=next(x for x in b['items'] if x['serial_number']=='BANK-HEALTH-01')
         self.assertEqual(bank['battery_percent'],78); self.assertEqual(bank['battery_health_percent'],93); self.assertEqual(bank['health_status'],'good')
 
+    def test_location_revenue_is_not_multiplied_by_bank_or_machine_joins(self):
+        import uuid
+        suffix = uuid.uuid4().hex[:10]
+        location_a, location_b = str(uuid.uuid4()), str(uuid.uuid4())
+        machine_a1, machine_a2, machine_b = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+        with app.db() as c:
+            c.execute("INSERT INTO locations(id,name) VALUES(?,?)", (location_a, "Fanout A " + suffix))
+            c.execute("INSERT INTO locations(id,name) VALUES(?,?)", (location_b, "Fanout B " + suffix))
+            for machine_id, code, location_id in (
+                (machine_a1, "FA1-" + suffix, location_a),
+                (machine_a2, "FA2-" + suffix, location_a),
+                (machine_b, "FB1-" + suffix, location_b),
+            ):
+                c.execute(
+                    "INSERT INTO machines(id,public_code,display_name,location_id,status) VALUES(?,?,?,?,?)",
+                    (machine_id, code, code, location_id, "offline"),
+                )
+            for bank_id, serial, machine_id, slot in (
+                (str(uuid.uuid4()), "FAN-A1-" + suffix, machine_a1, 1),
+                (str(uuid.uuid4()), "FAN-A2-" + suffix, machine_a1, 2),
+                (str(uuid.uuid4()), "FAN-A3-" + suffix, machine_a2, 1),
+                (str(uuid.uuid4()), "FAN-B1-" + suffix, machine_b, 1),
+            ):
+                c.execute(
+                    "INSERT INTO power_banks(id,serial_number,model,machine_id,slot_number,status,created_at) VALUES(?,?,?,?,?,'available',?)",
+                    (bank_id, serial, "TestBank", machine_id, slot, app.now()),
+                )
+            rental_fixtures = (
+                (machine_a1, "paid", 600),
+                (machine_a1, "active", 900),
+                (machine_a2, "awaiting_payment", 1200),
+                (machine_b, "returned", 2500),
+            )
+            for machine_id, status, amount in rental_fixtures:
+                pricing_id, quote_id = str(uuid.uuid4()), str(uuid.uuid4())
+                c.execute(
+                    "INSERT INTO pricing_rules(id,machine_id,duration_minutes,amount_minor,currency) VALUES(?,?,?,?,?)",
+                    (pricing_id, machine_id, 30, amount, "USD"),
+                )
+                c.execute(
+                    "INSERT INTO quotes(id,machine_id,pricing_rule_id,duration_minutes,amount_minor,currency,expires_at,consumed) VALUES(?,?,?,?,?,?,?,1)",
+                    (quote_id, machine_id, pricing_id, 30, amount, "USD", app.now()),
+                )
+                c.execute(
+                    "INSERT INTO rentals(id,customer_ref,machine_id,quote_id,status,amount_minor,currency,duration_minutes,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (str(uuid.uuid4()), "fanout-" + suffix, machine_id, quote_id, status, amount, "USD", 30, str(uuid.uuid4()), app.now()),
+                )
+            c.commit()
+
+        status, payload = req("/api/v1/admin/locations")
+        self.assertEqual(status, 200)
+        by_id = {item["id"]: item for item in payload["items"]}
+        self.assertEqual(by_id[location_a]["machine_count"], 2)
+        self.assertEqual(by_id[location_a]["bank_count"], 3)
+        self.assertEqual(by_id[location_a]["rental_count"], 3)
+        self.assertEqual(by_id[location_a]["gross_minor"], 1500)
+        self.assertEqual(by_id[location_b]["machine_count"], 1)
+        self.assertEqual(by_id[location_b]["bank_count"], 1)
+        self.assertEqual(by_id[location_b]["rental_count"], 1)
+        self.assertEqual(by_id[location_b]["gross_minor"], 2500)
+
 if __name__=="__main__": unittest.main()

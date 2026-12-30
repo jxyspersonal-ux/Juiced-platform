@@ -208,14 +208,27 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/v1/admin/locations":
                 with db() as c:
                     rows = [rowdict(r) for r in c.execute("""SELECT l.id,l.name,l.timezone,l.status,
-                        COUNT(DISTINCT m.id) machine_count,
-                        COUNT(DISTINCT b.id) bank_count,
-                        COUNT(DISTINCT r.id) rental_count,
-                        COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
-                        FROM locations l LEFT JOIN machines m ON m.location_id=l.id
-                        LEFT JOIN power_banks b ON b.machine_id=m.id
-                        LEFT JOIN rentals r ON r.machine_id=m.id
-                        GROUP BY l.id ORDER BY l.name COLLATE NOCASE""")]
+                        COALESCE(mc.machine_count,0) machine_count,
+                        COALESCE(bc.bank_count,0) bank_count,
+                        COALESCE(rc.rental_count,0) rental_count,
+                        COALESCE(rc.gross_minor,0) gross_minor
+                        FROM locations l
+                        LEFT JOIN (
+                            SELECT location_id,COUNT(*) machine_count
+                            FROM machines GROUP BY location_id
+                        ) mc ON mc.location_id=l.id
+                        LEFT JOIN (
+                            SELECT m.location_id,COUNT(b.id) bank_count
+                            FROM machines m LEFT JOIN power_banks b ON b.machine_id=m.id
+                            GROUP BY m.location_id
+                        ) bc ON bc.location_id=l.id
+                        LEFT JOIN (
+                            SELECT m.location_id,COUNT(r.id) rental_count,
+                                COALESCE(SUM(CASE WHEN r.status IN ('paid','active','returned') THEN r.amount_minor ELSE 0 END),0) gross_minor
+                            FROM machines m LEFT JOIN rentals r ON r.machine_id=m.id
+                            GROUP BY m.location_id
+                        ) rc ON rc.location_id=l.id
+                        ORDER BY l.name COLLATE NOCASE""")]
                 return self.send_json(200,{"items":rows,"count":len(rows)})
             if path == "/api/v1/admin/machines":
                 with db() as c:
