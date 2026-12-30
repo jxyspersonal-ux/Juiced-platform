@@ -30,3 +30,7 @@ The backend currently uses the Python standard library for its core runtime. The
 - Physical battery release is disabled by default. Do not enable it until the TS58 cabinet-controller protocol and acknowledgements are verified on the actual hardware.
 - The smart-bank module is a policy reference, not a USB power-switch driver.
 - Do not commit Stripe keys, webhook secrets, signing keys, customer records, or production credentials.
+
+## Dashboard dynamic action safety
+
+Dynamic dashboard action buttons use inert `data-action` and `data-*` attributes with HTML attribute escaping, then dispatch through one delegated `addEventListener` handler. Do not interpolate API/database values into inline JavaScript event-handler attributes. HTML escaping does not encode JavaScript string literals because the HTML parser decodes entities before handler code is compiled. Keep text-node escaping for markup text, validate URL protocols separately, and prefer DOM APIs with `textContent` and `addEventListener` for new dynamic UI.
