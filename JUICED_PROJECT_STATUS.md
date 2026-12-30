@@ -1,9 +1,9 @@
 # JUICED Project Status
 
-**Status revision:** 106  
-**Last updated:** 2026-12-30 22:38:50 UTC
+**Status revision:** 107  
+**Last updated:** 2026-12-30 22:42:05 UTC
 **Overall completion:** 60.1% (provisional, weighted estimate)  
-**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 106; this remains the sole canonical status file.
+**Synchronization:** Refreshed from current GitHub state. Revision header reconciled with the appended session records through revision 107; this remains the sole canonical status file.
 **Physical battery testing:** NO-GO
 
 This file is the canonical project progress record. Update it only after fetching the latest repository state and reconciling active PRs, issues, assignments, and exact-head CI. Do not count open PRs as completed work. A passing workflow on an older SHA does not validate a newer head. Estimates below are planning judgments based on the evidence cited; unverified functionality receives no verified-completion credit.
@@ -2073,3 +2073,15 @@ This is the task-level execution board requested by the project owner. Each majo
 - **Remaining for #95 to be fully done:** retrieve actual Stripe fees for each adjustment (BalanceTransaction) and compute venue/JUICED deltas; subtract settled adjustments from reported net proceeds. That step needs the owner's Stripe test configuration, like the existing per-rental fee reconciliation.
 - **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
 - **Progress impact:** No weighted area or overall change, because nothing new is in `main`. Official overall remains 60.1% provisional; physical acceptance remains 0%.
+
+
+## Session record — legacy-server PR triage (revision 107)
+
+- **Task:** Resolve the two-servers question: for each of the 21 open PRs that target the legacy `backend/app.py` and its HTML pages, decide whether the FastAPI service already covers it, so nothing is duplicated and the owner knows what is genuinely missing.
+- **Responsible area:** Release/deployment coordination; Backend & API; QA & security.
+- **Status:** Analysis committed as `docs/LEGACY_PR_TRIAGE.md` on `main`. No code changed.
+- **Findings:** Already covered in FastAPI (recommend closing): #41, #47, #58, #42, #84, #38, #39, #80, #70. Not applicable to the FastAPI/Android architecture (recommend closing): #65 (legacy kiosk.html; Android a11y is Issue #48), #64, #121 (SQLite backups; staging is PostgreSQL, operational Issue #51). Genuinely missing and portable: #78/#88 (customer privacy), #52/#82 (station inventory reconciliation sessions), #74/#75 (maintenance/support tickets), #53 (campaign timestamps), #59/#122 (OpenAPI conformance tests).
+- **Security spot-check:** The FastAPI owner dashboard escapes every dynamic value with `esc()` (covers `& < > " '`), including inside single-quoted `data-*` attributes, before `innerHTML`; no unescaped sink remains, so the #42/#84 XSS concern is already addressed.
+- **Recommended port order for the missing set:** customer privacy, then inventory reconciliation sessions, then maintenance/support, then (only if pursued) campaign normalization and OpenAPI conformance.
+- **Physical testing required:** No. No serial access or writes, hardware dispatch, battery release, live Stripe charge, deployment, environment change, or deployed-database migration occurred. Physical battery testing remains NO-GO.
+- **Progress impact:** No weighted area or overall change. Official overall remains 60.1% provisional; physical acceptance remains 0%.
