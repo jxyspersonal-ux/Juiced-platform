@@ -140,6 +140,7 @@ class MainActivity : Activity() {
                     show("Verify station identity before loading the customer price catalog.")
                     return@setOnClickListener
                 }
+                customerRentalButton.isEnabled = false
                 show("Loading the current JUICED customer rental plans…")
                 api.getRentalPlans { result ->
                     show(result.fold(
@@ -163,6 +164,7 @@ class MainActivity : Activity() {
                                 customerPlanSelector.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, labels).also {
                                     it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
                                 }
+                                customerRentalButton.isEnabled = labels.isNotEmpty()
                                 if (labels.isEmpty()) "The server returned no usable rental plans."
                                 else "Loaded ${labels.size} server-priced plans. Select one and create a customer rental."
                             }
@@ -176,6 +178,7 @@ class MainActivity : Activity() {
         customerPlanSelector = Spinner(this)
         content.addView(customerPlanSelector, LinearLayout.LayoutParams(-1, 54).apply { bottomMargin = 8 })
         customerRentalButton = Button(this).apply {
+            isEnabled = false
             text = "CREATE CUSTOMER RENTAL"
             setOnClickListener {
                 val api = juicedApi
@@ -214,9 +217,10 @@ class MainActivity : Activity() {
                     result.fold(
                         onSuccess = { rental ->
                             prefs.edit().clear().apply()
-                            rentalId.setText(rental.optString("id"))
+                            val confirmedRentalId = rental.optString("rental_id").ifBlank { rental.optString("id") }
+                            rentalId.setText(confirmedRentalId)
                             val amount = rental.optInt("amount_minor", -1)
-                            show("Rental confirmed: ${rental.optString("id")} · ${amount / 100}.${String.format("%02d", amount % 100)}. Initialize Stripe Terminal, find the reader, then run sandbox payment.")
+                            show("Rental confirmed: $confirmedRentalId · ${amount / 100}.${String.format("%02d", amount % 100)}. Initialize Stripe Terminal, find the reader, then run sandbox payment.")
                         },
                         onFailure = { error ->
                             show("Rental request not confirmed: ${error.message}. Retry the same plan; JUICED will reuse the saved idempotency key.")
