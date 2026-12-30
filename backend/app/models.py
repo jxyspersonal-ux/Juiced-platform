@@ -114,14 +114,6 @@ class CustomerRentalRequest(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
-<<<<<<< HEAD
-class RateLimitBucket(Base):
-    __tablename__ = "rate_limit_buckets"
-    bucket_key: Mapped[str] = mapped_column(String(64), primary_key=True)
-    window_start_epoch: Mapped[int] = mapped_column(Integer, primary_key=True)
-    hits: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
-=======
 class StripeFinancialAdjustment(Base):
     """Immutable source-object accounting fact; amounts are signed minor units."""
     __tablename__ = "stripe_financial_adjustments"
@@ -159,4 +151,11 @@ class StripeAdjustmentEvent(Base):
     error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
->>>>>>> origin/integration/pricing-webhook-safe
+
+
+class RateLimitBucket(Base):
+    __tablename__ = "rate_limit_buckets"
+    bucket_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    window_start_epoch: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hits: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
