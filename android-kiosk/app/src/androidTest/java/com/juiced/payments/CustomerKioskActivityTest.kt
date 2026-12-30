@@ -114,15 +114,74 @@ class CustomerKioskActivityTest {
             assertEquals("Bearer $STATION_TOKEN", identity.getHeader("Authorization"))
             assertEquals("/api/v1/rental-plans", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
             scenario.onActivity { activity ->
-                val plans = views(activity.window.decorView).filterIsInstance<Button>()
+                val plans = planButtons(activity)
                 assertEquals(listOf("Quick\n$6.00 · 30 minutes", "Long\n$15.00 · 2 hours"),
                     plans.map { it.text.toString() })
                 plans[1].performClick()
                 assertTrue(plans[1].isSelected)
                 assertFalse(plans[0].isSelected)
+                // A "Rent" action appears priced from the server, but selecting sends nothing.
+                assertEquals("Rent for $15.00", rentButton(activity)!!.text.toString())
             }
-            awaitText(scenario, "Checkout is not enabled")
+            awaitText(scenario, "Tap Rent to begin")
             assertNull("Selecting a plan must not contact the server", server.takeRequest(500, TimeUnit.MILLISECONDS))
+        }
+    }
+
+    @Test
+    fun tappingRentStartsExactlyOneServerPricedRentalAndPromptsForTheReader() {
+        DeviceCredentialStore(context).save(STATION_TOKEN)
+        enqueue(200, """{"machine_id":"kiosk-shell","station_did":"DID-KIOSK-SHELL"}""")
+        enqueue(200, """{"plans":[
+            {"plan_id":"30_minutes","label":"Quick","amount_minor":600,"duration_minutes":30}]}""")
+        enqueue(200, """{"id":"placeholder","amount_minor":600,"currency":"usd","status":"awaiting_payment"}""")
+        ActivityScenario.launch(CustomerKioskActivity::class.java).use { scenario ->
+            awaitText(scenario, "Select a rental plan below")
+            assertEquals("/api/v1/device/identity", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
+            assertEquals("/api/v1/rental-plans", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
+            scenario.onActivity { activity ->
+                planButtons(activity).single().performClick()
+                rentButton(activity)!!.performClick()
+            }
+            awaitText(scenario, "Tap your card on the reader to pay $6.00")
+
+            val create = server.takeRequest(5, TimeUnit.SECONDS)!!
+            assertEquals("POST", create.method)
+            assertEquals("/api/v1/device/rentals", create.path)
+            val key = create.getHeader("Idempotency-Key")
+            assertTrue("idempotency key must be present and long enough", (key?.length ?: 0) >= 8)
+            val body = create.body.readUtf8()
+            assertTrue(body.contains("\"plan_id\":\"30_minutes\""))
+            assertTrue("rental id must be client-generated", body.contains("\"id\":\"rental-"))
+            assertFalse("kiosk must never submit an amount", body.contains("amount"))
+
+            // The Rent button is gone once the rental has started.
+            scenario.onActivity { activity -> assertNull(rentButton(activity)) }
+            assertNull("exactly one create request", server.takeRequest(500, TimeUnit.MILLISECONDS))
+        }
+    }
+
+    @Test
+    fun doubleTapRentCreatesOnlyOneRental() {
+        DeviceCredentialStore(context).save(STATION_TOKEN)
+        enqueue(200, """{"machine_id":"kiosk-shell","station_did":"DID-KIOSK-SHELL"}""")
+        enqueue(200, """{"plans":[
+            {"plan_id":"30_minutes","label":"Quick","amount_minor":600,"duration_minutes":30}]}""")
+        enqueue(200, """{"id":"placeholder","amount_minor":600,"currency":"usd","status":"awaiting_payment"}""")
+        ActivityScenario.launch(CustomerKioskActivity::class.java).use { scenario ->
+            awaitText(scenario, "Select a rental plan below")
+            server.takeRequest(5, TimeUnit.SECONDS)
+            server.takeRequest(5, TimeUnit.SECONDS)
+            scenario.onActivity { activity ->
+                planButtons(activity).single().performClick()
+                val rent = rentButton(activity)!!
+                rent.performClick()
+                rent.performClick()
+            }
+            awaitText(scenario, "Tap your card on the reader to pay $6.00")
+            assertEquals("/api/v1/device/rentals", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
+            assertNull("a double tap must not create a second rental",
+                server.takeRequest(500, TimeUnit.MILLISECONDS))
         }
     }
 
@@ -154,6 +213,14 @@ class CustomerKioskActivityTest {
             api.close()
         }
     }
+
+    private fun planButtons(activity: android.app.Activity) =
+        views(activity.window.decorView).filterIsInstance<Button>().filter { it.text.contains("·") }
+
+    private fun rentButton(activity: android.app.Activity): Button? =
+        views(activity.window.decorView).filterIsInstance<Button>()
+            .filter { it.text.startsWith("Rent") && it.visibility == View.VISIBLE }
+            .singleOrNull()
 
     private fun enqueue(code: Int, body: String) = server.enqueue(
         MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)

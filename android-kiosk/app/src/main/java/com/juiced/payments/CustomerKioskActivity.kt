@@ -14,20 +14,27 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.juiced.payments.net.JuicedApi
 import com.juiced.payments.security.DeviceCredentialStore
+import java.util.UUID
 
 /**
  * Customer-facing kiosk shell. It intentionally exposes no station credentials,
  * API configuration, Stripe configuration, or hardware diagnostics.
  *
- * Checkout remains disabled in this preview until the payment and durable
- * checkout-recovery flow is integrated and verified.
+ * Selecting a tier starts a server-priced rental; card payment is collected at
+ * the reader, and the battery is released only after payment and the hardware gate.
  */
 class CustomerKioskActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var plansContainer: LinearLayout
     private var api: JuicedApi? = null
     private var selectedPlanId: String? = null
+    private var selectedAmountMinor: Int = -1
     private var verifying = false
+    private var creatingRental = false
+    private lateinit var rentButton: Button
+    // Stable per-selection checkout identity so a double-tap or retry is one rental.
+    private var checkoutRentalId: String? = null
+    private var checkoutIdempotencyKey: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,7 +108,19 @@ class CustomerKioskActivity : Activity() {
         content.addView(tagline, LinearLayout.LayoutParams(-1, -2))
         content.addView(status, LinearLayout.LayoutParams(-1, -2))
         content.addView(heading, LinearLayout.LayoutParams(-1, -2))
+        rentButton = Button(this).apply {
+            text = "Rent"
+            textSize = 20f
+            isAllCaps = false
+            setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(0xFF2E7D16.toInt())
+            setPadding(12, 22, 12, 22)
+            visibility = View.GONE
+            minHeight = (72 * resources.displayMetrics.density).toInt()
+            setOnClickListener { startCheckout() }
+        }
         content.addView(plansContainer, LinearLayout.LayoutParams(-1, -2))
+        content.addView(rentButton, LinearLayout.LayoutParams(-1, -2))
         content.addView(footer, LinearLayout.LayoutParams(-1, -2))
         setContentView(ScrollView(this).apply { addView(content) })
     }
@@ -164,6 +183,10 @@ class CustomerKioskActivity : Activity() {
                     }
                     plansContainer.removeAllViews()
                     selectedPlanId = null
+                    selectedAmountMinor = -1
+                    checkoutRentalId = null
+                    checkoutIdempotencyKey = null
+                    rentButton.visibility = View.GONE
                     var count = 0
                     for (index in 0 until plans.length()) {
                         val plan = plans.optJSONObject(index) ?: continue
@@ -189,11 +212,18 @@ class CustomerKioskActivity : Activity() {
                         choice.setPadding(12, 18, 12, 18)
                         choice.setOnClickListener {
                             selectedPlanId = planId
-                            status.text = "$label selected. Checkout is not enabled in this preview."
+                            selectedAmountMinor = amount
+                            // A new selection is a new checkout identity.
+                            checkoutRentalId = null
+                            checkoutIdempotencyKey = null
+                            rentButton.text = "Rent for $price"
+                            rentButton.visibility = View.VISIBLE
+                            rentButton.isEnabled = true
+                            status.text = "$label selected. Tap Rent to begin."
                             for (childIndex in 0 until plansContainer.childCount) {
-                                val plan = plansContainer.getChildAt(childIndex)
-                                plan.isSelected = plan === choice
-                                plan.setBackgroundColor(if (plan === choice) 0xFF3F7A12.toInt() else 0xFF263026.toInt())
+                                val option = plansContainer.getChildAt(childIndex)
+                                option.isSelected = option === choice
+                                option.setBackgroundColor(if (option === choice) 0xFF3F7A12.toInt() else 0xFF263026.toInt())
                             }
                         }
                         choice.minHeight = (72 * resources.displayMetrics.density).toInt()
@@ -210,6 +240,50 @@ class CustomerKioskActivity : Activity() {
                 },
                 onFailure = {
                     status.text = "Unable to load rental plans. Please try again later."
+                }
+            )
+        }
+    }
+
+    private fun formatPrice(amountMinor: Int): String =
+        "$" + (amountMinor / 100) + "." + (amountMinor % 100).toString().padStart(2, '0')
+
+    private fun setChoicesEnabled(enabled: Boolean) {
+        for (index in 0 until plansContainer.childCount) plansContainer.getChildAt(index).isEnabled = enabled
+    }
+
+    /**
+     * Start the rental at the server-defined price. The kiosk never submits an
+     * amount; a stable rental ID and idempotency key make a double-tap or retry
+     * resolve to one rental. Card payment is collected at the reader next, and the
+     * battery is released only after payment and the hardware gate.
+     */
+    private fun startCheckout() {
+        val planId = selectedPlanId ?: return
+        val client = api ?: return
+        if (creatingRental) return
+        creatingRental = true
+        setChoicesEnabled(false)
+        rentButton.isEnabled = false
+        status.text = "Starting your rental..."
+        val rentalId = checkoutRentalId
+            ?: ("rental-" + UUID.randomUUID().toString().replace("-", "")).also { checkoutRentalId = it }
+        val key = checkoutIdempotencyKey
+            ?: UUID.randomUUID().toString().replace("-", "").also { checkoutIdempotencyKey = it }
+        client.createCustomerRental(rentalId, planId, key) { result ->
+            if (isDestroyed) return@createCustomerRental
+            creatingRental = false
+            result.fold(
+                onSuccess = { rental ->
+                    val amount = rental.optInt("amount_minor", selectedAmountMinor)
+                    rentButton.visibility = View.GONE
+                    status.text = "Rental started. Tap your card on the reader to pay " +
+                        formatPrice(amount) + "."
+                },
+                onFailure = {
+                    setChoicesEnabled(true)
+                    rentButton.isEnabled = true
+                    status.text = "We couldn't start your rental. Please tap Rent to try again."
                 }
             )
         }
