@@ -58,3 +58,16 @@ The backend's JUICED_LOCAL_HARDWARE_ENABLED flag is false by default. When expli
 ### Recovered BW serial workflow
 
 The vendor APK queues BW order strings, avoids duplicates, caps the queue at 100, and sends the head item as BW,<epoch-seconds>,<queued-order>, through command ID 0. It schedules retries at 3-second intervals and processes BW responses to finish queue entries. JUICED has a payload builder for this message, but the order schema and physical controller action are not yet verified; command ID 0 remains disabled by default.
+
+
+## Explicit API environment configuration
+
+The Android app no longer inherits a hard-coded Render service as its API target. The API environment and optional base URL are build inputs:
+
+```bash
+gradle -p android-kiosk :app:assembleDebug -PjuicedApiEnvironment=local -PjuicedApiBaseUrl=https://your-approved-local-host
+```
+
+Supported environment labels are `local`, `ci`, `staging`, and `production`. An unconfigured developer build is allowed, but its API URL starts blank and the app visibly reports that no target is configured. Staging and production builds fail at configuration time unless an explicit HTTPS URL is supplied. The app displays the build environment and the actual host currently entered before station credentials are used.
+
+CI labels its artifact as `CI`; emulator integration tests continue to receive their disposable HTTPS API host and temporary station credential through test-runner arguments. No real staging or production host is selected by this change. Before producing a staging APK, the operator must confirm the canonical Render service and database, then pass that exact HTTPS URL using `-PjuicedApiBaseUrl=...`. Never copy a station credential between Render services.

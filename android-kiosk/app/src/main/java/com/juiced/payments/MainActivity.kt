@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
@@ -33,6 +35,7 @@ import java.util.UUID
 /** Sandbox-first payment companion. No release actuator is exposed in this application. */
 class MainActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var apiTargetLabel: TextView
     private lateinit var apiUrl: EditText
     private lateinit var deviceToken: EditText
     private lateinit var locationId: EditText
@@ -102,7 +105,14 @@ class MainActivity : Activity() {
             setPadding(0, 14, 0, 14)
         }
         content.addView(title, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 4 })
-        content.addView(buildLabel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
+        content.addView(buildLabel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 4 })
+        apiTargetLabel = TextView(this).apply {
+            textSize = 12f
+            setTextColor(0xFFFFD166.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, 2, 0, 8)
+        }
+        content.addView(apiTargetLabel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 6 })
         content.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
         content.addView(Button(this).apply {
             text = "RETRY QUEUED HARDWARE EVENTS"
@@ -129,7 +139,15 @@ class MainActivity : Activity() {
                 }
             }
         })
-        apiUrl = field("JUICED HTTPS API URL").apply { setText(JuicedApi.DEFAULT_BASE_URL) }
+        apiUrl = field("JUICED HTTPS API URL").apply {
+            setText(BuildConfig.JUICED_API_BASE_URL)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = updateApiTargetLabel()
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+        }
+        updateApiTargetLabel()
         deviceToken = field("Station-specific bearer token", true)
         credentialStore.load()?.let { deviceToken.setText(it) }
         stationDid = field("TS58 station DID / device ID")
@@ -531,6 +549,19 @@ class MainActivity : Activity() {
             }
         } catch (e: Exception) {
             show("Configuration error: ${e.message}")
+        }
+    }
+
+    private fun updateApiTargetLabel() {
+        if (!::apiTargetLabel.isInitialized || !::apiUrl.isInitialized) return
+        val environment = BuildConfig.JUICED_API_ENVIRONMENT
+        val configuredHost = runCatching {
+            android.net.Uri.parse(apiUrl.text.toString().trim()).host?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+        apiTargetLabel.text = if (configuredHost == null) {
+            "API TARGET: $environment · NOT CONFIGURED — enter the approved HTTPS host"
+        } else {
+            "API TARGET: $environment · $configuredHost"
         }
     }
 

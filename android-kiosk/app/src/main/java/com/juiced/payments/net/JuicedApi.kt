@@ -208,10 +208,6 @@ class JuicedApi(
         }
     }
 
-    companion object {
-        const val DEFAULT_BASE_URL = "https://juiced-api-5pii.onrender.com"
-    }
-
     /** Keep this client alive for the process lifetime: Terminal retains its token provider. */
     fun close() { executor.shutdownNow() }
 }
