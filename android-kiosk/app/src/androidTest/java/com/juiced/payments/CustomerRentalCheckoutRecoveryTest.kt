@@ -107,6 +107,74 @@ class CustomerRentalCheckoutRecoveryTest {
         }
     }
 
+    @Test
+    fun serverCatalogDisplaysAuthoritativePlansAndSubmitsOnlySelectedPlanId() {
+        val scenario = launchReadyCustomerCheckout()
+        try {
+            server.enqueue(response(200, catalogJson()))
+            onActivity(scenario) { button(it, "LOAD CUSTOMER RENTAL PRICES").performClick() }
+            waitForStatus(scenario, "Loaded 3 server-priced plans")
+            assertEquals("/api/v1/rental-plans", server.takeRequest(5, TimeUnit.SECONDS)?.path)
+
+            server.enqueue(response(201, """{"rental_id":"rental-catalog-0001","status":"awaiting_payment","amount_minor":900,"currency":"USD"}"""))
+            onActivity(scenario) { activity ->
+                val plans = spinner(activity)
+                assertEquals(3, plans.adapter.count)
+                assertEquals("30 minutes · $6.00 · 30 minutes", plans.adapter.getItem(0).toString())
+                assertEquals("1 hour · $9.00 · 60 minutes", plans.adapter.getItem(1).toString())
+                assertEquals("2 hours · $15.00 · 120 minutes", plans.adapter.getItem(2).toString())
+                plans.setSelection(1)
+                button(activity, "CREATE CUSTOMER RENTAL").performClick()
+            }
+            waitForStatus(scenario, "Rental confirmed: rental-catalog-0001")
+            val request = server.takeRequest(5, TimeUnit.SECONDS)!!
+            assertEquals("/api/v1/device/rentals", request.path)
+            val bodyText = request.body.readUtf8()
+            val body = JSONObject(bodyText)
+            assertEquals("1_hour", body.getString("plan_id"))
+            assertFalse("The client must not choose the amount", body.has("amount_minor"))
+            assertFalse("The client must not choose the duration", body.has("duration_minutes"))
+            assertNotNull(request.getHeader("Idempotency-Key"))
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun emptyMalformedAndUnavailableCatalogsNeverEnableRentalCreation() {
+        val scenario = launchReadyCustomerCheckout()
+        try {
+            server.enqueue(response(200, """{"plans":[]}"""))
+            onActivity(scenario) { button(it, "LOAD CUSTOMER RENTAL PRICES").performClick() }
+            waitForStatus(scenario, "no usable rental plans")
+            assertEquals("/api/v1/rental-plans", server.takeRequest(5, TimeUnit.SECONDS)?.path)
+            onActivity(scenario) {
+                assertEquals(0, spinner(it).adapter.count)
+                assertFalse(button(it, "CREATE CUSTOMER RENTAL").isEnabled)
+            }
+
+            server.enqueue(response(200, """{"unexpected":true}"""))
+            onActivity(scenario) { button(it, "LOAD CUSTOMER RENTAL PRICES").performClick() }
+            waitForStatus(scenario, "Price catalog response is missing plans")
+            assertEquals("/api/v1/rental-plans", server.takeRequest(5, TimeUnit.SECONDS)?.path)
+            onActivity(scenario) { assertFalse(button(it, "CREATE CUSTOMER RENTAL").isEnabled) }
+
+            server.enqueue(response(503, """{"detail":"Disposable catalog service unavailable"}"""))
+            onActivity(scenario) { button(it, "LOAD CUSTOMER RENTAL PRICES").performClick() }
+            waitForStatus(scenario, "Unable to load customer prices")
+            assertEquals("/api/v1/rental-plans", server.takeRequest(5, TimeUnit.SECONDS)?.path)
+            onActivity(scenario) { assertFalse(button(it, "CREATE CUSTOMER RENTAL").isEnabled) }
+        } finally {
+            scenario.close()
+        }
+    }
+
+    private fun catalogJson() = """{"plans":[
+        {"plan_id":"30_minutes","label":"30 minutes","amount_minor":600,"duration_minutes":30},
+        {"plan_id":"1_hour","label":"1 hour","amount_minor":900,"duration_minutes":60},
+        {"plan_id":"2_hours","label":"2 hours","amount_minor":1500,"duration_minutes":120}
+    ],"currency":"usd"}"""
+
     private fun launchReadyCustomerCheckout(): ActivityScenario<MainActivity> {
         server.enqueue(response(200, """{"machine_id":"android-ui-station","station_did":"DID-ANDROID-UI-001"}"""))
         val scenario = ActivityScenario.launch(MainActivity::class.java)
