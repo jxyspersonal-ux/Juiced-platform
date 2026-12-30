@@ -27,6 +27,7 @@ class CustomerKioskActivity : Activity() {
     private lateinit var plansContainer: LinearLayout
     private var api: JuicedApi? = null
     private var selectedPlanId: String? = null
+    private var verifying = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,7 +38,12 @@ class CustomerKioskActivity : Activity() {
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             )
         renderCustomerScreen()
-        verifyProvisionedStation()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Also runs when an operator returns from diagnostics after provisioning.
+        if (api == null && !verifying) verifyProvisionedStation()
     }
 
     private fun renderCustomerScreen() {
@@ -101,17 +107,27 @@ class CustomerKioskActivity : Activity() {
     }
 
     private fun verifyProvisionedStation() {
+        if (apiBaseUrl.isBlank()) {
+            status.text = "This station has not been set up yet. Please ask an attendant for assistance."
+            return
+        }
         val credential = runCatching { DeviceCredentialStore(this).load() }.getOrNull()
         if (credential.isNullOrBlank()) {
             status.text = "This station is not provisioned yet. Please ask an attendant for assistance."
             return
         }
-        val client = runCatching { JuicedApi(CUSTOMER_PREVIEW_API_BASE_URL, credential) }.getOrElse {
+        val client = runCatching { JuicedApi(apiBaseUrl, credential) }.getOrElse {
             status.text = "Station connection is unavailable. Please ask an attendant for assistance."
             return
         }
         status.text = "Verifying station security…"
+        verifying = true
         client.verifyDevice { result ->
+            verifying = false
+            if (isDestroyed) {
+                client.close()
+                return@verifyDevice
+            }
             result.fold(
                 onSuccess = { identity ->
                     val machineId = identity.optString("machine_id")
@@ -138,6 +154,7 @@ class CustomerKioskActivity : Activity() {
         val client = api ?: return
         status.text = "Loading current rental plans…"
         client.getRentalPlans { result ->
+            if (isDestroyed) return@getRentalPlans
             result.fold(
                 onSuccess = { response ->
                     val plans = response.optJSONArray("plans")
@@ -174,10 +191,13 @@ class CustomerKioskActivity : Activity() {
                             selectedPlanId = planId
                             status.text = "$label selected. Checkout is not enabled in this preview."
                             for (childIndex in 0 until plansContainer.childCount) {
-                                plansContainer.getChildAt(childIndex).isSelected = plansContainer.getChildAt(childIndex) === choice
+                                val plan = plansContainer.getChildAt(childIndex)
+                                plan.isSelected = plan === choice
+                                plan.setBackgroundColor(if (plan === choice) 0xFF3F7A12.toInt() else 0xFF263026.toInt())
                             }
                         }
-                        plansContainer.addView(choice, LinearLayout.LayoutParams(-1, 76).apply {
+                        choice.minHeight = (72 * resources.displayMetrics.density).toInt()
+                        plansContainer.addView(choice, LinearLayout.LayoutParams(-1, -2).apply {
                             bottomMargin = 12
                         })
                         count++
@@ -197,6 +217,18 @@ class CustomerKioskActivity : Activity() {
 
     /** Hidden operator entry; the admin credential is verified server-side and never saved. */
     private fun openOperatorGate() {
+        if (apiBaseUrl.isBlank()) {
+            // Without a server there is nothing to verify an administrator against, and
+            // no station can be provisioned unless diagnostics opens. The build refuses
+            // a blank URL for STAGING and PRODUCTION, so this path exists only in
+            // developer and CI builds; the label check keeps it that way.
+            if (BuildConfig.JUICED_API_ENVIRONMENT in setOf("STAGING", "PRODUCTION")) {
+                status.text = "Operator verification is unavailable."
+            } else {
+                startActivity(Intent(this, MainActivity::class.java))
+            }
+            return
+        }
         val tokenInput = EditText(this).apply {
             hint = "Administrator bearer token"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -215,13 +247,14 @@ class CustomerKioskActivity : Activity() {
                 }
                 status.text = "Verifying operator access…"
                 val verifier = runCatching {
-                    JuicedApi(CUSTOMER_PREVIEW_API_BASE_URL, "operator-gate-placeholder")
+                    JuicedApi(apiBaseUrl, "operator-gate-placeholder")
                 }.getOrElse {
                     status.text = "Operator verification is unavailable."
                     return@setPositiveButton
                 }
                 verifier.verifyAdmin(token) { result ->
                     verifier.close()
+                    if (isDestroyed) return@verifyAdmin
                     result.fold(
                         onSuccess = {
                             startActivity(Intent(this, MainActivity::class.java))
@@ -240,8 +273,9 @@ class CustomerKioskActivity : Activity() {
         super.onDestroy()
     }
 
-    private companion object {
-        // Temporary staging target; issue #22 owns the explicit per-build environment configuration.
-        const val CUSTOMER_PREVIEW_API_BASE_URL = "https://juiced-stripe-staging.onrender.com"
+    internal companion object {
+        // Chosen at build time (issue #22). The station credential must never be sent
+        // to a host that this build did not name. Instrumentation points it at a mock.
+        internal var apiBaseUrl: String = BuildConfig.JUICED_API_BASE_URL
     }
 }

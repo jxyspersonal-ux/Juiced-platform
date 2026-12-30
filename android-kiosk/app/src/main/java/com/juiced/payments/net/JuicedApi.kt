@@ -27,7 +27,11 @@ class JuicedApi(
 
     /** Verify an operator credential without persisting it on the kiosk. */
     fun verifyAdmin(adminToken: String, callback: (Result<JSONObject>) -> Unit) {
-        require(adminToken.length >= 24) { "Administrator token is too short" }
+        // Report bad input through the callback; throwing here would crash the kiosk UI.
+        if (adminToken.length < 24 || adminToken.any { it.isWhitespace() || it.code !in 33..126 }) {
+            mainHandler.post { callback(Result.failure(IllegalArgumentException("Administrator token is malformed"))) }
+            return
+        }
         request("/api/v1/admin/summary", "GET", JSONObject(), authToken = adminToken) { result ->
             callback(result.map { it.body })
         }
