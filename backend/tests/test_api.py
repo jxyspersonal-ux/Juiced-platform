@@ -1146,3 +1146,77 @@ def test_matching_idempotent_rental_retry_bypasses_rate_limit(client, monkeypatc
                     json={"id": "rental-idempotent-limit-2", "plan_id": "30_minutes"})
     assert replay.status_code == 200, replay.text
     assert replay.json()["id"] == "rental-idempotent-limit-1"
+
+
+def test_admin_inventory_register_is_read_only_filtered_and_does_not_claim_presence(client):
+    c, sessions = client
+    admin={"Authorization":"Bearer test-admin-token-0123456789-abcdefghijklmnop"}
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-inventory-a","name":"Inventory A","station_did":"DID-INVENTORY-A"
+    })
+    c.post("/api/v1/admin/machines",headers=admin,json={
+        "id":"machine-inventory-b","name":"Inventory B","station_did":"DID-INVENTORY-B"
+    })
+    db=sessions()
+    db.add_all([
+        main_module.Battery(id="BAT-INV-1",station_did="DID-INVENTORY-A",
+            machine_id="machine-inventory-a",slot_number=1,status="available"),
+        main_module.Battery(id="BAT-INV-2",station_did="DID-INVENTORY-A",
+            machine_id="machine-inventory-a",slot_number=2,status="rented"),
+        main_module.Battery(id="BAT-INV-3",station_did="DID-INVENTORY-B",
+            machine_id="machine-inventory-b",slot_number=1,status="damaged"),
+    ])
+    db.commit()
+    before=db.query(main_module.Battery).count()
+    db.close()
+
+    unauthorized=c.get("/api/v1/admin/inventory")
+    assert unauthorized.status_code == 401
+
+    response=c.get("/api/v1/admin/inventory?station_did=DID-INVENTORY-A",
+        headers=admin)
+    assert response.status_code == 200
+    body=response.json()
+    assert [item["battery_id"] for item in body["items"]] == ["BAT-INV-1","BAT-INV-2"]
+    assert body["counts_in_result"] == {"available":1,"rented":1}
+    assert all(item["physical_presence_confirmed"] is False for item in body["items"])
+    assert body["physical_presence_confirmed"] is False
+
+    filtered=c.get("/api/v1/admin/inventory?machine_id=machine-inventory-b&status=damaged",
+        headers=admin)
+    assert filtered.status_code == 200
+    assert [item["battery_id"] for item in filtered.json()["items"]] == ["BAT-INV-3"]
+
+    db=sessions()
+    assert db.query(main_module.Battery).count() == before
+    assert db.get(main_module.Battery,"BAT-INV-1").status == "available"
+    db.close()
+
+
+def test_request_id_is_validated_returned_and_logs_exclude_secrets(client, caplog):
+    import json
+    import logging
+
+    c, _ = client
+    caplog.set_level(logging.INFO, logger="juiced.request")
+    response = c.get(
+        "/api/v1/rental-plans?private_query=do-not-log",
+        headers={
+            "X-Request-ID": "not-a-valid-id",
+            "Authorization": "Bearer test-admin-token-should-never-appear",
+        },
+    )
+    assert response.status_code == 200
+    request_id = response.headers["X-Request-ID"]
+    assert len(request_id) == 36
+    record = next(
+        json.loads(item.message)
+        for item in caplog.records
+        if item.name == "juiced.request" and '"event":"http_request"' in item.message
+    )
+    assert record["request_id"] == request_id
+    assert record["method"] == "GET"
+    assert record["path"] == "/api/v1/rental-plans"
+    assert record["status_code"] == 200
+    assert all("private_query" not in item.message for item in caplog.records if item.name == "juiced.request")
+    assert all("test-admin-token" not in item.message for item in caplog.records if item.name == "juiced.request")
