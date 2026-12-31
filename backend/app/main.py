@@ -1290,6 +1290,22 @@ def vendor_query(machine_id: str, db: Session=Depends(get_db)):
     result=vendor.dispatch("query_confirm",machine.station_did,{"slot":1})
     return {"accepted":result.accepted,"operation":result.operation,"message":result.message}
 
+@app.post("/api/v1/admin/vendor/test-eject/{machine_id}", dependencies=[Depends(require_admin)])
+def vendor_test_eject(machine_id: str, db: Session=Depends(get_db)):
+    """Operator-only, deliberate single eject for hardware verification.
+
+    Gated by the master hardware-release switch and admin auth. Sends one
+    popup_confirm_with_cable (cable=3, universal) with a throwaway order id.
+    This is a diagnostic; it is not part of the customer rental flow.
+    """
+    if os.getenv("JUICED_HARDWARE_RELEASE_ENABLED","false").lower() != "true":
+        raise HTTPException(409,"Hardware release is locked by the JUICED master safety gate.")
+    machine=db.get(Machine,machine_id)
+    if not machine or not machine.station_did: raise HTTPException(404,"Machine has no mapped station DID")
+    test_order=int(time.time())
+    result=vendor.dispatch("popup_confirm_with_cable",machine.station_did,{"cable":3,"orderid":test_order})
+    return {"accepted":result.accepted,"operation":result.operation,"message":result.message,"order_id":test_order}
+
 @app.get("/admin/dashboard", response_class=HTMLResponse)
 def dashboard():
     path=Path(__file__).resolve().parent.parent/"dashboard"/"index.html"
