@@ -933,12 +933,37 @@ async def stripe_webhook(request: Request, background_tasks: BackgroundTasks, db
         background_tasks.add_task(process_device_command,command.id)
     return {"received":True,"device_dispatch_queued":bool(command),"message":dispatch_message}
 
-@app.post("/api/v1/vendor/callback")
-async def vendor_callback(request: Request, db: Session=Depends(get_db), authorization: str | None=Header(default=None)):
+def _vendor_callback_token_ok(*candidates: str | None) -> bool:
+    # The device-management dashboard may deliver the shared secret as an
+    # Authorization: Bearer header, an X-Vendor-Token header, or - for dashboards
+    # that can only store a plain callback URL - as a trailing path segment.
+    # All three verify the same JUICED_VENDOR_CALLBACK_TOKEN in constant time.
     expected=os.getenv("JUICED_VENDOR_CALLBACK_TOKEN")
-    provided=authorization.removeprefix("Bearer ").strip() if authorization else ""
-    if not expected or not hmac.compare_digest(provided,expected):
+    if not expected:
+        return False
+    for candidate in candidates:
+        if not candidate:
+            continue
+        token=candidate.removeprefix("Bearer ").strip()
+        if token and hmac.compare_digest(token,expected):
+            return True
+    return False
+
+@app.post("/api/v1/vendor/callback")
+async def vendor_callback(request: Request, db: Session=Depends(get_db),
+                          authorization: str | None=Header(default=None),
+                          x_vendor_token: str | None=Header(default=None)):
+    if not _vendor_callback_token_ok(authorization,x_vendor_token):
         raise HTTPException(401,"Vendor callback authentication failed")
+    return await _process_vendor_callback(request,db)
+
+@app.post("/api/v1/vendor/callback/{path_token}")
+async def vendor_callback_path_token(path_token: str, request: Request, db: Session=Depends(get_db)):
+    if not _vendor_callback_token_ok(path_token):
+        raise HTTPException(401,"Vendor callback authentication failed")
+    return await _process_vendor_callback(request,db)
+
+async def _process_vendor_callback(request: Request, db: Session):
     raw=await request.body()
     if len(raw) > 16_384: raise HTTPException(413,"Vendor callback exceeds 16 KB")
     try: payload=parse_vendor_message(raw,request.headers.get("content-type",""))
