@@ -1,6 +1,7 @@
 name: Build production kiosk APK
 # Builds an installable debug-signed APK of the JUICED kiosk app, pointed at the
-# live production backend, and uploads it as a downloadable artifact. No emulator.
+# live production backend, and publishes it as a GitHub Release asset so it can be
+# downloaded directly (no zip, no login) and sideloaded onto the kiosk tablet.
 on:
   push:
     branches: [build/prod-apk]
@@ -11,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -44,10 +45,23 @@ jobs:
           -PjuicedApiEnvironment=PRODUCTION
           -PjuicedApiBaseUrl=https://juiced-api-zdro.onrender.com
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: juiced-kiosk-production
           path: android-kiosk/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish APK as a downloadable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK="$(ls android-kiosk/app/build/outputs/apk/debug/*.apk | head -1)"
+          cp "$APK" juiced-kiosk.apk
+          gh release delete juiced-kiosk-prod --yes --cleanup-tag 2>/dev/null || true
+          gh release create juiced-kiosk-prod juiced-kiosk.apk \
+            --target "$GITHUB_SHA" \
+            --title "JUICED Kiosk app (production)" \
+            --notes "Installable JUICED kiosk app pointed at the live backend. Sideload onto the TS58/TS57 tablet."
