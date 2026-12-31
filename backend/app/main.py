@@ -1,24 +1,70 @@
-import os, json, hmac, hashlib, secrets
-from datetime import timedelta, timezone
+import os, json, hmac, hashlib, secrets, logging, time, uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, BackgroundTasks
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import select, func
+from sqlalchemy import select, func, text
+from sqlalchemy.exc import IntegrityError
 import stripe
 from .database import Base, engine, get_db
-from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, DeviceCredential, utcnow
+from .models import Rental, DeviceEvent, StripeEvent, Machine, DeviceCommand, Battery, DeviceCredential, CustomerRentalRequest, StripeFinancialAdjustment, StripeAdjustmentEvent, utcnow
 from .security import require_admin, require_station_device
 from .vendor_terms import VendorTermsClient
 from .vendor_callbacks import parse_vendor_message
 from .dispatch import queue_dispense_command, process_device_command
+from .pricing import list_rental_plans, RENTAL_PLANS, calculate_net_distribution
+from .rate_limit import enforce_public_rental_limit
+from .settlement import retrieve_stripe_fee_details
 
 app = FastAPI(title="JUICED API", version="0.2.0")
 
+request_logger = logging.getLogger("juiced.request")
+
+def _route_template(request: Request) -> str:
+    """Name the matched route, never the concrete path, which can hold rental or station IDs."""
+    return getattr(request.scope.get("route"), "path", None) or "unmatched"
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    response = await call_next(request)
+    # Accept only UUID-shaped caller IDs; never reflect arbitrary header text into logs.
+    supplied_id = request.headers.get("X-Request-ID", "")
+    try:
+        request_id = str(uuid.UUID(supplied_id))
+    except (ValueError, AttributeError):
+        request_id = str(uuid.uuid4())
+    request.state.request_id = request_id
+    started = time.monotonic()
+    status_code = 500
+    unhandled_exception = False
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+    except Exception:
+        unhandled_exception = True
+        # Do not log exception messages, tracebacks, request bodies, query strings,
+        # or headers. logger.exception() would append the message and traceback.
+        request_logger.error(json.dumps({
+            "event": "http_request", "request_id": request_id,
+            "method": request.method, "route": _route_template(request),
+            "status_code": status_code, "error_class": "unhandled_exception",
+        }, separators=(",", ":")))
+        raise
+    finally:
+        if not unhandled_exception:
+            record = {
+                "event": "http_request", "request_id": request_id,
+                "method": request.method, "route": _route_template(request),
+                "status_code": status_code,
+                "duration_ms": round((time.monotonic() - started) * 1000, 2),
+                "error_class": "http_error" if status_code >= 400 else None,
+            }
+            request_logger.log(
+                logging.ERROR if status_code >= 500 else logging.INFO,
+                json.dumps(record, separators=(",", ":")),
+            )
+    response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
@@ -58,11 +104,23 @@ class HardwareReconciliationCreate(BaseModel):
 class RentalCreate(BaseModel):
     id: str = Field(min_length=8, max_length=80)
     machine_id: str = Field(min_length=2, max_length=80)
-    amount_minor: int = Field(gt=0, le=100000)
-    duration_minutes: int = Field(gt=0, le=1440)
+    plan_id: str | None = Field(default=None, min_length=3, max_length=40)
+    amount_minor: int | None = Field(default=None, gt=0, le=100000)
+    duration_minutes: int | None = Field(default=None, gt=0, le=1440)
     station_did: str | None = None
     slot_number: int | None = Field(default=None, ge=1, le=1000)
     cable_type: int = Field(default=3, ge=1, le=3)
+
+class CustomerRentalCreate(BaseModel):
+    model_config = {"extra": "forbid"}
+    id: str = Field(min_length=8, max_length=80)
+    plan_id: str = Field(min_length=3, max_length=40)
+    slot_number: int | None = Field(default=None, ge=1, le=1000)
+    cable_type: int = Field(default=3, ge=1, le=3)
+
+class RentalQuoteRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    plan_id: str = Field(min_length=3, max_length=40)
 
 class MachineCreate(BaseModel):
     id: str = Field(min_length=2, max_length=80)
@@ -83,6 +141,16 @@ def serialize_rental(r):
             "returned_at":r.returned_at.isoformat() if r.returned_at else None,
             "created_at":r.created_at.isoformat() if r.created_at else None}
 
+def serialize_admin_rental(r):
+    """Owner view. Settlement data must never reach station-authenticated responses."""
+    return {**serialize_rental(r),
+            "stripe_charge_id":r.stripe_charge_id,"stripe_balance_transaction_id":r.stripe_balance_transaction_id,
+            "stripe_fee_currency":r.stripe_fee_currency,"stripe_fee_minor":r.stripe_fee_minor,
+            "net_after_stripe_minor":r.net_after_stripe_minor,
+            "location_commission_minor":r.location_commission_minor,"juiced_net_minor":r.juiced_net_minor,
+            "fee_reconciliation_status":r.fee_reconciliation_status,
+            "fee_reconciled_at":r.fee_reconciled_at.isoformat() if r.fee_reconciled_at else None}
+
 def reconcile_rental(r):
     # Payment provider confirmation and correlated physical dispense are both required.
     if r.payment_status == "succeeded" and r.dispense_confirmed and r.status not in {"active","returned","expired"}:
@@ -96,9 +164,40 @@ def reconcile_rental(r):
     return r
 
 
+def payment_intent_matches_rental(intent, rental: Rental, station_did: str) -> bool:
+    """Validate all server-owned correlation fields before reusing a stored intent."""
+    metadata = getattr(intent, "metadata", None) or {}
+    return (
+        getattr(intent, "amount", None) == rental.amount_minor
+        and str(getattr(intent, "currency", "")).lower() == rental.currency.lower()
+        and metadata.get("rental_id") == rental.id
+        and metadata.get("machine_id") == rental.machine_id
+        and bool(rental.station_did)
+        and rental.station_did == station_did
+        and metadata.get("station_did") == station_did
+    )
+
+
+@app.get("/api/v1/rental-plans")
+def get_rental_plans():
+    """Public customer-facing catalog; only plans with approved fixed terms are exposed."""
+    return {"plans": list_rental_plans(), "currency": "usd"}
+
+
 @app.get("/health")
 def health():
     return {"ok":True,"service":"juiced-api","version":"0.2.0","vendor":vendor.readiness()}
+
+@app.get("/ready")
+def readiness():
+    """Read-only dependency readiness check; never initializes or migrates the database."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
+        # Keep infrastructure details out of the public health response.
+        raise HTTPException(status_code=503, detail="Service not ready")
+    return {"ready": True, "service": "juiced-api"}
 
 @app.get("/api/v1/device/identity")
 def device_identity(device: Machine = Depends(require_station_device)):
@@ -153,12 +252,111 @@ def revoke_device_credential(credential_id: str, db: Session=Depends(get_db)):
     return {"credential_id": credential.id, "revoked": True,
             "revoked_at": credential.revoked_at.isoformat()}
 
+@app.post("/api/v1/rentals/quote")
+def create_rental_quote(
+    body: RentalQuoteRequest,
+    request: Request,
+    device: Machine = Depends(require_station_device),
+    db: Session = Depends(get_db),
+):
+    if device is None or not device.station_did:
+        raise HTTPException(401, "A station-specific credential is required")
+    enforce_public_rental_limit(request, db, endpoint="quote", machine_id=device.id)
+    plan = next((item for item in RENTAL_PLANS if item.plan_id == body.plan_id), None)
+    if plan is None:
+        raise HTTPException(422, "Unknown rental plan")
+    return {"machine_id": device.id, "station_did": device.station_did,
+            "plan_id": plan.plan_id, "amount_minor": plan.amount_minor,
+            "duration_minutes": plan.duration_minutes, "currency": "usd"}
+
+
+@app.post("/api/v1/device/rentals")
+def create_customer_rental(
+    body: CustomerRentalCreate,
+    request: Request,
+    idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=8, max_length=120),
+    device: Machine = Depends(require_station_device),
+    db: Session = Depends(get_db),
+):
+    if device is None or not device.station_did:
+        raise HTTPException(401, "A station-specific device credential is required")
+    plan = next((item for item in RENTAL_PLANS if item.plan_id == body.plan_id), None)
+    if plan is None:
+        raise HTTPException(422, "Unknown rental plan")
+
+    # Fingerprint only the semantic checkout options. A retry may arrive with a
+    # newly generated rental ID after a lost response; it must still resolve to
+    # the original rental when the same key and options are supplied.
+    canonical = json.dumps({
+        "machine_id": device.id,
+        "station_did": device.station_did,
+        "plan_id": body.plan_id,
+        "slot_number": body.slot_number,
+        "cable_type": body.cable_type,
+    }, sort_keys=True, separators=(",", ":"))
+    fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    existing_request = db.query(CustomerRentalRequest).filter_by(
+        station_did=device.station_did, idempotency_key=idempotency_key
+    ).first()
+    if existing_request:
+        if not hmac.compare_digest(existing_request.request_fingerprint, fingerprint):
+            raise HTTPException(409, "Idempotency key was already used for a different rental request")
+        existing_rental = db.get(Rental, existing_request.rental_id)
+        if existing_rental is None:
+            raise HTTPException(503, "The original rental record is unavailable; do not create a new checkout")
+        return serialize_rental(existing_rental)
+
+    if db.get(Rental, body.id):
+        raise HTTPException(409, "Rental ID already exists")
+    enforce_public_rental_limit(request, db, endpoint="rental", machine_id=device.id)
+    row = Rental(id=body.id, machine_id=device.id, station_did=device.station_did,
+        slot_number=body.slot_number, cable_type=body.cable_type,
+        amount_minor=plan.amount_minor, duration_minutes=plan.duration_minutes,
+        device_order_id=str(int(secrets.token_hex(5), 16)))
+    request_record = CustomerRentalRequest(
+        station_did=device.station_did,
+        idempotency_key=idempotency_key,
+        request_fingerprint=fingerprint,
+        rental_id=body.id,
+    )
+    db.add(row)
+    db.add(request_record)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raced_request = db.query(CustomerRentalRequest).filter_by(
+            station_did=device.station_did, idempotency_key=idempotency_key
+        ).first()
+        if raced_request is None:
+            raise HTTPException(409, "Rental request conflicted with an existing record; retry with the same idempotency key")
+        if not hmac.compare_digest(raced_request.request_fingerprint, fingerprint):
+            raise HTTPException(409, "Idempotency key was already used for a different rental request")
+        raced_rental = db.get(Rental, raced_request.rental_id)
+        if raced_rental is None:
+            raise HTTPException(503, "The original rental record is unavailable; do not create a new checkout")
+        return serialize_rental(raced_rental)
+    db.refresh(row)
+    return serialize_rental(row)
+
+
 @app.post("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
 def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
     if db.get(Rental,body.id): raise HTTPException(409,"Rental already exists")
     machine=db.get(Machine,body.machine_id)
     if not machine: raise HTTPException(404,"Machine not found")
     data=body.model_dump()
+    if data.get("plan_id"):
+        plan = next((item for item in RENTAL_PLANS if item.plan_id == data["plan_id"]), None)
+        if plan is None: raise HTTPException(422, "Unknown rental plan")
+        if data.get("amount_minor") not in (None, plan.amount_minor) or data.get("duration_minutes") not in (None, plan.duration_minutes):
+            raise HTTPException(422, "Rental amount and duration must match the selected server-side plan")
+        data["amount_minor"] = plan.amount_minor
+        data["duration_minutes"] = plan.duration_minutes
+    elif data.get("amount_minor") is None or data.get("duration_minutes") is None:
+        raise HTTPException(422, "A valid plan_id or both amount_minor and duration_minutes are required")
+    data.pop("plan_id", None)
     if data.get("station_did") and machine.station_did and data["station_did"] != machine.station_did:
         raise HTTPException(409,"Rental station DID does not match machine mapping")
     data["station_did"]=data.get("station_did") or machine.station_did
@@ -166,10 +364,19 @@ def create_rental(body: RentalCreate, db: Session=Depends(get_db)):
     db.add(row); db.commit(); db.refresh(row)
     return serialize_rental(row)
 
+@app.get("/api/v1/admin/rentals/{rental_id}/adjustments", dependencies=[Depends(require_admin)])
+def admin_rental_adjustments(rental_id: str, db: Session=Depends(get_db)):
+    if db.get(Rental, rental_id) is None:
+        raise HTTPException(404, "Rental not found")
+    rows=db.scalars(select(StripeFinancialAdjustment).where(
+        StripeFinancialAdjustment.rental_id==rental_id).order_by(
+        StripeFinancialAdjustment.created_at)).all()
+    return {"rental_id":rental_id,"adjustments":[serialize_adjustment(a) for a in rows]}
+
 @app.get("/api/v1/admin/rentals", dependencies=[Depends(require_admin)])
 def list_rentals(limit: int=100, db: Session=Depends(get_db)):
     rows=db.scalars(select(Rental).order_by(Rental.created_at.desc()).limit(min(max(limit,1),500))).all()
-    return [serialize_rental(r) for r in rows]
+    return [serialize_admin_rental(r) for r in rows]
 
 @app.get("/api/v1/admin/batteries", dependencies=[Depends(require_admin)])
 def list_batteries(db: Session=Depends(get_db)):
@@ -399,6 +606,43 @@ def ingest_local_hardware_event(body: HardwareEventCreate, device: Machine=Depen
     return {"received":True,"duplicate":False,"event_type":body.event_type,
             "rental":serialize_rental(rental) if rental else None}
 
+@app.get("/api/v1/admin/inventory", dependencies=[Depends(require_admin)])
+def list_admin_inventory(
+    station_did: str | None = None,
+    machine_id: str | None = None,
+    status: str | None = None,
+    limit: int = 200,
+    db: Session = Depends(get_db),
+):
+    """Read-only inventory register. Recorded status is not proof of physical presence."""
+    query = select(Battery)
+    if station_did:
+        query = query.where(Battery.station_did == station_did)
+    if machine_id:
+        query = query.where(Battery.machine_id == machine_id)
+    if status:
+        query = query.where(Battery.status == status)
+    rows = db.scalars(
+        query.order_by(Battery.station_did, Battery.machine_id, Battery.slot_number, Battery.id)
+        .limit(min(max(limit, 1), 500))
+    ).all()
+    items = [{
+        "battery_id": battery.id,
+        "station_did": battery.station_did,
+        "machine_id": battery.machine_id,
+        "slot_number": battery.slot_number,
+        "recorded_status": battery.status,
+        "last_rental_id": battery.last_rental_id,
+        "last_seen_at": battery.last_seen_at.isoformat() if battery.last_seen_at else None,
+        "physical_presence_confirmed": False,
+    } for battery in rows]
+    counts = {}
+    for item in items:
+        counts[item["recorded_status"]] = counts.get(item["recorded_status"], 0) + 1
+    return {"items": items, "returned": len(items), "counts_in_result": counts,
+            "limit": min(max(limit, 1), 500), "physical_presence_confirmed": False}
+
+
 @app.get("/api/v1/admin/hardware/reconciliation-queue", dependencies=[Depends(require_admin)])
 def list_hardware_reconciliation_queue(limit: int=100, db: Session=Depends(get_db)):
     rows=db.scalars(
@@ -505,10 +749,16 @@ def terminal_connection_token(device: Machine=Depends(require_station_device)):
 def create_payment_intent(rental_id: str, device: Machine=Depends(require_station_device), db: Session=Depends(get_db)):
     if not stripe.api_key or not stripe.api_key.startswith("sk_test_"): raise HTTPException(503,"JUICED sandbox requires a Stripe test secret key (sk_test_...). Live keys are blocked.")
     rental=db.get(Rental,rental_id)
-    if not rental or (device and rental.machine_id != device.id): raise HTTPException(404,"Rental not found")
+    # A PaymentIntent is scoped to the authenticated station, not merely a
+    # caller-supplied rental ID or a matching machine identifier.
+    if (not rental or rental.machine_id != device.id
+            or not device.station_did or rental.station_did != device.station_did):
+        raise HTTPException(404,"Rental not found")
     if rental.payment_intent_id:
         try:
             pi=stripe.PaymentIntent.retrieve(rental.payment_intent_id)
+            if not payment_intent_matches_rental(pi, rental, device.station_did):
+                raise HTTPException(409, "Existing Stripe PaymentIntent does not match this rental")
             if pi.status in {"requires_payment_method","requires_confirmation","requires_action","processing"}:
                 return {"client_secret":pi.client_secret,"amount_minor":rental.amount_minor,"currency":rental.currency,"payment_intent_id":pi.id}
             if pi.status=="succeeded":
@@ -525,12 +775,78 @@ def create_payment_intent(rental_id: str, device: Machine=Depends(require_statio
     try:
         pi=stripe.PaymentIntent.create(amount=rental.amount_minor,currency=rental.currency,
             payment_method_types=["card_present"],capture_method="automatic",
-            metadata={"rental_id":rental.id,"machine_id":rental.machine_id},
+            metadata={"rental_id":rental.id,"machine_id":rental.machine_id,
+                      "station_did":device.station_did},
             idempotency_key="juiced-rental-"+rental.id)
     except Exception as exc:
         raise HTTPException(502,"Stripe PaymentIntent creation failed") from exc
     rental.payment_intent_id=pi.id; db.commit()
     return {"client_secret":pi.client_secret,"amount_minor":rental.amount_minor,"currency":rental.currency,"payment_intent_id":pi.id}
+
+def serialize_adjustment(a):
+    return {"id":a.id,"rental_id":a.rental_id,"payment_intent_id":a.payment_intent_id,
+        "charge_id":a.charge_id,"source_type":a.source_type,"source_object_id":a.source_object_id,
+        "currency":a.currency,"gross_amount_minor":a.gross_amount_minor,
+        "fee_amount_minor":a.fee_amount_minor,"net_amount_minor":a.net_amount_minor,
+        "venue_share_delta_minor":a.venue_share_delta_minor,"juiced_share_delta_minor":a.juiced_share_delta_minor,
+        "financial_state":a.financial_state,"processing_status":a.processing_status,
+        "fees_settled":a.fee_amount_minor is not None,
+        "source_created_at":a.source_created_at.isoformat() if a.source_created_at else None,
+        "created_at":a.created_at.isoformat() if a.created_at else None}
+
+
+def _parse_stripe_timestamp(value):
+    try:
+        if value in (None, ""):
+            return None
+        return datetime.fromtimestamp(int(value), tz=timezone.utc)
+    except (ValueError, TypeError, OSError, OverflowError):
+        return None
+
+
+# A dispute's lifecycle state. The closed state (won/lost) is resolved from the
+# dispute status at close time, not from this map.
+_DISPUTE_OPEN_STATES = {
+    "charge.dispute.created": "disputed",
+    "charge.dispute.funds_withdrawn": "disputed",
+    "charge.dispute.funds_reinstated": "dispute_funds_reinstated",
+}
+
+
+def _record_stripe_adjustment(db, *, rental, payment_intent_id, charge_id, source_type,
+                              source_object_id, signed_amount_minor, currency,
+                              financial_state, source_created_at):
+    """Record one immutable, idempotent refund/dispute/reversal fact.
+
+    Amounts are signed minor units (negative = funds leaving JUICED). Fee and net
+    are left NULL until authoritative Stripe BalanceTransaction data is retrieved;
+    NULL must never be read as zero. A repeated source object is not re-inserted;
+    only a dispute's lifecycle state may advance. Returns (adjustment_or_None, status).
+    """
+    if not source_object_id:
+        return None, "missing_source_object"
+    existing = db.scalar(select(StripeFinancialAdjustment).where(
+        StripeFinancialAdjustment.source_type == source_type,
+        StripeFinancialAdjustment.source_object_id == source_object_id))
+    if existing is not None:
+        if source_type == "dispute" and financial_state and existing.financial_state != financial_state:
+            existing.financial_state = financial_state
+        return existing, "duplicate_object"
+    if rental is None:
+        return None, "unmatched_payment_intent"
+    adjustment = StripeFinancialAdjustment(
+        id="adj_" + secrets.token_hex(10),
+        rental_id=rental.id, payment_intent_id=payment_intent_id or "",
+        charge_id=charge_id or "", source_type=source_type, source_object_id=source_object_id,
+        currency=(currency or rental.currency or "usd").lower(),
+        gross_amount_minor=signed_amount_minor,
+        fee_amount_minor=None, net_amount_minor=None,
+        venue_share_delta_minor=None, juiced_share_delta_minor=None,
+        financial_state=financial_state or "recorded", processing_status="recorded",
+        source_created_at=source_created_at)
+    db.add(adjustment)
+    return adjustment, "recorded"
+
 
 @app.post("/api/v1/payments/webhooks/stripe")
 @app.post("/api/v1/stripe/webhook")
@@ -539,34 +855,115 @@ async def stripe_webhook(request: Request, background_tasks: BackgroundTasks, db
     if not secret: raise HTTPException(503,"Stripe webhook signing secret is not configured")
     try: event=stripe.Webhook.construct_event(await request.body(),stripe_signature,secret)
     except Exception: raise HTTPException(400,"Invalid Stripe webhook signature")
+    # This endpoint is a staging-only integration: reject live-mode events even
+    # if they carry a valid signature from a misconfigured webhook secret.
+    if getattr(event, "livemode", None) is not False:
+        raise HTTPException(400, "Live-mode Stripe events are not accepted by JUICED staging")
     if db.get(StripeEvent,event.id): return {"received":True,"duplicate":True}
-    db.add(StripeEvent(id=event.id,event_type=event.type))
     command=None
     dispatch_message=None
     if event.type in {"payment_intent.succeeded","payment_intent.payment_failed","payment_intent.canceled"}:
-        obj=event.data.object; rental_id=(obj.metadata or {}).get("rental_id")
+        obj=event.data.object
+        metadata=obj.metadata or {}
+        rental_id=metadata.get("rental_id")
         rental=db.get(Rental,rental_id) if rental_id else None
-        if rental and rental.payment_intent_id==obj.id:
-            incoming_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
-            # Stripe can deliver distinct events out of order. Once funds are
-            # confirmed, a late failure/cancellation event must not downgrade
-            # the rental or make a paid rental appear unpaid.
-            if rental.payment_status != "succeeded" or incoming_status == "succeeded":
-                rental.payment_status=incoming_status
-            reconcile_rental(rental)
-            if event.type=="payment_intent.succeeded":
-                command,dispatch_message=queue_dispense_command(rental,db)
+        # Never mutate payment state or queue a device command unless every
+        # server-stored payment attribute matches the signed Stripe object.
+        if not rental or rental.payment_intent_id != obj.id:
+            raise HTTPException(400, "Stripe PaymentIntent does not match a JUICED rental")
+        if (getattr(obj, "amount", None) != rental.amount_minor
+                or str(getattr(obj, "currency", "")).lower() != rental.currency.lower()
+                or metadata.get("machine_id") != rental.machine_id
+                or not rental.station_did
+                or metadata.get("station_did") != rental.station_did):
+            raise HTTPException(400, "Stripe PaymentIntent amount, currency, or machine metadata does not match the rental")
+        incoming_status="succeeded" if event.type=="payment_intent.succeeded" else "failed"
+        # Stripe can deliver distinct events out of order. Once funds are
+        # confirmed, a late failure/cancellation event must not downgrade
+        # the rental or make a paid rental appear unpaid.
+        if rental.payment_status != "succeeded" or incoming_status == "succeeded":
+            rental.payment_status=incoming_status
+        reconcile_rental(rental)
+        if event.type=="payment_intent.succeeded":
+            command,dispatch_message=queue_dispense_command(rental,db)
+    elif event.type=="charge.refunded":
+        charge=event.data.object
+        payment_intent_id=str(getattr(charge,"payment_intent","") or "")
+        rental=db.scalar(select(Rental).where(Rental.payment_intent_id==payment_intent_id)) if payment_intent_id else None
+        refunds=getattr(getattr(charge,"refunds",None),"data",None) or []
+        last_adjustment=None; recorded_any=False
+        for refund in refunds:
+            adjustment,status=_record_stripe_adjustment(db,rental=rental,
+                payment_intent_id=payment_intent_id,charge_id=str(getattr(charge,"id","") or ""),
+                source_type="refund",source_object_id=str(getattr(refund,"id","") or ""),
+                signed_amount_minor=-int(getattr(refund,"amount",0) or 0),
+                currency=str(getattr(refund,"currency","") or ""),financial_state="refunded",
+                source_created_at=_parse_stripe_timestamp(getattr(refund,"created",None)))
+            if adjustment is not None: last_adjustment=adjustment
+            if status=="recorded": recorded_any=True
+        receipt_status=("recorded" if recorded_any else
+            "unmatched_payment_intent" if rental is None else
+            "duplicate_object" if refunds else "no_refund_objects")
+        db.add(StripeAdjustmentEvent(stripe_event_id=event.id,
+            adjustment_id=last_adjustment.id if last_adjustment else None,
+            event_type=event.type,processing_status=receipt_status,
+            error_code=None if last_adjustment else "unmatched",processed_at=utcnow()))
+    elif event.type in {"charge.dispute.created","charge.dispute.closed",
+                        "charge.dispute.funds_withdrawn","charge.dispute.funds_reinstated"}:
+        dispute=event.data.object
+        payment_intent_id=str(getattr(dispute,"payment_intent","") or "")
+        rental=db.scalar(select(Rental).where(Rental.payment_intent_id==payment_intent_id)) if payment_intent_id else None
+        if event.type=="charge.dispute.closed":
+            financial_state="dispute_lost" if str(getattr(dispute,"status","")).lower()=="lost" else "dispute_won"
+        else:
+            financial_state=_DISPUTE_OPEN_STATES.get(event.type,"disputed")
+        adjustment,status=_record_stripe_adjustment(db,rental=rental,
+            payment_intent_id=payment_intent_id,charge_id=str(getattr(dispute,"charge","") or ""),
+            source_type="dispute",source_object_id=str(getattr(dispute,"id","") or ""),
+            signed_amount_minor=-int(getattr(dispute,"amount",0) or 0),
+            currency=str(getattr(dispute,"currency","") or ""),financial_state=financial_state,
+            source_created_at=_parse_stripe_timestamp(getattr(dispute,"created",None)))
+        db.add(StripeAdjustmentEvent(stripe_event_id=event.id,
+            adjustment_id=adjustment.id if adjustment else None,
+            event_type=event.type,processing_status=status,
+            error_code=None if adjustment else "unmatched",processed_at=utcnow()))
+    db.add(StripeEvent(id=event.id,event_type=event.type))
     db.commit()
     if command:
         background_tasks.add_task(process_device_command,command.id)
     return {"received":True,"device_dispatch_queued":bool(command),"message":dispatch_message}
 
-@app.post("/api/v1/vendor/callback")
-async def vendor_callback(request: Request, db: Session=Depends(get_db), authorization: str | None=Header(default=None)):
+def _vendor_callback_token_ok(*candidates: str | None) -> bool:
+    # The device-management dashboard may deliver the shared secret as an
+    # Authorization: Bearer header, an X-Vendor-Token header, or - for dashboards
+    # that can only store a plain callback URL - as a trailing path segment.
+    # All three verify the same JUICED_VENDOR_CALLBACK_TOKEN in constant time.
     expected=os.getenv("JUICED_VENDOR_CALLBACK_TOKEN")
-    provided=authorization.removeprefix("Bearer ").strip() if authorization else ""
-    if not expected or not hmac.compare_digest(provided,expected):
+    if not expected:
+        return False
+    for candidate in candidates:
+        if not candidate:
+            continue
+        token=candidate.removeprefix("Bearer ").strip()
+        if token and hmac.compare_digest(token,expected):
+            return True
+    return False
+
+@app.post("/api/v1/vendor/callback")
+async def vendor_callback(request: Request, db: Session=Depends(get_db),
+                          authorization: str | None=Header(default=None),
+                          x_vendor_token: str | None=Header(default=None)):
+    if not _vendor_callback_token_ok(authorization,x_vendor_token):
         raise HTTPException(401,"Vendor callback authentication failed")
+    return await _process_vendor_callback(request,db)
+
+@app.post("/api/v1/vendor/callback/{path_token}")
+async def vendor_callback_path_token(path_token: str, request: Request, db: Session=Depends(get_db)):
+    if not _vendor_callback_token_ok(path_token):
+        raise HTTPException(401,"Vendor callback authentication failed")
+    return await _process_vendor_callback(request,db)
+
+async def _process_vendor_callback(request: Request, db: Session):
     raw=await request.body()
     if len(raw) > 16_384: raise HTTPException(413,"Vendor callback exceeds 16 KB")
     try: payload=parse_vendor_message(raw,request.headers.get("content-type",""))
@@ -653,13 +1050,223 @@ async def vendor_callback(request: Request, db: Session=Depends(get_db), authori
     # TERMS requires this exact plain-text acknowledgement to complete the callback.
     return PlainTextResponse("success")
 
+def _bounded_env_int(name: str, *, default: int, minimum: int, maximum: int) -> int:
+    """Read an optional integer setting without allowing bad config to break health reporting."""
+    raw = os.getenv(name)
+    try:
+        value = int(raw) if raw is not None and raw.strip() else default
+    except (TypeError, ValueError):
+        value = default
+    return min(maximum, max(minimum, value))
+
+
+@app.get("/api/v1/admin/operations/status", dependencies=[Depends(require_admin)])
+def admin_operations_status(db: Session=Depends(get_db)):
+    """Read-only operational snapshot; never polls stations or dispatches work."""
+    now = utcnow()
+    heartbeat_timeout = _bounded_env_int("JUICED_HEARTBEAT_TIMEOUT_SECONDS", default=90, minimum=15, maximum=3600)
+    stale_multiplier = _bounded_env_int("JUICED_STALE_HEARTBEAT_MULTIPLIER", default=2, minimum=1, maximum=10)
+    unresolved_age = _bounded_env_int("JUICED_UNRESOLVED_RENTAL_ALERT_SECONDS", default=300, minimum=60, maximum=86400)
+
+    station_counts = {"registered": 0, "online": 0, "late": 0, "stale": 0, "never_seen": 0}
+    for machine in db.scalars(select(Machine)).all():
+        if not machine.station_did:
+            continue
+        station_counts["registered"] += 1
+        last = machine.last_heartbeat_at
+        if last is None:
+            station_counts["never_seen"] += 1
+            continue
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        age_seconds = max(0, (now - last).total_seconds())
+        if age_seconds <= heartbeat_timeout:
+            station_counts["online"] += 1
+        elif age_seconds > heartbeat_timeout * stale_multiplier:
+            station_counts["stale"] += 1
+        else:
+            station_counts["late"] += 1
+
+    unresolved_statuses = {
+        "paid_waiting_for_dispense",
+        "dispensed_waiting_for_payment",
+        "dispense_exception",
+    }
+    unresolved = 0
+    cutoff = now - timedelta(seconds=unresolved_age)
+    for rental in db.scalars(select(Rental).where(Rental.status.in_(unresolved_statuses))).all():
+        created_at = rental.created_at
+        if created_at is None:
+            continue
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        if created_at <= cutoff:
+            unresolved += 1
+
+    alerts = []
+    if station_counts["stale"]:
+        alerts.append({"code": "station_heartbeat_stale", "severity": "warning", "count": station_counts["stale"]})
+    if unresolved:
+        alerts.append({"code": "rental_payment_dispense_mismatch", "severity": "critical", "count": unresolved})
+
+    return {
+        "api": "responding",
+        "database": "connected",
+        "checked_at": now.isoformat(),
+        "stations": station_counts,
+        "unresolved_rentals_over_threshold": unresolved,
+        "thresholds": {
+            "heartbeat_timeout_seconds": heartbeat_timeout,
+            "stale_heartbeat_multiplier": stale_multiplier,
+            "unresolved_rental_age_seconds": unresolved_age,
+        },
+        "alerts": alerts,
+        "hardware_release_enabled": os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() == "true",
+        "physical_station_health_verified": False,
+    }
+
+
 @app.get("/api/v1/admin/summary", dependencies=[Depends(require_admin)])
 def admin_summary(db: Session=Depends(get_db)):
     counts=dict(db.query(Rental.status,func.count(Rental.id)).group_by(Rental.status).all())
     machines=db.scalar(select(func.count(Machine.id))) or 0
     revenue=db.scalar(select(func.coalesce(func.sum(Rental.amount_minor),0)).where(Rental.payment_status=="succeeded")) or 0
-    return {"machines":machines,"rentals_total":sum(counts.values()),"rentals_by_status":counts,"revenue_minor":revenue,"currency":"usd","vendor":vendor.readiness(),
+    reconciled=Rental.payment_status=="succeeded"
+    settled=Rental.fee_reconciliation_status=="reconciled"
+    fee=db.scalar(select(func.coalesce(func.sum(Rental.stripe_fee_minor),0)).where(reconciled,settled)) or 0
+    settled_net=db.scalar(select(func.coalesce(func.sum(Rental.net_after_stripe_minor),0)).where(reconciled,settled)) or 0
+    location_share=db.scalar(select(func.coalesce(func.sum(Rental.location_commission_minor),0)).where(reconciled,settled)) or 0
+    juiced_net=db.scalar(select(func.coalesce(func.sum(Rental.juiced_net_minor),0)).where(reconciled,settled)) or 0
+    pending_fees=db.scalar(select(func.count(Rental.id)).where(reconciled,Rental.fee_reconciliation_status!="reconciled")) or 0
+    pending_gross=db.scalar(select(func.coalesce(func.sum(Rental.amount_minor),0)).where(reconciled,Rental.fee_reconciliation_status!="reconciled")) or 0
+    return {"machines":machines,"rentals_total":sum(counts.values()),"rentals_by_status":counts,
+            "revenue_minor":revenue,"stripe_fee_minor":fee,"net_after_stripe_minor":settled_net,
+            "location_commission_minor":location_share,"juiced_net_minor":juiced_net,
+            "fee_reconciliation_pending_count":pending_fees,"fee_reconciliation_pending_gross_minor":pending_gross,
+            "currency":"usd","vendor":vendor.readiness(),
             "hardware_release_enabled":os.getenv("JUICED_HARDWARE_RELEASE_ENABLED", "false").lower() == "true"}
+
+@app.post("/api/v1/admin/rentals/{rental_id}/reconcile-fees", dependencies=[Depends(require_admin)])
+def reconcile_rental_fees(rental_id: str, db: Session=Depends(get_db)):
+    """Fetch the actual Stripe BalanceTransaction fee; leave unsettled charges pending."""
+    rental=db.get(Rental,rental_id)
+    if not rental:
+        raise HTTPException(404,"Rental not found")
+    if rental.payment_status != "succeeded" or not rental.payment_intent_id:
+        raise HTTPException(409,"Only paid rentals with a PaymentIntent can be reconciled")
+    if rental.fee_reconciliation_status == "reconciled":
+        return {"rental_id":rental.id,"status":"reconciled","stripe_fee_minor":rental.stripe_fee_minor,
+                "location_commission_minor":rental.location_commission_minor,"juiced_net_minor":rental.juiced_net_minor,
+                "duplicate":True}
+    if not stripe.api_key or not stripe.api_key.startswith("sk_test_"):
+        raise HTTPException(503,"JUICED sandbox fee reconciliation requires a Stripe test secret key")
+    try:
+        details=retrieve_stripe_fee_details(rental.payment_intent_id)
+    except Exception as exc:
+        raise HTTPException(502,"Stripe fee provenance could not be verified; reconciliation remains pending") from exc
+    if details is None:
+        rental.fee_reconciliation_status="pending"
+        db.commit()
+        return {"rental_id":rental.id,"status":"pending","message":"Stripe BalanceTransaction fee is not available yet"}
+    if details["currency"] != rental.currency.lower():
+        raise HTTPException(502,"Stripe BalanceTransaction currency does not match the rental")
+    if details.get("gross_minor") != rental.amount_minor:
+        raise HTTPException(502,"Stripe gross amount does not match the rental amount")
+    try:
+        amounts=calculate_net_distribution(rental.amount_minor,details["fee_minor"])
+    except ValueError as exc:
+        raise HTTPException(502,"Stripe returned a fee inconsistent with the rental amount") from exc
+    rental.stripe_charge_id=details["charge_id"]
+    rental.stripe_balance_transaction_id=details["balance_transaction_id"]
+    rental.stripe_fee_currency=details["currency"]
+    rental.stripe_fee_minor=amounts["stripe_fee_minor"]
+    rental.net_after_stripe_minor=amounts["net_after_stripe_minor"]
+    rental.location_commission_minor=amounts["location_commission_minor"]
+    rental.juiced_net_minor=amounts["juiced_net_minor"]
+    rental.fee_reconciliation_status="reconciled"
+    rental.fee_reconciled_at=utcnow()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409,"Stripe Charge or BalanceTransaction is already reconciled to another rental") from exc
+    return {"rental_id":rental.id,"status":"reconciled",**amounts,
+            "charge_id":details["charge_id"],"balance_transaction_id":details["balance_transaction_id"]}
+
+
+@app.get("/api/v1/admin/settlements", dependencies=[Depends(require_admin)])
+def admin_settlements(start: str | None = None, end: str | None = None,
+                      location_name: str | None = None, db: Session=Depends(get_db)):
+    """Auditable paid-rental settlement totals by venue and optional date range."""
+    def parse_bound(value: str | None, label: str):
+        if value is None:
+            return None
+        try:
+            parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
+        except ValueError as exc:
+            raise HTTPException(400,f"{label} must be an ISO-8601 timestamp") from exc
+        if parsed.tzinfo is None:
+            raise HTTPException(400,f"{label} must include a timezone")
+        return parsed
+    start_at=parse_bound(start,"start")
+    end_at=parse_bound(end,"end")
+    if (start_at is None) != (end_at is None):
+        raise HTTPException(400,"Provide both start and end timestamps, or neither")
+    if start_at and end_at and start_at >= end_at:
+        raise HTTPException(400,"start must be earlier than end")
+
+    base=select(Rental,Machine).join(Machine,Rental.machine_id==Machine.id)
+    base=base.where(Rental.payment_status=="succeeded")
+    if start_at:
+        base=base.where(Rental.created_at>=start_at,Rental.created_at<end_at)
+    if location_name:
+        base=base.where(Machine.location_name==location_name)
+    rows=db.execute(base.order_by(Rental.created_at)).all()
+    totals={}
+    details=[]
+    for rental,machine in rows:
+        if rental.fee_reconciliation_status!="reconciled":
+            continue
+        key=machine.location_name
+        item=totals.setdefault(key,{"location_name":key,"rental_count":0,"gross_minor":0,
+            "stripe_fee_minor":0,"net_after_stripe_minor":0,"location_commission_minor":0,"juiced_net_minor":0})
+        item["rental_count"]+=1
+        for field in ("amount_minor","stripe_fee_minor","net_after_stripe_minor","location_commission_minor","juiced_net_minor"):
+            target={"amount_minor":"gross_minor"}.get(field,field)
+            item[target]+=getattr(rental,field) or 0
+        details.append({"rental_id":rental.id,"machine_id":machine.id,"location_name":key,
+            "created_at":rental.created_at.isoformat() if rental.created_at else None,
+            "currency":rental.currency,"gross_minor":rental.amount_minor,
+            "stripe_fee_minor":rental.stripe_fee_minor,"net_after_stripe_minor":rental.net_after_stripe_minor,
+            "location_commission_minor":rental.location_commission_minor,"juiced_net_minor":rental.juiced_net_minor,
+            "stripe_charge_id":rental.stripe_charge_id,
+            "stripe_balance_transaction_id":rental.stripe_balance_transaction_id})
+    pending_stmt=select(func.count(Rental.id),func.coalesce(func.sum(Rental.amount_minor),0)).join(
+        Machine,Rental.machine_id==Machine.id).where(
+        Rental.payment_status=="succeeded",Rental.fee_reconciliation_status!="reconciled")
+    if start_at:
+        pending_stmt=pending_stmt.where(Rental.created_at>=start_at,Rental.created_at<end_at)
+    if location_name:
+        pending_stmt=pending_stmt.where(Machine.location_name==location_name)
+    pending_count,pending_gross=db.execute(pending_stmt).one()
+    def adj_scope(stmt):
+        stmt=stmt.join(Rental,StripeFinancialAdjustment.rental_id==Rental.id).join(
+            Machine,Rental.machine_id==Machine.id)
+        if start_at: stmt=stmt.where(Rental.created_at>=start_at,Rental.created_at<end_at)
+        if location_name: stmt=stmt.where(Machine.location_name==location_name)
+        return stmt
+    adj_count,adj_gross=db.execute(adj_scope(select(func.count(StripeFinancialAdjustment.id),
+        func.coalesce(func.sum(StripeFinancialAdjustment.gross_amount_minor),0)))).one()
+    adj_unsettled=db.execute(adj_scope(select(func.count(StripeFinancialAdjustment.id))).where(
+        StripeFinancialAdjustment.fee_amount_minor.is_(None))).scalar()
+    return {"currency":"usd","start":start_at.isoformat() if start_at else None,
+        "end":end_at.isoformat() if end_at else None,"locations":list(totals.values()),
+        "rentals":details,"pending_fee_rental_count":pending_count,
+        "pending_fee_gross_minor":pending_gross,
+        "adjustments":{"count":adj_count,"recorded_gross_minor":adj_gross,
+            "fees_unsettled_count":adj_unsettled,
+            "note":"Signed gross of recorded refund/dispute/reversal facts; fees and net are excluded until settled."}}
+
 
 @app.get("/api/v1/admin/vendor-status", dependencies=[Depends(require_admin)])
 def vendor_status(): return vendor.readiness()
@@ -682,6 +1289,22 @@ def vendor_query(machine_id: str, db: Session=Depends(get_db)):
     if not machine or not machine.station_did: raise HTTPException(404,"Machine has no mapped station DID")
     result=vendor.dispatch("query_confirm",machine.station_did,{"slot":1})
     return {"accepted":result.accepted,"operation":result.operation,"message":result.message}
+
+@app.post("/api/v1/admin/vendor/test-eject/{machine_id}", dependencies=[Depends(require_admin)])
+def vendor_test_eject(machine_id: str, db: Session=Depends(get_db)):
+    """Operator-only, deliberate single eject for hardware verification.
+
+    Gated by the master hardware-release switch and admin auth. Sends one
+    popup_confirm_with_cable (cable=3, universal) with a throwaway order id.
+    This is a diagnostic; it is not part of the customer rental flow.
+    """
+    if os.getenv("JUICED_HARDWARE_RELEASE_ENABLED","false").lower() != "true":
+        raise HTTPException(409,"Hardware release is locked by the JUICED master safety gate.")
+    machine=db.get(Machine,machine_id)
+    if not machine or not machine.station_did: raise HTTPException(404,"Machine has no mapped station DID")
+    test_order=int(time.time())
+    result=vendor.dispatch("popup_confirm_with_cable",machine.station_did,{"cable":3,"orderid":test_order})
+    return {"accepted":result.accepted,"operation":result.operation,"message":result.message,"order_id":test_order}
 
 @app.get("/admin/dashboard", response_class=HTMLResponse)
 def dashboard():

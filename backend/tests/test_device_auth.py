@@ -199,9 +199,13 @@ def test_simulated_station_completes_sandbox_payment_dispense_and_return(isolate
     event = SimpleNamespace(
         id="evt_simulated_e2e",
         type="payment_intent.succeeded",
+        livemode=False,
         data=SimpleNamespace(object=SimpleNamespace(
             id="pi_simulated_e2e",
-            metadata={"rental_id": "rental-simulated-e2e"},
+            amount=600,
+            currency="usd",
+            metadata={"rental_id": "rental-simulated-e2e", "machine_id": "machine-e2e",
+                   "station_did": "DID-E2E"},
         )),
     )
     monkeypatch.setattr(main_module.stripe.Webhook, "construct_event",
@@ -329,3 +333,131 @@ def test_legacy_staging_webhook_path_accepts_legacy_secret_env_name(isolated_cli
     # 404 would mean the configured Stripe destination still targets a missing route,
     # while 503 would mean the signing-secret alias was not read.
     assert response.status_code == 400
+
+
+def test_payment_intent_is_station_scoped_and_binds_station_metadata(isolated_client, monkeypatch):
+    c, _ = isolated_client
+    issued_a = create_station(c, "machine-payment-a", "DID-PAYMENT-A")
+    issued_b = create_station(c, "machine-payment-b", "DID-PAYMENT-B")
+    admin = {"Authorization": f"Bearer {ADMIN}"}
+    created = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-payment-b", "machine_id": "machine-payment-b",
+        "amount_minor": 600, "duration_minutes": 30,
+    })
+    assert created.status_code == 200
+
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    calls = []
+    def create_intent(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(id="pi_station_scoped", client_secret="pi_station_secret")
+    monkeypatch.setattr(main_module.stripe.PaymentIntent, "create", create_intent)
+
+    foreign = c.post("/api/v1/rentals/rental-payment-b/payment-intent",
+        headers={"Authorization": "Bearer " + issued_a["token"]})
+    assert foreign.status_code == 404
+    assert calls == []
+
+    own = c.post("/api/v1/rentals/rental-payment-b/payment-intent",
+        headers={"Authorization": "Bearer " + issued_b["token"]})
+    assert own.status_code == 200
+    assert len(calls) == 1
+    assert calls[0]["amount"] == 600
+    assert calls[0]["currency"] == "usd"
+    assert calls[0]["metadata"] == {
+        "rental_id": "rental-payment-b",
+        "machine_id": "machine-payment-b",
+        "station_did": "DID-PAYMENT-B",
+    }
+
+
+def test_terminal_connection_token_requires_station_credential(isolated_client, monkeypatch):
+    c, _ = isolated_client
+    issued = create_station(c, "machine-terminal-token", "DID-TERMINAL-TOKEN")
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    monkeypatch.setenv("JUICED_STRIPE_TERMINAL_LOCATION_ID", "tml_test_juiced")
+    calls = []
+    def create_connection_token(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(secret="pst_test_connection_secret")
+    monkeypatch.setattr(main_module.stripe.terminal.ConnectionToken, "create",
+        create_connection_token)
+
+    unauthenticated = c.post("/api/v1/terminal/connection-token", json={})
+    assert unauthenticated.status_code == 401
+    assert calls == []
+
+    authorized = c.post("/api/v1/terminal/connection-token",
+        headers={"Authorization": "Bearer " + issued["token"]}, json={})
+    assert authorized.status_code == 200
+    assert authorized.json() == {"secret": "pst_test_connection_secret"}
+    assert calls == [{"location": "tml_test_juiced"}]
+
+
+def test_existing_payment_intent_is_validated_before_reuse_or_success_reconciliation(isolated_client, monkeypatch):
+    c, sessions = isolated_client
+    issued = create_station(c, "machine-existing-pi", "DID-EXISTING-PI")
+    admin = {"Authorization": f"Bearer {ADMIN}"}
+    created = c.post("/api/v1/admin/rentals", headers=admin, json={
+        "id": "rental-existing-pi", "machine_id": "machine-existing-pi",
+        "amount_minor": 600, "duration_minutes": 30,
+    })
+    assert created.status_code == 200
+    db = sessions()
+    rental = db.get(Rental, "rental-existing-pi")
+    rental.payment_intent_id = "pi_existing_mismatch"
+    db.commit()
+    db.close()
+
+    monkeypatch.setattr(main_module.stripe, "api_key", "sk_test_juiced")
+    retrieve_calls = []
+    def retrieve_intent(payment_intent_id):
+        retrieve_calls.append(payment_intent_id)
+        return SimpleNamespace(
+            id="pi_existing_mismatch",
+            status="succeeded",
+            amount=900,
+            currency="usd",
+            client_secret="must-not-be-returned",
+            metadata={
+                "rental_id": "rental-existing-pi",
+                "machine_id": "machine-existing-pi",
+                "station_did": "DID-OTHER",
+            },
+        )
+    monkeypatch.setattr(main_module.stripe.PaymentIntent, "retrieve", retrieve_intent)
+
+    response = c.post("/api/v1/rentals/rental-existing-pi/payment-intent",
+        headers={"Authorization": "Bearer " + issued["token"]})
+    assert response.status_code == 409
+    assert "must-not-be-returned" not in response.text
+    assert retrieve_calls == ["pi_existing_mismatch"]
+
+    db = sessions()
+    saved = db.get(Rental, "rental-existing-pi")
+    assert saved.payment_status == "unpaid"
+    db.close()
+
+
+def test_payment_device_token_alias_is_not_accepted_as_station_identity(isolated_client, monkeypatch):
+    c, _ = isolated_client
+    payment_token = "payment-device-token-that-is-not-station-bound-012345"
+    monkeypatch.setenv("JUICED_PAYMENT_DEVICE_TOKEN", payment_token)
+    monkeypatch.setenv("JUICED_ALLOW_LEGACY_DEVICE_TOKEN", "false")
+    monkeypatch.delenv("JUICED_DEVICE_TOKEN", raising=False)
+
+    rejected = c.get(
+        "/api/v1/device/identity",
+        headers={"Authorization": "Bearer " + payment_token},
+    )
+    assert rejected.status_code == 401
+
+    # Even when the separate legacy compatibility switch is enabled, the
+    # payment-device variable is not treated as the legacy device token.
+    monkeypatch.setenv("JUICED_ALLOW_LEGACY_DEVICE_TOKEN", "true")
+    monkeypatch.setenv("JUICED_DEVICE_TOKEN", "different-legacy-token-0123456789-abcdefgh")
+    still_rejected = c.get(
+        "/api/v1/device/identity",
+        headers={"Authorization": "Bearer " + payment_token},
+    )
+    assert still_rejected.status_code == 401

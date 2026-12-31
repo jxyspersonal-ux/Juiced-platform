@@ -25,6 +25,18 @@ class JuicedApi(
 
     data class ApiResult(val status: Int, val body: JSONObject)
 
+    /** Verify an operator credential without persisting it on the kiosk. */
+    fun verifyAdmin(adminToken: String, callback: (Result<JSONObject>) -> Unit) {
+        // Report bad input through the callback; throwing here would crash the kiosk UI.
+        if (adminToken.length < 24 || adminToken.any { it.isWhitespace() || it.code !in 33..126 }) {
+            mainHandler.post { callback(Result.failure(IllegalArgumentException("Administrator token is malformed"))) }
+            return
+        }
+        request("/api/v1/admin/summary", "GET", JSONObject(), authToken = adminToken) { result ->
+            callback(result.map { it.body })
+        }
+    }
+
     fun verifyDevice(callback: (Result<JSONObject>) -> Unit) {
         request("/api/v1/device/identity", "GET", JSONObject()) { result ->
             callback(result.map { it.body })
@@ -40,6 +52,34 @@ class JuicedApi(
             response.body.optString("secret").takeIf { it.isNotBlank() }
                 ?: error("JUICED did not return a Terminal connection token")
         })
+    }
+
+    /** Public catalog; the server is the sole source of rental prices and durations. */
+    fun getRentalPlans(callback: (Result<JSONObject>) -> Unit) {
+        request("/api/v1/rental-plans", "GET", JSONObject()) { result ->
+            callback(result.map { it.body })
+        }
+    }
+
+    /** Create a rental using a server-defined plan; clients cannot submit a price. */
+    fun createCustomerRental(
+        rentalId: String,
+        planId: String,
+        idempotencyKey: String,
+        slotNumber: Int? = null,
+        callback: (Result<JSONObject>) -> Unit
+    ) {
+        require(rentalId.matches(Regex("[A-Za-z0-9-]{8,80}"))) { "Invalid rental ID" }
+        require(planId.matches(Regex("[A-Za-z0-9_-]{3,40}"))) { "Invalid rental plan ID" }
+        require(idempotencyKey.length in 8..120 && idempotencyKey.all { it.isLetterOrDigit() || it in "-_." }) { "Invalid idempotency key" }
+        require(slotNumber == null || slotNumber in 1..1000) { "Invalid slot number" }
+        val payload = JSONObject()
+            .put("id", rentalId)
+            .put("plan_id", planId)
+        slotNumber?.let { payload.put("slot_number", it) }
+        request("/api/v1/device/rentals", "POST", payload, extraHeaders = mapOf("Idempotency-Key" to idempotencyKey)) { result ->
+            callback(result.map { it.body })
+        }
     }
 
     fun createPaymentIntent(rentalId: String, callback: (Result<JSONObject>) -> Unit) {
@@ -141,6 +181,7 @@ class JuicedApi(
         method: String,
         payload: JSONObject,
         authToken: String = deviceToken,
+        extraHeaders: Map<String, String> = emptyMap(),
         callback: (Result<ApiResult>) -> Unit
     ) {
         executor.execute {
@@ -153,6 +194,7 @@ class JuicedApi(
                     connection.setRequestProperty("Authorization", "Bearer $authToken")
                     connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     connection.setRequestProperty("Accept", "application/json")
+                    extraHeaders.forEach { (name, value) -> connection.setRequestProperty(name, value) }
                     connection.doOutput = method != "GET"
                     if (connection.doOutput) {
                         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -176,10 +218,6 @@ class JuicedApi(
             }
             mainHandler.post { callback(result) }
         }
-    }
-
-    companion object {
-        const val DEFAULT_BASE_URL = "https://juiced-api-5pii.onrender.com"
     }
 
     /** Keep this client alive for the process lifetime: Terminal retains its token provider. */
