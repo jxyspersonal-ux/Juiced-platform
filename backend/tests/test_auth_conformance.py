@@ -15,8 +15,9 @@ AUTH_DEPENDENCIES = {require_admin, require_station_device}
 
 # Routes intentionally reachable without a Depends-based auth dependency. The Stripe
 # webhooks authenticate by signed-event verification and the vendor callback by a
-# shared bearer token inside the handler; the rest are public reads or the static
-# dashboard shell (which fetches data only with an admin token supplied in-browser).
+# shared secret (Bearer header, X-Vendor-Token header, or URL path segment) checked
+# inside the handler; the rest are public reads or the static dashboard shell (which
+# fetches data only with an admin token supplied in-browser).
 PUBLIC = {
     ("GET", "/api/v1/rental-plans"),
     ("GET", "/health"),
@@ -25,6 +26,7 @@ PUBLIC = {
     ("POST", "/api/v1/payments/webhooks/stripe"),
     ("POST", "/api/v1/stripe/webhook"),
     ("POST", "/api/v1/vendor/callback"),
+    ("POST", "/api/v1/vendor/callback/{path_token}"),
 }
 
 
